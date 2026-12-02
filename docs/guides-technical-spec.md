@@ -390,13 +390,13 @@ Steps 1 to 3 already deliver the approved prototype's experience from the manual
 | Maker changes or removes a web page or video | Reader text is a stored snapshot with its date. A video that stops embedding shows the bar's error state and the guide still works without it. |
 | Copyright in the reader view | Stores the maker's support text for the owner of that appliance, attributed and linked. Flagged below as a decision. |
 
-### Open decisions for the owner
+### Decisions (the owner, 2026-12-02)
 
-- **Video comes in step 4, not at first switch-on.** The prototype's video was found by hand. Finding the right official video automatically, and proving it is the maker's, is separate work. Say so if you would rather wait and ship everything together.
-- **Website view.** Store and show the maker's page text inside Homehub (what you asked for), with these rules: kept only while the guide exists, re-fetched when the guide is rebuilt, and a `blockedDomains` list in `config/makerSources` that removes a maker's text on request. The alternative is a short Homehub summary with a link out. Codex recommended the alternative to avoid holding third-party text.
-- **Prepare on request.** Guides are built when someone taps "Prepare the guide" (about a minute the first time), not ahead of time. Ahead-of-time preparation can be added later once cost is measured.
-- **Ask history.** Keep guide questions out of the Ask tab's history (recommended for the first release), or save them there.
-- **Short steps.** Keep today's short steps under the card (recommended), or hide them once a guide exists.
+- **Video comes in step 4, not at first switch-on.** The prototype's video was found by hand. Finding the right official video automatically, and proving it is the maker's, is separate work. Decided: yes. The person never requests the video: guideSourcesWorker is enqueued automatically when a guide becomes ready, and when step 4 ships it is also run once over guides already ready. A found video simply appears. No "more is coming" text is shown, because many brands will have no confirmable video.
+- **Website view.** Store and show the maker's page text inside Homehub (what you asked for), with these rules: kept only while the guide exists, re-fetched when the guide is rebuilt, and a `blockedDomains` list in `config/makerSources` that removes a maker's text on request. The alternative is a short Homehub summary with a link out. Codex recommended the alternative to avoid holding third-party text. Decided: the page text inside Homehub, with these rules.
+- **Prepare on request.** Guides are built when someone taps "Prepare the guide" (about a minute the first time), not ahead of time. Ahead-of-time preparation can be added later once cost is measured. Decided: yes.
+- **Ask history.** Keep guide questions out of the Ask tab's history (recommended for the first release), or save them there. Decided: kept out.
+- **Short steps.** Keep today's short steps under the card (recommended), or hide them once a guide exists. Decided: keep them.
 
 ### Open questions for the builder to settle with evidence
 
