@@ -319,6 +319,24 @@ service cloud.firestore {
       }
       match /houseRules/{ruleId}       { allow read, write: if isMember(homeId); }
 
+      // ---- step-by-step guides (docs/guides-technical-spec.md) ----
+      // One per task template, built and checked on the server. Members read a
+      // guide and its stored web-page text; nothing on the client writes either,
+      // so a guide on screen is always the one the checks passed. "This isn't
+      // right" reports go through a callable and are read by no client: they
+      // name who reported.
+      match /guides/{guideId} {
+        allow read: if isMember(homeId);
+        allow write: if false;
+        match /readers/{sourceId} {
+          allow read: if isMember(homeId);
+          allow write: if false;
+        }
+        match /reports/{reportId} {
+          allow read, write: if false;
+        }
+      }
+
       // ---- flat member-CRUD collections ----
       match /rooms/{roomId}            { allow read, write: if isMember(homeId); }
       match /items/{itemUnitId}        { allow read, write: if isMember(homeId); }

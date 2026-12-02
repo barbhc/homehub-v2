@@ -24,6 +24,7 @@ import { initializeApp } from "firebase-admin/app"
 import { getAuth } from "firebase-admin/auth"
 import { getFirestore, Timestamp } from "firebase-admin/firestore"
 import { SEED_TODAY, TEST_HOME_NAME, TEST_EMAIL, TEST_PASSWORD, dayOffset } from "../e2e/seed-config"
+import { seedGuideTask } from "../e2e/guideSeed"
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   console.error(
@@ -115,11 +116,6 @@ async function seedItems(rooms: Record<string, string>): Promise<Record<string, 
     // See seedUnreviewedManual — this pair is the state five reports came from.
     { key: "microwave", displayName: "Sharp Microwave Drawer", category: "microwave", itemCategory: "small_appliance", brand: "Sharp", model: "SMD2470ASY24", room: "Kitchen", purchaseOffset: -30, warrantyMonths: 12, categoryFields: { Capacity: "1.2 cu ft", Power: "950 W" } },
   ]
-  // Guide lab prototype only (SEED_GUIDE_LAB=1): the item its one guide belongs
-  // to. Off by default, so every suite's seeded counts are unchanged.
-  if (process.env.SEED_GUIDE_LAB === "1") {
-    items.push({ key: "nespresso", displayName: "Nespresso VertuoPlus", category: "coffee_machine", itemCategory: "small_appliance", brand: "Nespresso", model: "VertuoPlus", room: "Kitchen", purchaseOffset: -300, warrantyMonths: 24, categoryFields: {} })
-  }
   const out: Record<string, { id: string; name: string; room: string }> = {}
   for (const it of items) {
     const id = it.key
@@ -188,9 +184,6 @@ async function seedTasks(items: Record<string, { id: string; name: string; room:
     { title: "Freeze-protect the irrigation backflow", scope: "home", care: "maintenance", tier: "recommended", risk: "prevent_damage", minutes: 25, schedule: "seasonal", season: "fall", dueOffset: 25, justification: "An unprotected backflow preventer splits when it freezes." },
   ]
 
-  if (process.env.SEED_GUIDE_LAB === "1" && items.nespresso) {
-    tasks.push({ title: "Descale the Machine", scope: "item_unit", itemKey: "nespresso", care: "maintenance", tier: "essential", risk: "prevent_damage", minutes: 30, schedule: "quarterly", dueOffset: 3, justification: "Scale buildup reduces heating efficiency and can eventually stop the machine from functioning." })
-  }
   let i = 0
   for (const t of tasks) {
     const tplId = `tpl-${String(i).padStart(2, "0")}-${slug(t.title)}`
@@ -390,24 +383,16 @@ async function seedManuals(items: Record<string, { id: string; name: string }>):
     deletedAt: null,
   })
 
-  // Guide lab prototype only: a manual for the Nespresso, at a link the lab's
-  // own check serves, so "open the cited page inside the guide" has a page.
-  if (process.env.SEED_GUIDE_LAB === "1" && process.env.SEED_GUIDE_LAB_MANUAL && items.nespresso) {
-    await db.doc(`homes/${HOME_ID}/manuals/manual-nespresso`).set({
-      itemUnitId: items.nespresso.id,
-      title: "Nespresso VertuoPlus user manual",
-      label: null,
-      sourceType: "url",
-      sourceRef: process.env.SEED_GUIDE_LAB_MANUAL,
-      role: "primary",
-      version: null,
-      language: "en",
-      parsedAt: NOW,
-      parse: { stage: "done", stageAt: NOW, requestId: "seed", mode: "commit", model: "seed", attempt: 1, error: null },
-      createdAt: NOW,
-      updatedAt: NOW,
-      deletedAt: null,
+  // Step-by-step guides, for looking at by hand only (SEED_GUIDES=1, with
+  // SEED_GUIDES_MANUAL naming where a stand-in manual PDF is served): a task
+  // with a ready guide. Off by default, so every suite's seeded counts are
+  // unchanged; the guide walk seeds its own copy (e2e/emu/guide.spec.ts).
+  if (process.env.SEED_GUIDES === "1") {
+    const ids = await seedGuideTask(db, HOME_ID, {
+      prefix: "seed-guide",
+      manualUrl: process.env.SEED_GUIDES_MANUAL || "http://localhost:5173/guide-manual.pdf",
     })
+    console.log(`  ✓ guide: /tasks/${ids.instanceId} has a ready step-by-step guide`)
   }
 
   const chunks = [

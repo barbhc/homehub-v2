@@ -1,8 +1,8 @@
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
-import { BG, INK, SUB } from "./parts"
+import { BG, INK, SUB } from "./parts/tokens"
 
 /**
- * The one bottom sheet the guide uses: for a source, for a question, and for
+ * The one bottom sheet a guide uses: for a source, for a question, and for
  * the list of steps. It slides over the step you are on, so closing it puts
  * you back exactly where you were.
  */

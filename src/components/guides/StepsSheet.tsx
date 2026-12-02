@@ -1,18 +1,23 @@
 import { CheckIcon } from "lucide-react"
-import { flatSteps, type Guide } from "./guide"
+import { flatSteps } from "@/modules/guides"
 import { GuideSheet } from "./GuideSheet"
-import { INK, MicroLabel, SUB, SURFACE, TEAL } from "./parts"
+import { useGuideEnv } from "./guideEnv"
+import { MicroLabel } from "./parts/MicroLabel"
+import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
 
 /**
  * Every step of the guide on one sheet, grouped by stage: read it through
  * before you start, or jump to a step. `at` is the step you are on (-1 before
  * the first).
  */
-export function StepsSheet({ guide, open, at, onClose, onPick }: { guide: Guide; open: boolean; at: number; onClose: () => void; onPick: (index: number) => void }) {
+export function StepsSheet({ open, at, onClose, onPick }: { open: boolean; at: number; onClose: () => void; onPick: (index: number) => void }) {
+  const { guide, itemName } = useGuideEnv()
   const all = flatSteps(guide)
   return (
-    <GuideSheet open={open} onClose={onClose} eyebrow={guide.itemName} title={`All ${all.length} steps`} testId="guide-steps-sheet">
-      <p className="pb-3 text-[0.875rem] leading-snug" style={{ color: SUB }}>{guide.minutesNote}. Tap a step to go straight to it.</p>
+    <GuideSheet open={open} onClose={onClose} eyebrow={itemName} title={`All ${all.length} steps`} testId="guide-steps-sheet">
+      <p className="pb-3 text-[0.875rem] leading-snug" style={{ color: SUB }}>
+        {guide.minutes_note ? `${guide.minutes_note.replace(/\.\s*$/, "")}. ` : ""}Tap a step to go straight to it.
+      </p>
       <div className="flex flex-col gap-3">
         {guide.phases.map((phase, pi) => (
           <section key={phase.id} className="rounded-2xl px-4 pb-1 pt-3.5" style={{ background: SURFACE }}>

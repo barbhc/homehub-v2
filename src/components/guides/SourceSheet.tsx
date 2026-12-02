@@ -1,46 +1,54 @@
 import { useEffect, useState } from "react"
+import useSWR from "swr"
 import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react"
+import type { GuideSource } from "@/integrations/types"
 import { renderManualPage, type RenderedPage } from "@/components/care/renderManualPage"
-import { flatSteps, type Guide, type GuideStep } from "./guide"
+import { flatSteps, getGuideReader } from "@/modules/guides"
 import { GuideSheet } from "./GuideSheet"
-import { INK, MicroLabel, SUB, SURFACE, TEAL } from "./parts"
-import { useGuideHome } from "./useGuideHome"
+import { useGuideEnv } from "./guideEnv"
+import { MicroLabel } from "./parts/MicroLabel"
+import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
+
+/** Which source to show, and the page when it is the manual. */
+export type SourceRef = { source_id: string; page: number | null }
 
 /**
  * Where a step came from, shown without leaving the guide.
  *
  * A manual citation opens the cited page of the manual saved with the
- * appliance, as a picture you can pinch and page through. A website or a
- * document Homehub holds no copy of shows what the guide took from it; the
- * original stays one small link away for anyone who wants it, and is the only
- * thing here that leaves the app.
+ * appliance, as a picture you can page through. A website shows the page's
+ * own text as Homehub stored it, when it has; until then, what the guide took
+ * from it. The original stays one small link away and is the only thing here
+ * that leaves the app.
  */
-export function SourceSheet({ guide, from, onClose }: { guide: Guide; from: GuideStep["from"] | null; onClose: () => void }) {
-  const src = from ? guide.sources.find((s) => s.id === from.source) : undefined
+export function SourceSheet({ from, onClose }: { from: SourceRef | null; onClose: () => void }) {
+  const { guide } = useGuideEnv()
+  const src = from ? guide.sources.find((s) => s.id === from.source_id) : undefined
   return (
     <GuideSheet open={!!src} onClose={onClose} eyebrow={src?.publisher} title={src?.label ?? ""} testId="guide-source-sheet">
-      {src && from && <SourceBody guide={guide} from={from} />}
+      {src && from && <SourceBody src={src} from={from} />}
     </GuideSheet>
   )
 }
 
-function SourceBody({ guide, from }: { guide: Guide; from: GuideStep["from"] }) {
-  const src = guide.sources.find((s) => s.id === from.source)!
-  const isManual = from.source === "manual"
+function SourceBody({ src, from }: { src: GuideSource; from: SourceRef }) {
+  const { guide } = useGuideEnv()
+  const isManual = src.kind === "manual"
   // A manual citation lists the steps from that page; anything else, every step from that source.
-  const steps = flatSteps(guide).filter((s) => s.step.from.source === from.source && (!isManual || from.page == null || s.step.from.page === from.page))
+  const steps = flatSteps(guide).filter((s) => s.step.from.source_id === src.id && (!isManual || from.page == null || s.step.from.page === from.page))
   const host = src.url ? new URL(src.url).hostname.replace(/^www\./, "") : null
   return (
     <div className="flex flex-col gap-4">
-      {isManual && <ManualPage guide={guide} page={from.page ?? firstPage(guide)} />}
-      {from.source === "video" && (
+      {isManual && <ManualPage cited={from.page ?? firstPage(src.id)} />}
+      {src.kind === "web" && <WebReader sourceId={src.id} />}
+      {src.kind === "video" && (
         <p className="text-[0.9375rem] leading-relaxed" style={{ color: "var(--hh-ink-soft)" }}>
           This comes from the maker&apos;s video, the one at the top of the guide. Close this and press play to watch it.
         </p>
       )}
       {steps.length > 0 && (
         <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
-          <MicroLabel>{isManual && from.page != null ? `Steps from page ${from.page}` : from.source === "video" ? "Steps that follow the video" : "What this guide took from it"}</MicroLabel>
+          <MicroLabel>{isManual && from.page != null ? `Steps from page ${from.page}` : src.kind === "video" ? "Steps that follow the video" : "What this guide took from it"}</MicroLabel>
           <ol className="mt-2 flex flex-col gap-3">
             {steps.map(({ step, n }) => (
               <li key={step.id} className="flex items-start gap-2.5">
@@ -54,25 +62,58 @@ function SourceBody({ guide, from }: { guide: Guide; from: GuideStep["from"] }) 
           </ol>
         </div>
       )}
-      {src.url && from.source !== "video" && (
+      {src.url && src.kind !== "video" && (
         <a href={src.url} target="_blank" rel="noreferrer" className="hit-44 inline-flex items-center gap-1.5 self-start text-[0.8125rem] font-semibold" style={{ color: SUB }} data-testid="guide-source-original">
           See the original on {host} <ExternalLinkIcon className="size-3.5" aria-hidden />
         </a>
       )}
     </div>
   )
+
+  function firstPage(sourceId: string): number {
+    return flatSteps(guide).find((s) => s.step.from.source_id === sourceId && s.step.from.page != null)?.step.from.page ?? 1
+  }
 }
 
-function firstPage(guide: Guide): number {
-  return flatSteps(guide).find((s) => s.step.from.source === "manual" && s.step.from.page != null)?.step.from.page ?? 1
+/** The maker's page text, as the server stored it (build step 4 stores it). */
+function WebReader({ sourceId }: { sourceId: string }) {
+  const { guide, homeId } = useGuideEnv()
+  const { data: reader } = useSWR(["guide-reader", homeId, guide.template_id, sourceId], async () => {
+    const res = await getGuideReader(homeId, guide.template_id, sourceId)
+    return res.data
+  }, { revalidateOnFocus: false })
+  if (!reader || reader.blocks.length === 0) return null
+  return (
+    <div className="rounded-2xl p-4" style={{ background: SURFACE }} data-testid="guide-reader">
+      <div className="flex flex-col gap-2">
+        {reader.blocks.map((b, i) =>
+          b.type === "h" ? (
+            <h3 key={i} className="pt-1 text-[0.9375rem] font-bold leading-snug" style={{ color: INK }}>{b.text}</h3>
+          ) : b.type === "li" ? (
+            <p key={i} className="flex gap-2 text-[0.875rem] leading-snug" style={{ color: "var(--hh-ink-soft)" }}>
+              <span aria-hidden style={{ color: TEAL }}>•</span>
+              <span>{b.text}</span>
+            </p>
+          ) : (
+            <p key={i} className="text-[0.875rem] leading-snug" style={{ color: "var(--hh-ink-soft)" }}>{b.text}</p>
+          ),
+        )}
+      </div>
+      {reader.fetched_at && (
+        <p className="mt-3 text-[0.75rem]" style={{ color: SUB }}>
+          {reader.publisher || "The maker"}&apos;s page as it read on {new Date(reader.fetched_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** The cited page of the saved manual, as a picture. */
-function ManualPage({ guide, page: cited }: { guide: Guide; page: number }) {
-  const ctx = useGuideHome(guide)
+function ManualPage({ cited }: { cited: number }) {
+  const { manual, itemName } = useGuideEnv()
   const [page, setPage] = useState(cited)
   const [shown, setShown] = useState<{ key: string; page: RenderedPage | null } | null>(null)
-  const url = ctx.manualUrl
+  const url = manual.url
   const key = `${url}::${page}`
   useEffect(() => {
     if (!url) return
@@ -83,15 +124,13 @@ function ManualPage({ guide, page: cited }: { guide: Guide; page: number }) {
     return () => { live = false }
   }, [url, page, key])
 
-  if (ctx.loading) return <div className="h-40 animate-pulse rounded-2xl" style={{ background: "var(--hh-surface2)" }} aria-label="Finding your manual" />
+  if (manual.loading) return <div className="h-40 animate-pulse rounded-2xl" style={{ background: "var(--hh-surface2)" }} aria-label="Finding your manual" />
   if (!url) {
     return (
       <div className="rounded-2xl border border-dashed p-4" style={{ borderColor: "var(--hh-line-input)", background: SURFACE }} data-testid="guide-manual-missing">
-        <div className="text-[0.9375rem] font-bold leading-snug" style={{ color: INK }}>Page {cited} of your manual shows here</div>
+        <div className="text-[0.9375rem] font-bold leading-snug" style={{ color: INK }}>This page could not be shown</div>
         <p className="mt-1 text-[0.875rem] leading-snug" style={{ color: SUB }}>
-          {ctx.homeId
-            ? `Homehub could not find a manual saved with your ${guide.itemName}. Once one is saved, this opens it at page ${cited}.`
-            : `Sign in and open the guide from your home, and this shows page ${cited} of the manual saved with your ${guide.itemName}.`}
+          The manual this guide was built from is no longer saved with your {itemName}. The steps below are still the ones from page {cited}.
         </p>
       </div>
     )
@@ -103,7 +142,7 @@ function ManualPage({ guide, page: cited }: { guide: Guide; page: number }) {
       <div className="overflow-hidden rounded-2xl border" style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface2)" }}>
         {current === undefined && <div className="aspect-[3/4] w-full animate-pulse" aria-label="Opening the page" />}
         {current === null && <p className="p-4 text-[0.875rem]" style={{ color: SUB }}>This page could not be shown. Try the next one, or close and open it again.</p>}
-        {/* design-rules: allow literal-white (a scanned manual page is printed on white; it is the page, not a surface) */}
+        {/* design-rules: allow white-surface (a manual page is printed on white; it is the page, not a surface) */}
         {current && <img src={current.blobUrl} alt={`Manual, page ${current.page}`} className="block w-full bg-white" />}
       </div>
       <div className="mt-2 flex items-center justify-between gap-3">

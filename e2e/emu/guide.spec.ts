@@ -1,0 +1,228 @@
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { test, expect, type Page } from "@playwright/test"
+import { getApps, initializeApp } from "firebase-admin/app"
+import { getFirestore, type Firestore } from "firebase-admin/firestore"
+import { EMULATOR_PROJECT_ID } from "../seed-config"
+import { seedGuideTask, type SeededGuideTask } from "../guideSeed"
+
+/**
+ * Step-by-step guides, build step 1 (docs/guides-technical-spec.md, "End-to-end,
+ * on the emulators only"): a task whose guide is READY, walked at phone width.
+ * Each test names the spec's "must be true" row it proves.
+ *
+ * The guide is the Nespresso descale from the approved prototype, stored the
+ * way the guide worker will store it (e2e/guideSeed.ts). The manual is a
+ * stand-in PDF served on the app's own origin, so the page renderer loads it
+ * directly. Ask is stubbed at the network layer (no functions emulator here).
+ *
+ * Counting rules (CLAUDE.md rule 3): "shows no card" is `toHaveCount(0)` —
+ * not rendered, which is what the requirement means — never just hidden.
+ */
+const HOME = "e2e-home"
+const PHONE = { width: 390, height: 844 }
+const here = dirname(fileURLToPath(import.meta.url))
+const MANUAL_PDF = readFileSync(resolve(here, "../assets/guide-manual.pdf"))
+
+function emulatorDb(): Firestore {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) {
+    throw new Error("FIRESTORE_EMULATOR_HOST is not set — this spec writes to the EMULATOR only")
+  }
+  return getFirestore(getApps()[0] ?? initializeApp({ projectId: EMULATOR_PROJECT_ID }))
+}
+
+async function clearGuideTask(db: Firestore, ids: SeededGuideTask) {
+  await Promise.all([
+    db.doc(`homes/${HOME}/guides/${ids.templateId}`).delete(),
+    db.doc(`homes/${HOME}/taskInstances/${ids.instanceId}`).delete(),
+    db.doc(`homes/${HOME}/taskTemplates/${ids.templateId}`).delete(),
+    db.doc(`homes/${HOME}/manuals/${ids.manualId}`).delete(),
+    db.doc(`homes/${HOME}/items/${ids.itemId}`).delete(),
+  ])
+}
+
+/** Serve the stand-in manual on the app's own origin. */
+async function serveManual(page: Page) {
+  await page.route("**/e2e-guide-manual.pdf", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: MANUAL_PDF }))
+}
+
+const card = (page: Page) => page.getByTestId("guide-entry")
+const position = (page: Page) => page.getByTestId("guide-position")
+
+test.describe("step-by-step guide (phone, 390px)", () => {
+  test.use({ viewport: PHONE })
+  let db: Firestore
+  let ids: SeededGuideTask
+  let manualUrl: string
+
+  test.beforeEach(async ({ baseURL }) => {
+    db = emulatorDb()
+    manualUrl = `${baseURL}/e2e-guide-manual.pdf`
+  })
+  test.afterEach(async () => {
+    if (ids) await clearGuideTask(db, ids)
+  })
+
+  test("a ready guide is offered above the short steps, which stay, and never opens by itself", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-card", manualUrl })
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await expect(card(page)).toBeVisible({ timeout: 20_000 })
+    await expect(card(page)).toContainText("14 steps, one at a time. From your manual, pages 21 to 23.")
+    // The short steps are still there, under the card.
+    const steps = page.getByText("Push the button to start, then rinse with fresh water.")
+    await expect(steps).toBeVisible()
+    const cardBox = (await card(page).boundingBox())!
+    const stepsBox = (await steps.boundingBox())!
+    expect(cardBox.y).toBeLessThan(stepsBox.y)
+    // Landing on the task leaves the person on the task.
+    await page.waitForTimeout(500)
+    expect(new URL(page.url()).pathname).toBe(`/tasks/${ids.instanceId}`)
+    await expect(page.getByTestId("guide-screen")).toHaveCount(0)
+  })
+
+  test("all steps can be read first and jumped to; closing a sheet returns to the same step; progress survives a reload", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-steps", manualUrl })
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await page.getByTestId("guide-entry-open").click()
+    await expect(page).toHaveURL(new RegExp(`/tasks/${ids.instanceId}/guide$`))
+    await expect(position(page)).toHaveText("Before you start")
+
+    await page.getByTestId("guide-preview-steps").click()
+    const sheet = page.getByTestId("guide-steps-sheet")
+    await expect(sheet).toBeVisible()
+    await expect(sheet.locator("[data-testid^=guide-steps-pick-]")).toHaveCount(14)
+    await sheet.getByTestId("guide-steps-pick-6").click()
+    await expect(sheet).toHaveCount(0)
+    await expect(position(page)).toHaveText("Step 6 of 14")
+    await expect(page.getByRole("heading", { name: "Open the special functions menu" })).toBeVisible()
+
+    // Open the list from the counter and close it: still on step 6.
+    await page.getByTestId("guide-all-steps").click()
+    await expect(page.getByTestId("guide-steps-sheet")).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByTestId("guide-steps-sheet")).toHaveCount(0)
+    await expect(position(page)).toHaveText("Step 6 of 14")
+
+    // Kept on this device, per task occurrence.
+    await page.reload()
+    await expect(position(page)).toHaveText("Step 6 of 14", { timeout: 20_000 })
+  })
+
+  test("a manual citation shows that page inside the guide, with no new tab and no navigation", async ({ page, context }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-manual", manualUrl })
+    await serveManual(page)
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    await page.getByTestId("guide-start").click()
+    await expect(position(page)).toHaveText("Step 1 of 14", { timeout: 20_000 })
+    const before = page.url()
+    await page.getByTestId("guide-source-chip").click()
+    const sheet = page.getByTestId("guide-source-sheet")
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByRole("img", { name: "Manual, page 21" })).toBeVisible({ timeout: 20_000 })
+    await expect(sheet.getByTestId("guide-manual-pageno")).toHaveText(/^Page 21 of \d+$/)
+    expect(context.pages()).toHaveLength(1)
+    expect(page.url()).toBe(before)
+    await page.keyboard.press("Escape")
+    await expect(position(page)).toHaveText("Step 1 of 14")
+  })
+
+  test("a website source opens inside the guide; the only way out is the small original link", async ({ page, context }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-web", manualUrl })
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    const before = page.url()
+    await page.getByTestId("guide-source-nespresso-descaling-guide").click()
+    const sheet = page.getByTestId("guide-source-sheet")
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByRole("link")).toHaveCount(1)
+    await expect(sheet.getByTestId("guide-source-original")).toHaveText(/See the original on nespresso\.com/)
+    expect(context.pages()).toHaveLength(1)
+    expect(page.url()).toBe(before)
+  })
+
+  test("Ask is small, in the header, filtered to the appliance, and knows the step", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-ask", manualUrl })
+    let body: { question?: string; filter?: { type?: string; value?: string } } | null = null
+    await page.route("**/chatQuery", async (route) => {
+      if (route.request().method() !== "POST") return route.continue()
+      body = route.request().postDataJSON()
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: `data: ${JSON.stringify({ delta: "Leave it a few minutes, then press the button again." })}\n\ndata: {"done":true,"sources":[]}\n\n`,
+      })
+    })
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    await page.getByTestId("guide-start").click()
+    await page.getByTestId("guide-all-steps").click()
+    await page.getByTestId("guide-steps-pick-9").click()
+    await expect(position(page)).toHaveText("Step 9 of 14")
+
+    // Ask takes no room in the step: its control sits in the header bar.
+    const header = (await page.getByTestId("guide-all-steps").boundingBox())!
+    const ask = (await page.getByTestId("guide-ask").boundingBox())!
+    expect(Math.abs(ask.y + ask.height / 2 - (header.y + header.height / 2))).toBeLessThan(8)
+    expect(ask.height).toBeGreaterThanOrEqual(44)
+    await expect(page.getByTestId("guide-step").getByText(/Ask/)).toHaveCount(0)
+
+    await page.getByTestId("guide-ask").click()
+    const sheet = page.getByTestId("guide-ask-sheet")
+    await expect(sheet.getByRole("heading", { name: "Ask about your Nespresso VertuoPlus" })).toBeVisible()
+    await sheet.getByRole("button", { name: "What if this step does not work?" }).click()
+    await expect(sheet.getByTestId("guide-ask-answer")).toHaveText("Leave it a few minutes, then press the button again.")
+    expect(body!.filter).toMatchObject({ type: "item", value: ids.itemId })
+    expect(body!.question).toContain('step 9 of 14: "Push the button to start"')
+    await page.keyboard.press("Escape")
+    await expect(position(page)).toHaveText("Step 9 of 14")
+  })
+
+  test("nothing loads from YouTube until play, and finishing the guide does not complete the task", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-video", manualUrl })
+    const youtube: string[] = []
+    page.on("request", (r) => { if (/youtube|ytimg|googlevideo/.test(new URL(r.url()).hostname)) youtube.push(r.url()) })
+    // The frame itself is not under test; answer it locally.
+    await page.route(/youtube-nocookie\.com/, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>video</p>" }))
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await page.getByTestId("guide-entry-open").click()
+    await page.getByTestId("guide-start").click()
+    await expect(page.getByTestId("guide-video-play")).toBeVisible()
+    await expect(page.locator("iframe")).toHaveCount(0)
+    expect(youtube).toEqual([])
+
+    await page.getByTestId("guide-video-play").click()
+    await expect(page.locator("iframe")).toHaveAttribute("src", /^https:\/\/www\.youtube-nocookie\.com\/embed\/lAQhzLa3otE\?start=113&/)
+
+    await page.getByTestId("guide-all-steps").click()
+    await page.getByTestId("guide-steps-pick-14").click()
+    await page.getByTestId("guide-next").click()
+    await expect(page.getByTestId("guide-finished")).toBeVisible()
+    await page.getByTestId("guide-back-to-task").click()
+    await expect(page).toHaveURL(new RegExp(`/tasks/${ids.instanceId}$`))
+    const inst = await db.doc(`homes/${HOME}/taskInstances/${ids.instanceId}`).get()
+    expect(inst.data()?.status).toBe("scheduled")
+  })
+
+  for (const [what, opts] of [
+    ["built from an older version of the task", { stale: true }],
+    ["still being prepared", { status: "generating" }],
+    ["hidden after reports", { status: "hidden" }],
+    ["on safety-critical work", { safety: true }],
+  ] as const) {
+    test(`a guide ${what} is never shown, and its address goes back to the task`, async ({ page }) => {
+      ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-${what.split(" ")[0]}`, manualUrl, ...opts })
+      await page.goto(`/tasks/${ids.instanceId}`)
+      await expect(page.getByText("Push the button to start, then rinse with fresh water.")).toBeVisible({ timeout: 20_000 })
+      await expect(card(page)).toHaveCount(0)
+      await page.goto(`/tasks/${ids.instanceId}/guide`)
+      await expect(page).toHaveURL(new RegExp(`/tasks/${ids.instanceId}$`), { timeout: 20_000 })
+      await expect(page.getByTestId("guide-screen")).toHaveCount(0)
+    })
+  }
+
+  test("a task with no guide shows no card", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-none", manualUrl, noGuide: true })
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await expect(page.getByText("Push the button to start, then rinse with fresh water.")).toBeVisible({ timeout: 20_000 })
+    await expect(card(page)).toHaveCount(0)
+  })
+})

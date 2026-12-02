@@ -422,3 +422,17 @@ OpenAI's Codex read the first draft against the codebase on 2026-12-02 and said 
 | Limits and states were not written down | A size limit for every field and one table of every state and what the person sees |
 
 **Not taken as given.** Codex recommended dropping the in-app copy of the maker's web page in favour of a short summary and a link. That is left as the owner's decision, with retention rules added. Codex also suggested dropping Ask's knowledge of the current step. It is kept, and moved to build step 4.
+
+## Build notes
+
+Decisions the builder made while building, where the spec left room or turned out to be wrong. Each is in the code with the same reasoning.
+
+### Build step 1 (2026-12-02)
+
+- **The fingerprint leaves out `updatedAt`.** It is built from the task's title, its steps, the owner's own instructions, the cited page and the manual id (`shared/guides/fingerprint.ts`). `updatedAt` also changes when someone switches a reminder or edits a supply, and neither changes how the job is done, so including it would hide good guides. Linking the task to another manual changes the fingerprint, which covers a replaced manual.
+- **Ask keeps telling the service which step the person is on, inside their question,** as the approved prototype did, until `guide_context` replaces it in build step 4. The spec said to stop, which would have made Ask forget the step for three build steps. The text is the person's own turn, not the system prompt, and nothing is saved.
+- **Stored shape.** `control` is a list (a step can press two controls together). `caution` and `note` are `{ text, from }` so each carries its own citation. A two-colour light is `color: "split"` with `split: [first, second]`. The mapper drops anything it cannot show safely: a step with no citation, an unknown control, a link that is not http(s), a video id with odd characters, and an unknown status (read as failed, never as ready).
+- **The guide route is full screen,** outside the tab bar, like the first-minute screens, so the tab bar does not sit under the guide's own Back and Next.
+- **The three hand-written guides are JSON fixtures** in `evals/guides/fixtures/`, already in the stored shape. The guide walk (`e2e/emu/guide.spec.ts`) stores its own copy of the Nespresso guide on its own task and removes it after, so the shared seed's counts are unchanged. `SEED_GUIDES=1 npm run seed:emu` adds one for looking at by hand.
+- **The cleaning guide page** (`/clean/:itemUnitId`) also shows short steps, but lists several tasks at once. It gets no guide card; the card belongs to one task.
+- **Not changed:** the `guide-lab` preview link still shows the prototype. It expires on 2026-12-16.

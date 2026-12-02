@@ -8,11 +8,6 @@ import { lazy } from "react"
 const PreviewGallery = import.meta.env.DEV
   ? lazy(() => import("@/dev/PreviewGallery"))
   : () => null
-// Guide lab prototype (src/prototypes/guides): same statically-replaced guard,
-// so a normal production build emits no chunk for it.
-const GuideLab = import.meta.env.DEV || import.meta.env.VITE_GUIDE_LAB === "true"
-  ? lazy(() => import("@/prototypes/guides/GuideLab"))
-  : () => null
 import { SWRConfig } from "swr"
 import { trackPageview } from "@/lib/analytics"
 import { usePushDeepLink } from "@/hooks/usePushDeepLink"
@@ -99,6 +94,7 @@ const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
+const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
 const Maintenance = lazyWithRetry(() => import("@/pages/Maintenance"))
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
@@ -150,9 +146,6 @@ function App() {
               {import.meta.env.DEV && (
                 <Route path="/__preview" element={<PreviewGallery />} />
               )}
-              {(import.meta.env.DEV || import.meta.env.VITE_GUIDE_LAB === "true") && (
-                <Route path="/guide-lab" element={<GuideLab />} />
-              )}
               <Route path="/" element={<Index />} />
               <Route path="/signin" element={<AuthPage />} />
               <Route path="/signup" element={<AuthPage />} />
@@ -183,6 +176,10 @@ function App() {
                   the first minute itself, for a signed-in person's existing home.
                   Behind the same gates as Home: it reads and writes that home. */}
               <Route path="/home/zip" element={<AuthGate><HomeGate><ZipForHome /></HomeGate></AuthGate>} />
+              {/* A task's step-by-step guide (docs/guides-technical-spec.md): full
+                  screen, like the first minute, so the tab bar does not sit under
+                  the guide's own Back and Next. Behind the same gates as the task. */}
+              <Route path="/tasks/:taskInstanceId/guide" element={<AuthGate><HomeGate><TaskGuide /></HomeGate></AuthGate>} />
               <Route
                 element={
                   <AuthGate>

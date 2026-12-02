@@ -8,6 +8,7 @@ import { computeNextDueDate } from "./nextDueDate"
 import { localDateString, localToday } from "../../../../shared/dates/calendar"
 import { isRecurring } from "../../../../shared/tasks/reviewBuckets"
 import { cadenceValue, type ProvenanceActor, type ProvenanceVia } from "../../../../shared/tasks/fieldProvenance"
+import { guideFingerprint } from "../../../../shared/guides/fingerprint"
 import { memberActor, stamp, systemStamp } from "./fieldProvenance"
 import type {
   TaskTemplate,
@@ -799,6 +800,11 @@ export type TaskDetail = {
   /** The instance's safety flag — the same field the push sweep reads to put
    *  lapsed safety work in the weekly digest, so the reminder switch can say so. */
   isSafetyCritical?: boolean
+  /** The manual this task was parsed from, when it was. */
+  manualId: string | null
+  /** shared/guides/fingerprint of the task as it stands: a stored guide is
+   *  shown only when it was built from a task with the same fingerprint. */
+  guideFingerprint: string
 }
 
 /**
@@ -905,6 +911,14 @@ export async function getTaskDetail(
           : null,
         remindEnabled: (tmpl?.remindEnabled as boolean | null | undefined) ?? null,
         isSafetyCritical: inst.isSafetyCritical === true,
+        manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+        guideFingerprint: guideFingerprint({
+          title: tmpl?.title ?? inst.title ?? "Task",
+          steps,
+          instructionsOverride: typeof tmpl?.instructionsOverride === "string" ? tmpl.instructionsOverride : null,
+          sourcePage: typeof tmpl?.sourcePage === "number" ? tmpl.sourcePage : null,
+          manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+        }),
       },
       error: null,
     }

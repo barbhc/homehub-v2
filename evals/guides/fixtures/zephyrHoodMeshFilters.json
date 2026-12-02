@@ -1,0 +1,230 @@
+{
+  "_about": "A hand-written reference guide from the approved prototype (2026-12-02), in the stored guide shape (docs/guides-technical-spec.md). The guide eval scores generated guides against it; the emulator seed stores the Nespresso one. Quotes are empty: these were written by hand, not drawn by the generator, so check 1 does not apply to them.",
+  "id": "zephyr-hood-filters",
+  "itemName": "Zephyr range hood (ZOM-E30BS)",
+  "match": {
+    "title": "(mesh|grease|hood|aluminum).*filter",
+    "item": "hood|zephyr|zline"
+  },
+  "reference": {
+    "entryBlurb": "8 steps: getting the two mesh filters out, washing them without discolouring them, and resetting the clean-filters light. From your manual, pages 19 and 20.",
+    "doneTitle": "Filters cleaned",
+    "doneNote": "Both filters should be back in and the clean-filters light off. Go back to the task to mark it done.",
+    "whenToDo": [
+      "When the clean filters light comes on. It lights after 30 hours of fan use.",
+      "The manual gives no fixed schedule. It says the filters do not need replacing but must be kept clean."
+    ],
+    "videoCta": "Watch Zephyr clean a hood's grease filters",
+    "videoNote": "Zephyr's own video. It covers Zephyr hoods in general, so the latch on yours may look a little different."
+  },
+  "doc": {
+    "status": "ready",
+    "title": "Clean the range hood filters",
+    "minutes": 15,
+    "minutesNote": "About 15 minutes of work, plus drying time",
+    "supplies": [
+      {
+        "name": "Non-phosphate dish detergent",
+        "note": "Or a dishwasher with non-phosphate detergent"
+      },
+      {
+        "name": "Degreasing spray",
+        "note": "Only if the filters are heavily soiled"
+      },
+      {
+        "name": "A towel or rack to dry them on"
+      }
+    ],
+    "cautions": [
+      {
+        "text": "Grease should not be allowed to build up on the fan or the filters. The manual lists this under reducing the risk of a grease fire.",
+        "from": {
+          "sourceId": "manual",
+          "quote": ""
+        }
+      },
+      {
+        "text": "Before cleaning, the manual says to switch the hood's power off at the service panel.",
+        "from": {
+          "sourceId": "manual",
+          "quote": ""
+        }
+      },
+      {
+        "text": "Do not run the hood with the filters out. Without them the blower could catch hair, fingers or loose clothing.",
+        "from": {
+          "sourceId": "manual",
+          "quote": ""
+        }
+      }
+    ],
+    "phases": [
+      {
+        "id": "remove",
+        "title": "Take the filters out",
+        "summary": "Your hood has two aluminum mesh filters underneath.",
+        "steps": [
+          {
+            "id": "off",
+            "title": "Turn the hood off",
+            "detail": "Turn off the fan and the lights, and let the cooktop cool. The manual says to switch power off at the service panel before cleaning.",
+            "from": {
+              "sourceId": "manual",
+              "page": 4,
+              "quote": ""
+            }
+          },
+          {
+            "id": "out",
+            "title": "Unlatch and lower both filters",
+            "detail": "Push up on the latch in each filter's handle and lower the filter out. There are two.",
+            "from": {
+              "sourceId": "video",
+              "quote": ""
+            },
+            "note": {
+              "text": "Your manual does not write this step out. It only mentions pushing up on the filter latch, so this follows Zephyr's video.",
+              "from": {
+                "sourceId": "video",
+                "quote": ""
+              }
+            }
+          },
+          {
+            "id": "charcoal",
+            "title": "Set aside any charcoal filters",
+            "detail": "If your hood recirculates instead of venting outside, charcoal filters are clipped to the back of the mesh filters. Take them off before washing.",
+            "from": {
+              "sourceId": "manual",
+              "page": 17,
+              "quote": ""
+            },
+            "caution": {
+              "text": "Do not wash charcoal filters. They are replaced, not cleaned.",
+              "from": {
+                "sourceId": "manual",
+                "page": 17,
+                "quote": ""
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "wash",
+        "title": "Wash them",
+        "summary": "By hand or in the dishwasher.",
+        "steps": [
+          {
+            "id": "soak",
+            "title": "Spray and soak if they are greasy",
+            "detail": "If the filters are heavily soiled, spray them with a degreasing detergent and leave them to soak.",
+            "from": {
+              "sourceId": "manual",
+              "page": 20,
+              "quote": ""
+            }
+          },
+          {
+            "id": "wash",
+            "title": "Wash by hand or in the dishwasher",
+            "detail": "Use a non-phosphate detergent either way.",
+            "from": {
+              "sourceId": "manual",
+              "page": 20,
+              "quote": ""
+            },
+            "note": {
+              "text": "Phosphate detergents, or your local water, can discolour the filters. That does not affect how they work, and it is not covered by the warranty.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": ""
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "back",
+        "title": "Dry and put them back",
+        "summary": "Dry first, then both filters in before the hood runs again.",
+        "steps": [
+          {
+            "id": "dry",
+            "title": "Dry the filters",
+            "detail": "Let them dry before they go back in.",
+            "from": {
+              "sourceId": "manual",
+              "page": 20,
+              "quote": ""
+            }
+          },
+          {
+            "id": "in",
+            "title": "Fit both filters back in",
+            "detail": "Put each filter back and make sure its latch holds, before you use the hood again.",
+            "from": {
+              "sourceId": "manual",
+              "page": 20,
+              "quote": ""
+            },
+            "trouble": {
+              "symptom": "A filter rattles when the fan is on",
+              "fix": "The filter may be loose, or the spring clip in its handle may be stuck or broken. Reseat it and check the metal clips in the handle. If a clip is broken, the filter needs replacing.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": ""
+              }
+            }
+          },
+          {
+            "id": "reset",
+            "title": "Reset the clean filters light",
+            "detail": "With the hood off, hold the fan speed decrease button (the minus) for three seconds. The clean filters light goes out, which restarts the 30 hour count.",
+            "from": {
+              "sourceId": "manual",
+              "page": 19,
+              "quote": ""
+            },
+            "note": {
+              "text": "Page 19 of your manual shows the button as a picture, not a word. Check it there if the light does not go out.",
+              "from": {
+                "sourceId": "manual",
+                "page": 19,
+                "quote": ""
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "indicators": [],
+    "sources": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "label": "Zephyr ZOM-E30BS Use, Care, and Installation Guide",
+        "publisher": "Zephyr",
+        "url": "https://static.pcrichard.com/docs/ZOME30BS_Owners-Manual_01.pdf"
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "How To Clean Your Grease Filters (video)",
+        "publisher": "Zephyr on YouTube",
+        "url": "https://www.youtube.com/watch?v=_qprVsxe_nc"
+      }
+    ],
+    "video": {
+      "youtubeId": "_qprVsxe_nc",
+      "title": "How To Clean Your Grease Filters",
+      "channel": "Zephyr",
+      "lengthSeconds": 60,
+      "start": 0,
+      "chapters": []
+    },
+    "schemaVersion": 1
+  }
+}

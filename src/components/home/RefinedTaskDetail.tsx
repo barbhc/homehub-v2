@@ -38,9 +38,8 @@ import { usePushMode } from "@/hooks/usePushMode"
 import { reminderSwitch } from "@/lib/reminderSwitch"
 import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
 import { asListedToday, isSnoozedAway } from "../../../shared/tasks/snooze"
-import { GUIDE_LAB } from "@/prototypes/guides/flag"
-import { guideForTask } from "@/prototypes/guides/registry"
-import { GuideEntryCard } from "@/prototypes/guides/GuideEntryCard"
+import { useGuide } from "@/modules/guides"
+import { GuideEntryCard } from "@/components/guides/GuideEntryCard"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEALD = "var(--hh-teal-deep)", FAINT = "var(--hh-faint)", BG = "var(--hh-bg)"
 
@@ -274,6 +273,10 @@ export function RefinedTaskDetail({
     void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
   }, [homeId, detail, unsnoozing, mutateKey])
 
+  // The task's step-by-step guide, when one is ready and still describes it.
+  const guideFacts = useMemo(() => (detail ? { ...detail, actor: classifyTaskDetail(detail) } : null), [detail])
+  const { guide, state: guideState } = useGuide(homeId, guideFacts)
+
   if (loading) return <div className="flex min-h-full items-center justify-center text-[0.875rem]" style={{ background: BG, color: SUB }}>Loading…</div>
   if (!detail && loadFailed) return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
@@ -500,9 +503,10 @@ export function RefinedTaskDetail({
           {/* How to — designed numbered steps (warnings split into a caution
               callout) + supplies, instead of a raw instructions textarea.
               Hazardous work shows the pro notice instead of the steps. */}
-          {/* PROTOTYPE (guide lab): a task that has a full guide offers it above
-              today's short steps. Off in a normal production build. */}
-          {GUIDE_LAB && actor === "diy" && guideForTask(detail) && <GuideEntryCard guide={guideForTask(detail)!} />}
+          {/* A task with a ready guide offers it above today's short steps,
+              which stay (owner, 2026-12-02). useGuide decides, the same call
+              the guide route makes, so the card and the route never disagree. */}
+          {guideState === "ready" && guide && <GuideEntryCard guide={guide} taskInstanceId={detail.taskInstanceId} />}
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
 
           {/* You'll need — the same part editor the item page's row carries
