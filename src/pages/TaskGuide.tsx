@@ -72,7 +72,7 @@ function GuideWithEnv({ guide, homeId, taskInstanceId, itemUnitId, itemName, onE
 }) {
   const manual = useGuideManualUrl(homeId, guide)
   return (
-    <GuideEnvProvider value={{ guide, homeId, taskInstanceId, itemUnitId, itemName: itemName ?? "appliance", manual }}>
+    <GuideEnvProvider value={{ guide, homeId, progressId: taskInstanceId, itemUnitId, itemName: itemName ?? "appliance", manual }}>
       <GuideScreen onExit={onExit} />
     </GuideEnvProvider>
   )

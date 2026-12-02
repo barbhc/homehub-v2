@@ -509,7 +509,7 @@ export function RefinedTaskDetail({
           <GuideEntryCard
             state={guideOffer.state}
             guide={guideOffer.guide}
-            taskInstanceId={detail.taskInstanceId}
+            guidePath={`/tasks/${encodeURIComponent(detail.taskInstanceId)}/guide`}
             onPrepare={() => void guideOffer.prepare()}
             sending={guideOffer.sending}
             error={guideOffer.error}

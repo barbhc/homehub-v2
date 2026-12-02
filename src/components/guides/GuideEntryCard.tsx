@@ -16,14 +16,15 @@ import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
 export function GuideEntryCard({
   state,
   guide,
-  taskInstanceId,
+  guidePath,
   onPrepare,
   sending = false,
   error = null,
 }: {
   state: GuideCardState
   guide: Guide | null
-  taskInstanceId: string
+  /** Where "Open the guide" goes: /tasks/:id/guide from a task, /guides/:templateId from an appliance's task row. */
+  guidePath: string
   onPrepare?: () => void
   sending?: boolean
   error?: string | null
@@ -64,7 +65,7 @@ export function GuideEntryCard({
 
       {state === "ready" && (
         <Link
-          to={`/tasks/${encodeURIComponent(taskInstanceId)}/guide`}
+          to={guidePath}
           state={{ fromTask: true }}
           className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-xl text-[0.9375rem] font-bold"
           style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}

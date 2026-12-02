@@ -19,3 +19,4 @@ export {
   type FlatStep,
 } from "./guideState"
 export { useGuide } from "./useGuide"
+export { getTemplateGuideFacts, type TemplateGuideFacts } from "./services/templateGuideFacts"

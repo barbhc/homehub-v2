@@ -48,6 +48,7 @@ import { WHAT_IS_IT_CHIPS, KIND_CATEGORY } from "@/components/smart-add/identify
 import { ScanningLine } from "@/components/manuals/ScanningLine"
 import type { ManualReading } from "@/lib/manualReviewState"
 import { SupplyRows } from "./SupplyRows"
+import { TemplateGuideCard } from "@/components/guides/TemplateGuideCard"
 import type { TemplateSupply } from "@/integrations/types"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)", TEAL = "var(--hh-teal)"
@@ -421,6 +422,10 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
         <div className="px-4 pb-4 pt-1.5" style={{ background: SLATE_SOFT }}>
           <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start">
             <div className="flex min-w-0 flex-col gap-3">
+              {/* The guide door, above the short steps as on the task page.
+                  Renders nothing unless this home may have guides and this
+                  task may get one. */}
+              {actor === "diy" && <TemplateGuideCard homeId={homeId} templateId={t.task_template_id} />}
               {safetyNote && (
                 <div className="flex items-start gap-2.5 rounded-[12px] border p-3" style={{ background: CLAY_SOFT, borderColor: "color-mix(in srgb, var(--hh-clay) 25%, transparent)" }}>
                   <AlertTriangle className="mt-px size-4 shrink-0" style={{ color: CLAY }} />

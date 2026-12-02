@@ -13,7 +13,8 @@ import { resolveManualUrl } from "@/hooks/useManualManagement"
 export type GuideEnv = {
   guide: Guide
   homeId: string
-  taskInstanceId: string
+  /** Keys the person's place in the guide: the task instance, or `template:<id>` from an appliance page. */
+  progressId: string
   itemUnitId: string | null
   itemName: string
   manual: { loading: boolean; url: string | null }

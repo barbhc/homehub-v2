@@ -95,6 +95,7 @@ const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
 const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
+const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
 const Maintenance = lazyWithRetry(() => import("@/pages/Maintenance"))
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
@@ -180,6 +181,7 @@ function App() {
                   screen, like the first minute, so the tab bar does not sit under
                   the guide's own Back and Next. Behind the same gates as the task. */}
               <Route path="/tasks/:taskInstanceId/guide" element={<AuthGate><HomeGate><TaskGuide /></HomeGate></AuthGate>} />
+              <Route path="/guides/:templateId" element={<AuthGate><HomeGate><TemplateGuide /></HomeGate></AuthGate>} />
               <Route
                 element={
                   <AuthGate>

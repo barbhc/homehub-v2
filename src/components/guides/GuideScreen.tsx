@@ -23,9 +23,9 @@ import { BG, INK, SUB, SURFACE, TEAL } from "./parts/tokens"
  * two people in one home can each be part-way through.
  */
 export function GuideScreen({ onExit }: { onExit: () => void }) {
-  const { guide, taskInstanceId, itemName } = useGuideEnv()
+  const { guide, progressId, itemName } = useGuideEnv()
   const steps = flatSteps(guide)
-  const storageKey = progressKey(taskInstanceId)
+  const storageKey = progressKey(progressId)
   // -1 is the start screen; steps.length is the finish screen.
   const [at, setAt] = useState<number>(() => {
     try {

@@ -364,3 +364,69 @@ test.describe("step-by-step guide where guides are open (phone, 390px)", () => {
   })
 })
 
+
+// The appliance page's task rows carry the same card (owner, 2026-12-02: that
+// is where she looked, and "as needed" jobs have no task page).
+test.describe("step-by-step guide on the appliance page", () => {
+  let db: Firestore
+  let ids: SeededGuideTask
+  let manualUrl: string
+  const SHOTS = process.env.GUIDE_SHOTS_DIR
+
+  test.beforeAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, true)
+  })
+  test.afterAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, false)
+  })
+  test.beforeEach(async ({ baseURL }) => {
+    db = emulatorDb()
+    manualUrl = `${baseURL}/e2e-guide-manual.pdf`
+  })
+  test.afterEach(async () => {
+    if (ids) await clearGuideTask(db, ids)
+  })
+
+  const openRow = async (page: Page) => {
+    const row = page.getByRole("button", { name: /see how/i }).first()
+    await expect(row).toBeVisible({ timeout: 20_000 })
+    await row.click()
+  }
+
+  for (const [label, viewport] of [["phone", PHONE], ["desktop", { width: 1280, height: 900 }]] as const) {
+    test(`an open row offers "Prepare the guide" above its steps, and nothing before the tap (${label})`, async ({ page }) => {
+      await serveManual(page)
+      ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-item-${label}`, manualUrl, noGuide: true })
+      const asked = await fakeCallable(page, "requestGuide", async () => ({ status: "queued", jobId: "job-1", charged: true }))
+      await page.setViewportSize(viewport)
+      await page.goto(`/items/${ids.itemId}`)
+      // Closed row: no card, and no read of the guide costs anything.
+      await expect(card(page)).toHaveCount(0)
+      await openRow(page)
+      await expect(card(page)).toHaveAttribute("data-state", "prepare", { timeout: 20_000 })
+      await expect(page.getByTestId("guide-entry-prepare")).toHaveText("Prepare the guide")
+      expect(asked).toHaveLength(0)
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/appliance-prepare-${label}.png`, fullPage: false })
+    })
+  }
+
+  test("a ready guide opens from the row at its own address, with no task page in between", async ({ page }) => {
+    await serveManual(page)
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-item-ready", manualUrl })
+    await page.setViewportSize(PHONE)
+    await page.goto(`/items/${ids.itemId}`)
+    await openRow(page)
+    await expect(page.getByTestId("guide-entry-open")).toBeVisible({ timeout: 20_000 })
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/appliance-ready-phone.png` })
+    await page.getByTestId("guide-entry-open").click()
+    await expect(page).toHaveURL(new RegExp(`/guides/${ids.templateId}$`))
+    await expect(page.getByTestId("guide-start")).toBeVisible({ timeout: 20_000 })
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/appliance-guide-opened-phone.png` })
+  })
+
+  test("the template address goes back to the appliance when the guide is not ready", async ({ page }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-item-stale", manualUrl, stale: true })
+    await page.goto(`/guides/${ids.templateId}`)
+    await expect(page).toHaveURL(new RegExp(`/items/${ids.itemId}$`), { timeout: 20_000 })
+  })
+})
