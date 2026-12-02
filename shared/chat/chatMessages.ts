@@ -8,7 +8,7 @@
  * An item-scoped question sends each in-scope manual as a WHOLE PDF — often
  * 100K+ input tokens, nearly all of a turn's cost — and every follow-up used to
  * send it again at full price. Prompt caching bills a re-read of an identical
- * prefix at 0.1× the input price (Sonnet 5: $0.20 instead of $2 per million
+ * prefix at 0.1× the input price (Sonnet 5.5: $0.10 instead of $2 per million
  * tokens) after a first write at 1.25× ($2.50). A cache prefix is rendered
  * tools → system → messages and must match byte for byte up to the breakpoint,
  * so:
@@ -40,7 +40,7 @@
  */
 import { MODEL_SONNET, thinkingParamsFor } from "../parse/modelParams.js"
 
-/** Ask's model: Sonnet 5, thinking off (modelParams.ts), a short answer budget. */
+/** Ask's model: Sonnet 5.5, thinking off (between_tools; modelParams.ts), a short answer budget. */
 export const CHAT_MODEL = MODEL_SONNET
 export const CHAT_MAX_TOKENS = 1024
 
@@ -304,7 +304,7 @@ export function buildChatRequest(input: ChatRequestInput): ChatRequest {
     params: {
       model: CHAT_MODEL,
       max_tokens: CHAT_MAX_TOKENS,
-      // Sonnet 5 thinks by default; this route streamed thinking-off on
+      // Sonnet 5/5.5 think by default; this route streamed thinking-off on
       // Sonnet 4.6 with a 1024-token answer budget, so keep it off.
       ...thinkingParamsFor(CHAT_MODEL),
       system: chatSystemPrompt({ hasPdfs, ...rules }),
