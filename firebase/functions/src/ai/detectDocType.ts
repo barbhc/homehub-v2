@@ -26,8 +26,9 @@ const REGION = "us-central1"
  * Haiku 4.5 since 2026-09-30 (audit C3; it was Sonnet 5). This call runs on
  * every add-with-manual and asks one question about the cover page — which
  * kind of document is this — yet it ships the whole PDF, so the model's INPUT
- * price is the whole cost: Haiku 4.5 is $1/MTok against Sonnet 5's $2. It is
- * the same pin ocr, productLookup, classifyExistingTasks and proposeReminders
+ * price is the whole cost: Haiku 4.5 was $1/MTok against Sonnet 5's $2, and
+ * Haiku 5.5 (MODEL_HAIKU since 2026-12) is $0.10/MTok up to 100K-token prompts
+ * and $0.50 above. It is the same pin ocr, productLookup, classifyExistingTasks and proposeReminders
  * already use. The prompt below is unchanged, byte for byte.
  *
  * (Sending only the first two pages would be cheaper still, but the functions
@@ -36,8 +37,10 @@ const REGION = "us-central1"
 export const DOC_TYPE_MODEL = MODEL_HAIKU
 
 /**
- * Haiku 4.5 has a 200K-token context, which limits a PDF to 100 pages per
- * request (Sonnet 5 took 600). A longer document is not sent: the request
+ * Haiku 4.5 had a 200K-token context, which limited a PDF to 100 pages per
+ * request (Sonnet 5 took 600). Haiku 5.5 has 1M, but the cap stays at 100:
+ * raising it is a behaviour change (longer PDFs would start being classified
+ * and billed), not part of the model move. A longer document is not sent: the request
  * would 400, and a 100-page PDF is an owner's manual for any purpose this
  * classifier serves — the add continues to the scan exactly as it does when
  * classification fails today ("other", confidence 0, no prompt), with the
@@ -89,7 +92,7 @@ export async function classifyDocType(
   try {
     rawText = await callClaude({
       model: DOC_TYPE_MODEL,
-      maxTokens: 256,
+      maxTokens: 384,
       content: [
         { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfBase64 } },
         { type: "text", text: PROMPT },

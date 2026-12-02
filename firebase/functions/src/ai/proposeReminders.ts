@@ -30,12 +30,13 @@ import { withAiQuota } from "../lib/quota.js"
 import { z } from "zod"
 import { DocId, parseCallableInput } from "../lib/validate.js"
 import { makeCallClaudeTool, type CallClaudeTool } from "./claude.js"
+import { MODEL_HAIKU } from "../../../../shared/parse/modelParams.js"
 import { isRecurring, RECURRING_SCHEDULES } from "../../../../shared/tasks/reviewBuckets.js"
 import { isAgendaEligible } from "../../../../shared/tasks/agendaEligibility.js"
 
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY")
 const REGION = "us-central1"
-const MODEL = "claude-haiku-4-5"
+const MODEL = MODEL_HAIKU
 export const MAX_PROPOSALS = 15
 const MAX_TEMPLATES = 400
 const MAX_FOCUS_CHARS = 2000
@@ -142,7 +143,7 @@ export async function proposeCore(rows: TemplateRow[], focusText: string, callTo
   const byId = new Map(offered.map((r) => [r.id, r]))
   const raw = await callTool({
     model: MODEL,
-    maxTokens: 2048,
+    maxTokens: 3072,
     system: SYSTEM_PROMPT,
     tool: PROPOSE_TOOL as unknown as Record<string, unknown>,
     content: [{ type: "text", text: buildUserPrompt(offered, focusText) }],
