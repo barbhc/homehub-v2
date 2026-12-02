@@ -1,12 +1,12 @@
 # Homehub step-by-step guides: technical spec
 
-Draft, 2026-12-02. The living copy is the project's Claude Doc; this file is the copy reviewed against the code.
+Dec 2, 2026 · @the owner Chang
 
 ## Summary
 
 Homehub will offer a full step-by-step guide on tasks that are too complex for today's short steps. The guide is built from the manual saved with the appliance, backed by the maker's own website and video, and shown one step at a time with the video pinned on top.
 
-This spec turns the approved prototype (version D, "Watch + guided", branch `claude/project-thread-8dwjwh`) into a buildable feature. The prototype's three guides were written by hand. The real feature generates a guide for any eligible task and lets the owner correct it.
+This spec turns the approved prototype (version D, "Watch + guided", branch `claude/project-thread-8dwjwh`) into a buildable feature. The prototype's three guides were written by hand. The real feature generates a guide for any eligible task shows it only after two checks pass, and lets anyone in the home report a step that is wrong. This version was reviewed by OpenAI's Codex and revised. The last section lists what that review changed.
 
 **Decided by the owner on 2026-12-02**
 
@@ -28,10 +28,11 @@ The guide is one screen with three sheets that slide over it. Everything a perso
 
 ### Entry
 
-1. A task whose template has a ready guide shows a "Step-by-step guide" card above today's short steps in `RefinedTaskDetail`. The card names the step count and the manual pages.
-2. Tapping "Open the guide" goes to `/tasks/:instanceId/guide`. Closing returns to the task.
-3. A task with no guide, but with a saved manual and a DIY actor, shows a quiet text link "Want step-by-step instructions?". Tapping it asks for a guide (see Where guides come from). This is the only place a guide is requested by hand.
-4. Hazardous or pro-only tasks (`actor !== "diy"`) never show either. The pro notice stays as it is.
+1. A task that is a guide candidate (see Where guides come from) shows a "Step-by-step guide" card above today's short steps in `RefinedTaskDetail`. Homehub is offering; nothing has been generated or charged yet.
+2. If no guide exists, the card's button is "Prepare the guide". Tapping it requests generation and the card shows "Preparing your guide, about a minute". The person can leave; the card is ready when they come back.
+3. If a guide is ready, the button is "Open the guide" and goes to `/tasks/:instanceId/guide`. Closing returns to the task.
+4. If the generator finds the job is simple, the card is replaced by one line, "The steps below cover this job", and is not offered again for that task.
+5. Hazardous or pro-only tasks (`actor !== "diy"`), and tasks whose `risk_level` is `safety`, never show the card. The pro notice stays as it is.
 
 ### The guide screen
 
@@ -53,7 +54,7 @@ Progress (the step you are on) is kept per person, per task instance, on the dev
 
 ### Ask
 
-"Ask" opens a sheet titled "Ask about your \<appliance>". The question goes to the existing Ask service with the filter set to that appliance and a short description of the guide and current step added by the app, not typed by the person. The thread lives only in the sheet and is not saved to Ask history in this build. Three starter questions are offered on a step.
+"Ask" opens a sheet titled "Ask about your \<appliance>". The question goes to the existing Ask service with the filter set to that appliance. From build step 4 the server also adds the guide and the current step, so the person never has to type it. The thread lives only in the sheet and is not saved to Ask history in this build. Three starter questions are offered on a step.
 
 ### All steps
 
@@ -62,13 +63,13 @@ One sheet lists every stage and step, marks the current one, and jumps on tap. I
 ### Rules that come from the product principles
 
 - Every sentence in a step is labelled by where it came from. Maker text and Homehub's own tips never share a style.
-- If two sources disagree (the prototype found 20 oz versus 27 oz for the same container), the guide says so and shows the safer value.
-- "This isn't right" is on every step, one tap away, and reaches the existing task feedback path with the guide and step attached.
+- If two sources disagree (the prototype found 20 oz versus 27 oz for the same container), the manual saved with the appliance wins, and the other value is shown beside it with its source.
+- "This isn't right" is on every step, one tap away, and sends a report with the guide and step attached. Enough reports hide the guide.
 - Cautions use the amber caution style. No red, per the calm tiers.
 
 ## Where guides come from
 
-A guide is generated once per task template, on the server, from the saved manual's own pages, and is only shown after code has checked every maker-attributed step against the page it cites.
+A guide is generated once per task template, on the server, when someone asks for it, from the saved manual's own pages. It is shown only after two checks pass: code confirms every maker-attributed line and number is on the page it cites, and a second, independent model pass confirms each step still means what the page says.
 
 The manual parse prompt (`shared/parse/parsePrompt.ts`) is not changed. It is ported verbatim from v1 and any drift is a review blocker. Guides are a separate pass that runs after a parse has committed.
 
@@ -77,38 +78,44 @@ The manual parse prompt (`shared/parse/parsePrompt.ts`) is not changed. It is po
 A pure function, `shared/guides/eligibility.ts`, decides candidates from data the parse already wrote. A task template is a candidate when all of these hold:
 
 - It came from a manual and has a `source_page`.
-- Its actor is DIY (`classifyTaskFields`). Hazardous and pro tasks are never candidates.
+- Its actor is DIY (`classifyTaskFields`). That classifier is a text heuristic, so it is not the only gate: the next two rules also apply.
+- Its `risk_level` is not `safety`, and its item is not one the parse escalates (`pickParseModel` returns the escalated model for gas and safety appliances). These get no generated guide in this build.
 - Its schedule is not `after_each_use` or `setup`.
-- The manual has a text layer on the cited pages (needed for the check in step 4).
+- Its `estimated_minutes` is 10 or more, or its instructions name a control sequence (hold, press and hold, at the same time, until the light).
 
-Candidates are then confirmed by the generator itself: it returns "not needed" when the manual's procedure has fewer than 6 real steps and no control sequence, and no guide is stored. This keeps simple jobs on today's short steps.
+When a guide is requested, the generator can still decline: it returns "not needed" when the manual's procedure has fewer than 6 real steps and no control sequence, and the document is stored as not\_needed with no steps and the charge refunded. This keeps simple jobs on today's short steps.
 
-To bound cost, at most 3 guides are generated automatically per manual, ranked by priority tier then estimated minutes. Any other candidate gets the "Want step-by-step instructions?" link and is generated when asked.
+Generation is on request only in this build. Nothing is generated, and nothing is charged, until a person taps "Prepare the guide". Preparing guides ahead of time after a parse was in the first draft and was removed after review: it had no clear payer, needed a retry queue of its own, and spent quota nobody had agreed to.
 
 ### Generation steps
 
-1. **Enqueue.** `commitDraft` (after a parse commits) or the `requestGuide` callable writes `guides/{templateId}` with `status: "queued"` and enqueues a Cloud Task for `guideWorker`. The document id is the template id, so a second request is a no-op.
-2. **Gather.** The worker loads the template, the manual's knowledge chunks whose `sourcePages` overlap the procedure, the safety chunks, and the PDF pages from `source_page - 2` to `source_page + 6`, extended to cover every overlapping chunk, capped at 16 pages.
-3. **Draft.** One model call with those pages as a PDF document and a `GUIDE_TOOL` whose input is the guide shape in Data model. Every step carries the PDF page it came from and a `quote`: the words from that page that support it, copied exactly. Homehub's own advice goes in `tip` and is never given a page.
-4. **Check (code, no model).** For each step, the quote must be found in the text layer of the cited page after whitespace and case normalisation. Every number with a unit in the step's `detail` (seconds, minutes, oz, ml, litres, cups, degrees) must also appear in that page's text. A guide with any failing step is retried once with the failures named. If it still fails, the guide is stored as `status: "failed"` with the reason and is never shown.
-5. **Add the maker's website and video.** Described under Server work. Each is optional; a guide without them is still valid. Steps or details added from a web page carry a quote checked against the stored page text the same way. A disagreement between the manual and the web page on a number is recorded as a `conflict` on the step, and the guide shows both.
-6. **Publish.** `status: "ready"`, `generatedAt`, model, prompt hash, manual id and the manual's content hash. The task card appears on the next read.
+1. **Request.** The new `requestGuide` callable checks sign-in, membership and candidacy, charges the caller's quota, and in one transaction writes `guides/{templateId}` with `status: "queued"`, `requestedBy`, and a `templateFingerprint` (hash of the template's title, instructions, `source_page` and `updatedAt`). It then enqueues a Cloud Task for `guideWorker`. If the document already exists in any state except `failed`, the call returns it and charges nothing.
+2. **Lease.** The worker takes the job in a transaction: it proceeds only if `status` is `queued`, or `generating` with a `leaseUntil` in the past. It sets `generating`, `leaseUntil = now + 6 minutes` and a random `leaseId`. Every later write checks the `leaseId`. A scheduled sweep, modelled on `stalledParseSweep`, re-enqueues `queued` jobs older than 5 minutes and expired leases, at most 3 attempts, then marks `failed` and refunds the charge.
+3. **Gather.** The worker loads the template, the manual, and the PDF pages from `source_page - 2` to `source_page + 6`, capped at 12 pages. It extracts each page's text itself with pdf.js. If the cited page yields fewer than 200 characters of text, the manual is treated as scanned: `status: "failed"`, reason `no_text_layer`, charge refunded, and the card shows "Homehub can't read this manual's pages well enough to build a guide".
+4. **Draft.** One model call with those pages as a PDF document and a new `GUIDE_TOOL`. Every step, caution and trouble fix carries the PDF page it came from and a `quote` copied from that page. Homehub's own advice goes in `tip` and is never given a page.
+5. **Check 1, in code: is it from the page, and are the numbers the page's numbers.** Text is normalised by lower-casing, collapsing whitespace, joining words hyphenated across lines, and mapping curly quotes and ligatures to plain characters. Each quote must appear in its cited page, or across that page and the next. Every number in the whole step (`detail`, `control.holdSeconds`, `control.times`, `timerMinutes`, `caution`, `note`, `trouble.fix`) and in `supplies` and `cautions` must appear, with its unit where it has one, in the cited page's text. `tip` may not contain a number.
+6. **Check 2, by a second model call: does it say what the page says.** Code can prove where words came from, not that a step kept their meaning. A separate call, on `PARSE_MODEL_ESCALATED`, receives only the pages and the draft and must return, per step, `supported`, `contradicted`, `condition_dropped` or `not_found`, with the page words it relied on. It is not shown the drafting prompt. Any result other than `supported` on any step fails the guide.
+7. **Retry once.** A draft that fails either check is redrafted once with the failures named. A second failure stores `status: "failed"`, reason `failed_checks`, and refunds the charge. A failed guide is never shown.
+8. **Publish.** In a transaction the worker re-reads the template. If its fingerprint has changed since the request, the result is discarded and the job re-queued once. Otherwise `status: "ready"` with `generatedAt`, model, prompt hash and manual id.
+
+The maker's website and video are a separate, later job on a ready guide (build step 4). They never delay or fail the manual-only guide.
 
 ### Staying correct over time
 
-- A re-parse of the manual that changes the template's `source_page`, or a replaced manual, marks the guide `stale`. A stale guide is hidden and re-queued.
-- "This isn't right" on a step writes to the existing `taskFeedback` collection with `guideId` and `stepId`. Three reports on one guide hide it and flag it for review.
-- Deleting a template or manual deletes its guide. Guides never carry completions, so non-negotiable 3 is not touched.
+- The task page compares the template's current fingerprint with the guide's. If they differ (the owner edited the task, or a re-parse moved its page), the guide is treated as `stale`: hidden, and the card offers "Prepare the guide" again.
+- A replaced or deleted manual makes its guides stale the same way, because `manualId` no longer resolves.
+- "This isn't right" on a step calls a new `reportGuideStep` callable, which writes `guides/{templateId}/reports/{uid}_{stepId}` (one per person per step, so repeats do not stack) and recounts. Reports from 2 different people, or 3 steps reported by one person, set `status: "hidden"`. This is new plumbing. `TaskFeedbackSheet` and `taskFeedback` are not changed.
+- Deleting a template deletes its guide. Guides never carry completions, so non-negotiable 3 is not touched.
 
 ### Model use
 
 | Call | Model | Why |
 | --- | --- | --- |
-| Draft | `PARSE_MODEL_DEFAULT` (Sonnet 5.5 after PR #319) | Same class of work as extraction: reading PDF pages into a tool call. |
-| Draft for gas or safety appliances | `PARSE_MODEL_ESCALATED` (Opus 5.5) via the existing `pickParseModel` | Same escalation rule the parse uses. |
-| Web merge | Sonnet 5.5 | Short text in, small patch out. |
+| Draft | `PARSE_MODEL_DEFAULT`, whatever that constant is on `main` at build time | Same class of work as extraction: reading PDF pages into a tool call. |
+| Check 2 | `PARSE_MODEL_ESCALATED` | The checker should be at least as strong as the drafter, and it runs once per guide. |
+| Web merge (build step 4) | `PARSE_MODEL_DEFAULT` | Short text in, small patch out. |
 
-The call goes through the request builder in `parse/anthropic.ts` so it inherits the existing rules: the result is the tool call's `input`, forced `tool_choice` where the model accepts it and `auto` plus a steering line where it does not, one in-process retry, and no text-JSON fallback.
+`parse/anthropic.ts` today builds only the extraction request (`buildExtractionRequest`, `EXTRACTION_TOOL`). The first task of build step 2 is to lift its tool-call mechanics into a small generic helper, `callWithTool(model, tool, content)`, that the parse and the guide both use: the result is the tool call's `input`, forced `tool_choice` where the model accepts it and `auto` plus a steering line where it does not, one in-process retry, no text-JSON fallback. `EXTRACTION_TOOL` and the parse prompt stay byte-for-byte the same, and the parse eval is run before and after the refactor to prove it.
 
 ## Data model
 
@@ -171,9 +178,34 @@ Notes for the builder:
 - The prototype's `Control` type knew only the Nespresso's button and lever. The `control` shape above is the general form; the drawing component maps each `kind` to one illustration and falls back to text when it has none.
 - `quote` is stored so the check can be re-run and so a later "show me where" highlight is possible. It is not shown in the UI in this build.
 
+### Added after review
+
+Fields on `GuideDoc` beyond the block above: `templateFingerprint: string`, `leaseId: string | null`, `leaseUntil: Timestamp | null`, `attempts: number`, `chargeId: string | null` (so a failure can refund), and `checks: { quotes: "pass"; meaning: "pass"; checkerModel: string }`. `manualHash` is dropped; staleness uses the fingerprint and `manualId`. `caution`, `note` and `trouble` each carry their own `StepSource`. `from` is the source of `title` and `detail` together.
+
+**Limits, enforced by a zod schema the worker validates against before any write:** 2 to 8 phases; 4 to 40 steps in total; title 80 characters; detail 400; caution, note, tip and trouble fix 300 each; quote 600; 10 supplies; 6 guide-level cautions; 8 indicators. With these the document stays under 120 KB, well inside Firestore's 1 MB.
+
+**The red indicator.** `Indicator.color` may be `red` because some appliances have a red light and the guide draws the appliance's own light. It is used only inside that light drawing. No text, border, badge or background in the guide uses red, so the calm tiers (non-negotiable 6) hold. The design check gets a test for it.
+
+### States, and what the person sees
+
+| `status` | Task page | Guide route | Can be requested again |
+| --- | --- | --- | --- |
+| no document, task is a candidate | Card with "Prepare the guide" | Redirects to the task | Yes |
+| no document, not a candidate | Nothing | Redirects to the task | No |
+| `queued`, `generating` | Card, "Preparing your guide, about a minute" | Same message, then opens when ready | No |
+| `ready` | Card with "Open the guide" | The guide | No |
+| `not_needed` | One line: "The steps below cover this job" | Redirects to the task | No |
+| `failed` | One line: "Homehub couldn't build a guide it trusts for this job", with "Try again" | Redirects to the task | Yes, charged again only if the retry starts a model call; 2 tries per template per day |
+| `stale` (computed on read) | Card with "Prepare the guide" | Redirects to the task | Yes |
+| `hidden` | Nothing | Redirects to the task | No, until reviewed |
+
+Missing pieces degrade, they do not block: no video means no video bar; a manual page that cannot be rendered shows "This page could not be shown" in the sheet with the steps still listed; a cited page beyond the PDF's last page fails check 1, so it cannot reach a reader.
+
+**When sources disagree on a number.** The manual saved with the appliance wins and is what the step shows. The other value is shown beside it with its source ("Nespresso's descaling guide says 27 oz"). Homehub does not pick a "safer" value by judgement.
+
 ### `homes/{homeId}/guides/{templateId}/readers/{sourceId}`
 
-The cleaned text of a web source, stored once at generation: `{ url, title, publisher, blocks: { type: "h" | "p" | "li"; text: string }[], fetchedAt }`, capped at 60 KB. The in-app reader sheet renders this. The app never fetches the third-party page from the browser.
+The cleaned text of a web source, stored by guideSourcesWorker (build step 4): `{ url, title, publisher, blocks: { type: "h" | "p" | "li"; text: string }[], fetchedAt }`, capped at 60 KB. The in-app reader sheet renders this. The app never fetches the third-party page from the browser. The text is deleted with its guide, fetched again when the guide is rebuilt, and removed for any domain listed in blockedDomains in config/makerSources.
 
 ### Client types
 
@@ -186,18 +218,19 @@ match /guides/{guideId} {
   allow read: if isMember(homeId);
   allow write: if false;            // Admin SDK only
   match /readers/{sourceId} { allow read: if isMember(homeId); allow write: if false; }
+  match /reports/{reportId} { allow read, write: if false; }   // reportGuideStep only
 }
 ```
 
-`npm run test:rules:emu` gets cases for: member reads, non-member denied, member write denied.
+`npm run test:rules:emu` gets cases for: member reads, non-member denied, member write denied on guides, readers and reports, member read denied on reports, and client read denied on config/guides and config/makerSources.
 
 ### Progress
 
-The step a person is on stays in `localStorage` under `hh-guide:{instanceId}`, as in the prototype. It is per device on purpose: two people in one home can each be mid-guide. No Firestore write.
+The step a person is on `is kept in localStorage under a new key, hh-guide:{instanceId}. (The prototype keys by guide id, hh-guide-lab:{version}:{guideId}; that key is not carried over.)` It is per device on purpose: two people in one home can each be mid-guide. No Firestore write.
 
 ## Client architecture
 
-The prototype's version D is promoted out of `src/prototypes/guides/` into `src/components/guides/`, reading a `Guide` from Firestore instead of a hand-written file. Versions A, B and C, the lab page and the `GUIDE_LAB` flag are deleted in the same PR.
+The prototype's version D is promoted out of `src/prototypes/guides/` into `src/components/guides/`, reading a `Guide` from Firestore instead of a hand-written file. Versions A, B and C, the lab page and the `GUIDE_LAB` flag are deleted in the same PR. Before deleting, the builder lists what each file holds and where that lives afterwards (CLAUDE.md rule 4). The three hand-written guides must survive as eval fixtures.
 
 ### What moves, what is rewritten
 
@@ -206,10 +239,10 @@ The prototype's version D is promoted out of `src/prototypes/guides/` into `src/
 | `GuidedWalkthrough.tsx` (with `pinVideo`) | `components/guides/GuideScreen.tsx` | `pinVideo` prop removed (always on). Takes `guide`, `taskInstanceId`, `onExit`. |
 | `parts.tsx` | `components/guides/parts/*` | Split by part. `ControlDiagram` redrawn for the general `control` shape. `SourceChip` and `Sources` keep opening the sheet. |
 | `SourceSheet.tsx` | `components/guides/SourceSheet.tsx` | Manual branch unchanged in idea. Web branch renders the stored reader instead of listing steps. |
-| `AskSheet.tsx` | `components/guides/AskSheet.tsx` | Sends `guide_context` as its own field (see Server work) instead of prefixing the question. |
+| `AskSheet.tsx` | `components/guides/AskSheet.tsx` | Stops prefixing the question. Sends the item filter only until build step 4, then `guide_context` as its own field (see Server work). |
 | `StepsSheet.tsx`, `GuideSheet.tsx` | same names | As built. |
 | `useGuideHome.ts` | deleted | It guessed the appliance by name. Production gets `itemUnitId` from the task and the manual from `guide.manualId`. |
-| `GuideEntryCard.tsx` | `components/guides/GuideEntryCard.tsx` | No "earlier versions" row. Adds the "Preparing your guide" state. |
+| `GuideEntryCard.tsx` | `components/guides/GuideEntryCard.tsx` | No "earlier versions" row. Shows every state in the states table. |
 | `registry.ts`, `guide.ts` content, `washerFilter.ts`, `hoodFilters.ts` | moved to `evals/guides/fixtures/` | They become the reference guides the generator is scored against. |
 | `PhasedChecklist.tsx`, `WatchAlong.tsx`, `GuideLab.tsx`, `flag.ts` | deleted |  |
 
@@ -217,15 +250,15 @@ The prototype's version D is promoted out of `src/prototypes/guides/` into `src/
 
 - **Route.** `/tasks/:instanceId/guide`, inside `AuthGate`, lazy-loaded so the guide code stays out of the main bundle.
 - **`modules/guides/services/guideService.ts`.** `getGuideForTemplate(homeId, templateId)`, `watchGuide(...)` for the preparing state, `requestGuide(homeId, templateId)` (callable), `getReader(homeId, templateId, sourceId)`. Returns `ServiceResult<T>` like the other services.
-- **`useGuide(taskDetail)`.** SWR hook used by both the task page and the guide route. Returns `{ guide, state: "none" | "preparing" | "ready" | "can_request" }`.
-- **Task page.** In `RefinedTaskDetail`, the prototype's `GUIDE_LAB && guideForTask(detail)` line becomes `useGuide(detail)`. The card renders only for `ready` or `preparing`; the text link only for `can_request`. Every other caller of the task detail is unchanged. Run `grep -rn "<HowToSteps" src` and confirm no second surface needs the card (CLAUDE.md rule 6).
+- **`useGuide(taskDetail)`.** SWR hook used by both the task page and the guide route. Returns `{ guide, state: "none" | "can_request" | "preparing" | "ready" | "not_needed" | "failed" | "hidden" }`.
+- **Task page.** In `RefinedTaskDetail`, the prototype's `GUIDE_LAB && guideForTask(detail)` line becomes `useGuide(detail)`. What the card shows in each state follows the states table. There is no separate text link. Every other caller of the task detail is unchanged. Run `grep -rn "<HowToSteps" src` and `grep -rn "<RefinedTaskDetail" src` and confirm no second surface needs the card (CLAUDE.md rule 6).
 
 ### Reuse, not rebuild
 
 - Manual pages: `renderManualPage` and `resolveManualUrl`, unchanged. The sheet image gets pinch-zoom through the same wrapper `ManualDockPanel` uses.
 - Ask: `streamChatQuery`, with a new optional `guideContext` parameter.
 - Sheets: `components/ui/sheet.tsx` (`side="bottom"`), which already carries the 44 pt close target.
-- Feedback: `TaskFeedbackSheet`, with `guideId` and `stepId` passed through.
+- `Reporting a step: a new small sheet and the new reportGuideStep callable. TaskFeedbackSheet takes no guide fields today and is left alone`.
 
 ### Design rules to hold
 
@@ -236,24 +269,26 @@ The prototype's version D is promoted out of `src/prototypes/guides/` into `src/
 
 ## Server work
 
-Three new functions and one small change to an existing one, all in `firebase/functions/src/guides/` and all behind the existing quota and membership checks. Every one needs the owner's per-deploy approval.
+Everything in this section is new code. None of it exists today: `chatQuery` has no `guide_context` field, the rules have no `guides` match, and `AI_UNIT_COST` has no guide entry. All of it lives in `firebase/functions/src/guides/`, behind the existing quota and membership checks, and every deploy needs the owner's approval.
 
 | Function | Type | Does |
 | --- | --- | --- |
-| `requestGuide` | `onCall` | Auth, `assertMember`, validates the template is a candidate, charges quota, writes `queued`, enqueues the worker. Idempotent on the template id. |
-| `guideWorker` | `onTaskDispatched` (Cloud Tasks, like `parseWorker`) | Runs the generation steps. Retries are safe: it re-reads status first and exits unless `queued` or `generating` older than 10 minutes. |
-| `enqueueGuidesAfterParse` | called from `commitDraft` | Picks up to 3 candidates with `shared/guides/eligibility.ts` and enqueues them. Failure here never fails the parse commit. |
-| `chatQuery` (existing) | `onRequest` | Accepts optional `guide_context: { guide_id, step_id }`. The server loads the guide and step itself and adds them to the system prompt. The client never sends free text into the system prompt. |
+| `requestGuide` (new) | `onCall` | Generation step 1. |
+| `guideWorker` (new) | `onTaskDispatched`, like `parseWorker` | Generation steps 2 to 8. 300 s timeout, 1 GiB, max 2 concurrent. |
+| `guideSweep` (new) | `onSchedule`, every 5 minutes, like `stalledParseSweep` | Re-enqueues stuck jobs, fails and refunds after 3 attempts. |
+| `reportGuideStep` (new) | `onCall` | Writes one report per person per step and hides the guide at the threshold. |
+| `guideSourcesWorker` (new, build step 4) | `onTaskDispatched` | Finds and checks the maker's web page and video for a ready guide. Its own 300 s budget. |
+| `chatQuery` (changed, build step 4) | `onRequest` | `ChatQueryRequest` gains optional `guide_context: { template_id, step_id }`. The server loads that guide and step from Firestore after the membership check and adds them to the system prompt. The client never sends free text into the system prompt. `streamChatQuery` gains a matching optional parameter. Until this ships, Ask from a guide sends the item filter only. |
 
 ### Finding the maker's website and video
 
-Only the maker's own material is used. "Reputable" is decided by a list, not by the model.
+This runs in guideSourcesWorker, after a guide is already ready from the manual (build step 4). Only the maker's own material is used. "Reputable" is decided by a list, not by the model.
 
 1. A server-only document, `config/makerSources`, maps a brand to its official web domains and YouTube channel ids. It ships with the brands in the beta homes and is edited with a script in `scripts/ops/`, like `config/spend`.
 2. If the item's brand is not in the list, the guide is built from the manual alone. No search runs.
 3. Otherwise one web search (the Brave key `chatQuery` already uses) for the brand, model and task title, restricted to those domains and to `youtube.com`.
 4. **Web page:** the first result on an allowed domain is fetched with `fetchGuarded` after `isAllowedUrl` (non-negotiable 8), capped at 2 MB and 10 seconds, HTML only. Main text is extracted with a readability library and stored as the reader document. The merge call may add or sharpen steps from it, each with a checked quote.
-5. **Video:** a result is accepted only if YouTube's oEmbed endpoint for it returns an `author_url` that matches an allowed channel and the video is embeddable. The title must name the model line. Chapters are read from the video's own chapter list when the YouTube Data API key is configured; otherwise the video has no chapters and starts at 0. The model never invents a timestamp.
+5. **Video:** a result is accepted only if YouTube's oEmbed endpoint for it returns an `author_url` that matches an allowed channel and the video is embeddable. The title must name the model line. Chapters are read from the video's own chapter list when the YouTube Data API key is configured; otherwise the video has no chapters and starts at 0. The model never invents a timestamp. The video bar is a placeholder with no iframe until the person taps play.
 
 The builder should confirm two things against current docs before relying on them: that oEmbed reports non-embeddable videos distinctly, and the Data API quota cost of one `videos.list` call.
 
@@ -265,9 +300,11 @@ Option for the iPhone app only, not in the first release: open "See the original
 
 ### Cost and limits
 
-- A new entry in `AI_UNIT_COST`: `guide` = 6 units for the default model, 12 when escalated. Measure real cost on the three reference guides in the eval and adjust before launch. Automatic generation after a parse is charged to the user who started the parse and skipped silently if they are out of units; the "Want step-by-step" link remains.
-- The global monthly ceiling in `config/spend` applies unchanged, so setting it to 0 stops guide generation with everything else.
-- `guideWorker`: 300 s timeout, 1 GiB, max 2 concurrent, 2 Cloud Tasks retries.
+- New keys in `AI_UNIT_COST` (`shared/quota/policy.ts`): `requestGuide: 8`, covering the draft, the check and one possible redraft. An unlisted key would cost 1, so the key must be added in the same PR as the function. The eval prints input and output tokens per guide; the PR states the measured dollar cost and adjusts the units to match the existing scale (10 units is about one manual scan at $0.55).
+- The person who taps "Prepare the guide" is the payer. There is no automatic generation, so there is no charge without a tap.
+- Out of units: the callable returns the existing calm quota message and the card stays on "Prepare the guide".
+- The global monthly ceiling in `config/spend` applies unchanged. Setting it to 0 stops guide generation with everything else. Jobs already queued finish; `config/guides.enabled = false` makes the worker exit without calling the model and refund.
+- `config/guides` and `config/makerSources` are server-only: the existing `match /config/{doc}` rule is checked to deny client reads of both, with a rules test.
 
 ### Safety and privacy
 
@@ -282,7 +319,7 @@ The feature is done when the three reference guides can be regenerated from thei
 
 ### Guide eval (new, `evals/guides/`)
 
-Built like `scripts/parse-eval`: run unpiped against the real model, never in CI.
+Built like `scripts/parse-eval`: run unpiped against the real model, never in CI, from evals/guides/run.ts and launched the same way as scripts/parse-eval/run.ts. The scorer's own unit tests run in npm test.
 
 - **Fixtures:** the three hand-written guides from the prototype (Nespresso VertuoPlus descale, 14 steps; LG WM3900HBA drain pump filter, 11 steps; Zephyr ZOM-E30BS hood filters, 8 steps) and the manuals already in the manual-parser corpus.
 - **Scorer, pure and unit-tested:** step recall against the reference (matched with `titleSimilarity` from `shared/parse/parseCore`, the one matcher), order preserved, every hold time and quantity in the reference present, no maker-attributed step without a passing quote, cautions present, and a "not needed" result for two simple tasks added as negative fixtures.
@@ -290,34 +327,36 @@ Built like `scripts/parse-eval`: run unpiped against the real model, never in CI
 
 ### Unit tests (vitest)
 
-- `eligibility.ts`: each rule, including hazardous and setup exclusions.
-- The quote and number check: passes on exact text, on whitespace and case differences; fails on a changed number, a wrong page, and a quote split across pages.
+- `eligibility.ts`: each rule, including the DIY, risk\_level, escalated-appliance and setup exclusions.
+- Check 1 (quotes and numbers): passes on exact text, on whitespace and case differences; fails on a changed number, a wrong page, a number in a caution or timer that is not on the page, and a number in a tip; a quote that runs onto the next page passes. Check 2 with a fake checker: any verdict other than supported fails the guide.
 - `toGuide` mapper, and the reader extraction on three saved HTML fixtures.
-- `guideWorker` with a fake model: queued to ready, retry on failed check, failed after the second, stale on manual change, idempotent re-run.
+- `guideWorker` with a fake model: queued to ready, redraft on a failed check, failed and refunded after the second, no\_text\_layer on a scanned page, discard and re-queue when the fingerprint changed, a second worker refused by the lease, and the kill switch exiting without a model call. guideSweep: re-enqueues a stuck job, fails and refunds after 3 attempts. requestGuide: charges once, returns an existing document without charging, refuses a non-candidate. reportGuideStep: one report per person per step, hidden at the threshold.
 
 ### Rules tests
 
-Member read allowed; non-member read denied; member write denied on `guides` and `readers`.
+Member read allowed; non-member read denied; member write denied on `guides`, readers and reports; member read denied on reports; client read denied on config/guides and config/makerSource`s`.
 
 ### End-to-end, on the emulators only
 
-The seed gains one item with a real text-layer PDF in Storage, one task template pointing at a page of it, and a ready guide document. Suites `emu`, `a11y`, `device` and `journey` all run locally before a push (CLAUDE.md rule 5).
+The seed gains one item with a real text-layer PDF in Storage, one task template pointing at a page of it, a ready guide document, and a second candidate task with no guide for the "Prepare the guide" walk. Suites `emu`, `a11y`, `device` and `journey` all run locally before a push (CLAUDE.md rule 5).
 
 | Must be true | Assertion |
 | --- | --- |
 | A task with a ready guide shows the card above the short steps, and the short steps are still there | card visible; `HowToSteps` list visible |
-| A task with no guide and no manual shows neither card nor link | both `toHaveCount(0)` (not rendered, not merely hidden) |
-| A hazardous task shows neither | both `toHaveCount(0)`; pro notice visible |
+| A task that is not a candidate shows no card | card `toHaveCount(0)` (not rendered, not merely hidden) |
+| A hazardous or safety task shows no card | card `toHaveCount(0)`; pro notice visible |
 | The guide never opens by itself | landing on the task leaves the URL on the task |
 | Tapping a manual citation shows that page inside the guide | sheet visible; image present; "Page N of T" matches the step's page; `context.pages()` still 1; URL unchanged |
 | Tapping a website citation stays in the app | reader text visible; no navigation; the only external link is "See the original" |
-| Ask is filtered to the appliance and knows the step | request body has `filter.type = "item"`, the task's `itemUnitId`, and `guide_context` with the current step id |
+| Ask is filtered to the appliance and knows the step | request body has `filter.type = "item"`, the task's `itemUnitId`; from build step 4, also `guide_context` with the current step id |
 | Ask takes no page space | the Ask control's box is inside the header; no element added to the step body |
 | All steps can be read before starting and jumped to | sheet lists every step in order; tapping step 6 shows "Step 6 of M" |
 | Closing any sheet returns to the same step | position text unchanged after close |
 | Nothing loads from YouTube before play | no request to `youtube` hosts until the play tap |
 | Finishing the guide does not complete the task | task instance status unchanged |
-| A failed or stale guide is never shown | card `toHaveCount(0)` for those statuses |
+| A failed, stale or hidden guide is never shown | no "Open the guide" button for those statuses, and the guide route redirects to the task |
+| Preparing a guide is the person's choice | a candidate with no guide shows "Prepare the guide"; no guide document exists before the tap; after the tap the card shows the preparing message, then "Open the guide" |
+| A simple job stays on the short steps | a not\_needed guide shows the one line and no button; HowToSteps list visible |
 
 The a11y suite covers the guide screen and each sheet in light and dark. The device suite covers 390 px wide with the largest text size.
 
@@ -331,33 +370,55 @@ The build is three pull requests (steps 1, 2 and 4) and two switch-ons (steps 3 
 
 ### Build order
 
-1. **Guide screen from stored data.** Data model, rules, types, `guideService`, the promoted screen and sheets, the route, the task card. Guides exist only as seeded documents. Hosting deploy is safe: no home has a guide document, so no card appears.
-2. **Generator and eval.** `eligibility.ts`, `GUIDE_TOOL`, the quote check, `guideWorker`, `requestGuide`, the eval and its fixtures. Manual-only guides. Run the eval; record the scores and the measured cost per guide in the PR.
-3. **Turn it on for the owner's home.** Functions deploy (needs approval). A `config/guides` document holds `enabledHomes`; only listed homes get automatic generation and the request link. the owner tries it on her own appliances.
-4. **Maker website and video.** `config/makerSources`, search, reader, video check, the merge call, the `chatQuery` `guide_context` field. Second functions deploy.
+1. **Guide screen from stored data.** Data model, rules, types, `guideService`, the promoted screen and three sheets, the route, the task card in its `ready` state only. Guides exist only as seeded documents on the emulators. After the hosting deploy, verify by fetching the production bundle and grepping for the new route (the CLAUDE.md rule), and by confirming the owner's own task pages show no card.
+2. **Generator and eval.** The `callWithTool` refactor with the parse eval before and after, `eligibility.ts`, `GUIDE_TOOL`, both checks, `requestGuide`, `guideWorker`, `guideSweep`, `reportGuideStep`, the guide eval and its fixtures, and the card's other states. Manual-only guides. The PR records eval scores and measured cost.
+3. **Turn it on for the owner's home.** Functions deploy (needs approval). `config/guides` holds `enabled` and `enabledHomes`; only listed homes see the card. The owner tries it on her own appliances.
+4. **Maker website and video, and step-aware Ask.** `config/makerSources`, `guideSourcesWorker`, the reader, the video check, the merge call, `guide_context` on `chatQuery`. Second functions deploy (needs approval).
 5. **Open to the TestFlight group.** `enabledHomes` becomes "all" after the owner's sign-off. Web only; no new iPhone build.
+
+Steps 1 to 3 already deliver the approved prototype's experience from the manual alone: one step at a time, manual pages in the app, all steps up front, and Ask filtered to the appliance. Step 4 adds the video, the website view and Ask's knowledge of the current step.
 
 ### Risks
 
 | Risk | How the design answers it |
 | --- | --- |
-| A generated step is wrong, on a job involving water, heat or electricity | Quote and number check in code; maker cautions carried over; hazardous tasks excluded; guide hidden after 3 reports; nothing shown if the check fails. |
+| A generated step is wrong, on a job involving water, heat or electricity | Quote and number check in code; maker cautions carried over; a second model checks that each step means what the page says; hazardous, safety and gas-appliance tasks excluded; guide hidden once 2 people report it; nothing shown if either check fails. |
 | The cited page is not the page shown | `page` is the PDF page number end to end, and the e2e asserts the page number in the sheet. |
 | Wrong or unofficial video | Channel allow-list checked through YouTube itself, not by the model. No allow-listed brand means no video. |
-| Scanned manuals with no text layer | Not candidates in this build. The request link is not offered. Counted in a log line so the size of the gap is known. |
-| Cost creep | 3 automatic guides per manual, quota units, global ceiling, per-home enable list. |
+| Scanned manuals with no text layer | The worker finds no readable text, stops with a refund, and the card says so calmly. Counted in a log line so the size of the gap is known. |
+| Cost creep | Nothing is generated without a tap. Quota units, 2 tries per template per day, global ceiling, per-home enable list. |
 | Maker changes or removes a web page or video | Reader text is a stored snapshot with its date. A video that stops embedding shows the bar's error state and the guide still works without it. |
 | Copyright in the reader view | Stores the maker's support text for the owner of that appliance, attributed and linked. Flagged below as a decision. |
 
 ### Open decisions for the owner
 
-- **Reader view.** Store and show the maker's page text inside Homehub (recommended, and what the prototype implies), or show only Homehub's summary of it with the link out.
-- **Automatic count.** 3 guides per manual prepared ahead of time (recommended), or none until someone asks.
+- **Video comes in step 4, not at first switch-on.** The prototype's video was found by hand. Finding the right official video automatically, and proving it is the maker's, is separate work. Say so if you would rather wait and ship everything together.
+- **Website view.** Store and show the maker's page text inside Homehub (what you asked for), with these rules: kept only while the guide exists, re-fetched when the guide is rebuilt, and a `blockedDomains` list in `config/makerSources` that removes a maker's text on request. The alternative is a short Homehub summary with a link out. Codex recommended the alternative to avoid holding third-party text.
+- **Prepare on request.** Guides are built when someone taps "Prepare the guide" (about a minute the first time), not ahead of time. Ahead-of-time preparation can be added later once cost is measured.
 - **Ask history.** Keep guide questions out of the Ask tab's history (recommended for the first release), or save them there.
-- **Short steps.** Keep today's short steps under the card (recommended and approved in principle), or hide them once a guide exists.
+- **Short steps.** Keep today's short steps under the card (recommended), or hide them once a guide exists.
 
 ### Open questions for the builder to settle with evidence
 
 - Does the text layer of the three corpus manuals survive normalisation well enough for exact-quote matching, or is a token-overlap threshold (for example 0.9) needed? Decide from the eval, and state the number.
 - Measured tokens and seconds per guide on Sonnet 5.5 and on Opus 5.5.
-- Whether `commitDraft` is the right hook, or a Firestore trigger on the manual's `parse.stage == "done"` is cleaner. Either must not delay or fail the parse.
+- Whether a `not_needed` result should keep its full refund (assumed here) once real costs are measured.
+
+## What the Codex review changed
+
+OpenAI's Codex read the first draft against the codebase on 2026-12-02 and said it would not approve it yet. These are the changes made in answer.
+
+| Codex found | What changed |
+| --- | --- |
+| Matching a quote to a page proves where words came from, not that the step is right | A second, independent model pass now checks the meaning of every step, and the number check covers cautions, timers and supplies |
+| Preparing guides automatically after a manual is read had no one paying for it and no safe way to queue it | Guides are prepared only when someone taps "Prepare the guide" |
+| A task edited while its guide was being built could end up with a guide for the old wording | Each guide carries a fingerprint of the task it was built from, checked before it is published and every time it is shown |
+| Homehub does not keep a manual's page text after reading it | The guide worker reads the page text itself, and a scanned manual fails calmly with a refund |
+| The rule for which tasks get a guide leaned on a wording guess | Safety-level tasks and gas or safety appliances are excluded outright |
+| A job that stalls would leave a guide "preparing" for ever | Jobs are leased, swept every 5 minutes, and failed with a refund after 3 attempts |
+| "This isn't right" was described as reusing the task feedback path, which cannot carry a guide step | A new, small report function and sheet, one report per person per step |
+| The spec read as if Ask's step context, the security rules and the cost entry already existed | Each is now named as new work, with its tests |
+| Finding the maker's website and video could delay or break the manual-only guide | That is its own later job on a guide that is already ready |
+| Limits and states were not written down | A size limit for every field and one table of every state and what the person sees |
+
+**Not taken as given.** Codex recommended dropping the in-app copy of the maker's web page in favour of a short summary and a link. That is left as the owner's decision, with retention rules added. Codex also suggested dropping Ask's knowledge of the current step. It is kept, and moved to build step 4.
