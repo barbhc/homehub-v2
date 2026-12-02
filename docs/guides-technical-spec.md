@@ -1,6 +1,6 @@
 # Homehub step-by-step guides: technical spec
 
-Dec 2, 2026 · @the owner Chang
+Dec 2, 2026
 
 ## Summary
 
