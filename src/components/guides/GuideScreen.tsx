@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExternalLinkIcon, ListIcon, MessageCircleQuestionIcon, PlayIcon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, ClockIcon, ExternalLinkIcon, FlagIcon, ListIcon, MessageCircleQuestionIcon, PlayIcon, XIcon } from "lucide-react"
 import { flatSteps, fmtClock, progressKey } from "@/modules/guides"
 import { useGuideEnv } from "./guideEnv"
 import { AskSheet } from "./AskSheet"
+import { ReportSheet } from "./ReportSheet"
 import { StepsSheet } from "./StepsSheet"
 import { Sources, StepExtras, Supplies } from "./parts/Blocks"
 import { MicroLabel } from "./parts/MicroLabel"
@@ -37,7 +38,7 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
     }
   })
   const [videoOn, setVideoOn] = useState(false)
-  const [sheet, setSheet] = useState<"steps" | "ask" | null>(null)
+  const [sheet, setSheet] = useState<"steps" | "ask" | "report" | null>(null)
   const video = guide.video
   const [videoStart, setVideoStart] = useState(video?.start ?? 0)
   const go = (n: number) => {
@@ -154,6 +155,15 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
               {cur.step.detail && <p className="mt-2.5 text-[1.0625rem] leading-relaxed text-pretty" style={{ color: "var(--hh-ink-soft)" }}>{cur.step.detail}</p>}
             </div>
             <StepExtras step={cur.step} />
+            <button
+              type="button"
+              onClick={() => setSheet("report")}
+              className="inline-flex min-h-11 items-center gap-1.5 self-start text-[0.8125rem] font-semibold"
+              style={{ color: SUB }}
+              data-testid="guide-report"
+            >
+              <FlagIcon className="size-3.5" aria-hidden /> Something wrong with this step?
+            </button>
           </div>
         )}
 
@@ -193,6 +203,7 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
         )}
       </div>
       <StepsSheet open={sheet === "steps"} at={finished ? steps.length : at} onClose={() => setSheet(null)} onPick={(i) => { setSheet(null); go(i) }} />
+      <ReportSheet open={sheet === "report"} onClose={() => setSheet(null)} step={cur?.step ?? null} stepNumber={cur?.n ?? null} onHidden={() => { go(-1); onExit() }} />
       <AskSheet open={sheet === "ask"} onClose={() => setSheet(null)} step={cur?.step ?? null} stepNumber={cur?.n ?? null} stepCount={steps.length} />
     </div>
   )

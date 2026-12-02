@@ -1,39 +1,103 @@
 import { Link } from "react-router-dom"
-import { ArrowRightIcon, ListChecksIcon } from "lucide-react"
+import { ArrowRightIcon, InfoIcon, ListChecksIcon, LoaderCircleIcon } from "lucide-react"
 import type { Guide } from "@/integrations/types"
-import { guideBlurb } from "@/modules/guides"
+import { guideBlurb, type GuideCardState } from "@/modules/guides"
 import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
 
 /**
  * The door from a task to its guide, above the task's short steps. Homehub
- * offers it; the guide opens only when the person taps (it never opens by
- * itself), and the short steps stay where they are (owner, 2026-12-02).
+ * offers it; nothing is built until the person taps "Prepare the guide", the
+ * guide opens only when they tap "Open the guide" (it never opens by itself),
+ * and the short steps stay where they are (owner, 2026-12-02).
  *
- * Build step 1 shows only the ready state. The other states in the spec's
- * table ("Prepare the guide", preparing, not needed, failed) come with the
- * generator in build step 2.
+ * One component for every state in the spec's table, so the words for each
+ * live in one place. "none" renders nothing.
  */
-export function GuideEntryCard({ guide, taskInstanceId }: { guide: Guide; taskInstanceId: string }) {
+export function GuideEntryCard({
+  state,
+  guide,
+  taskInstanceId,
+  onPrepare,
+  sending = false,
+  error = null,
+}: {
+  state: GuideCardState
+  guide: Guide | null
+  taskInstanceId: string
+  onPrepare?: () => void
+  sending?: boolean
+  error?: string | null
+}) {
+  if (state === "none") return null
+
+  if (state === "not_needed" || state === "unreadable") {
+    return (
+      <p className="flex items-start gap-2 px-1 text-[0.875rem] leading-snug" style={{ color: SUB }} data-testid="guide-entry-line">
+        <InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+        {state === "not_needed"
+          ? "The steps below cover this job, so it doesn't need a step-by-step guide."
+          : "Homehub can't read this manual's pages well enough to build a step-by-step guide. The steps below still apply."}
+      </p>
+    )
+  }
+
+  const blurb =
+    state === "ready" && guide
+      ? guideBlurb(guide)
+      : state === "preparing"
+        ? "Preparing your guide from the manual. It takes about a minute, and you can leave this page."
+        : state === "failed"
+          ? "Homehub couldn't build a guide it trusts for this job. The steps below still apply."
+          : "Homehub can build one from your manual's pages: each step on its own, with the page it comes from."
+
   return (
-    <div className="rounded-2xl border p-4" style={{ borderColor: "var(--hh-teal-line)", background: SURFACE }} data-testid="guide-entry">
+    <div className="rounded-2xl border p-4" style={{ borderColor: "var(--hh-teal-line)", background: SURFACE }} data-testid="guide-entry" data-state={state}>
       <div className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
-          <ListChecksIcon className="size-5" aria-hidden />
+          {state === "preparing" ? <LoaderCircleIcon className="size-5 animate-spin motion-reduce:animate-none" aria-hidden /> : <ListChecksIcon className="size-5" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-[1rem] font-bold leading-snug" style={{ color: INK }}>Step-by-step guide</div>
-          <p className="mt-0.5 text-[0.8125rem] leading-snug" style={{ color: SUB }}>{guideBlurb(guide)}</p>
+          <p className="mt-0.5 text-[0.8125rem] leading-snug" style={{ color: SUB }} aria-live="polite" data-testid="guide-entry-blurb">{blurb}</p>
         </div>
       </div>
-      <Link
-        to={`/tasks/${encodeURIComponent(taskInstanceId)}/guide`}
-        state={{ fromTask: true }}
-        className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-xl text-[0.9375rem] font-bold"
-        style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
-        data-testid="guide-entry-open"
-      >
-        Open the guide <ArrowRightIcon className="size-4" aria-hidden />
-      </Link>
+
+      {state === "ready" && (
+        <Link
+          to={`/tasks/${encodeURIComponent(taskInstanceId)}/guide`}
+          state={{ fromTask: true }}
+          className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-xl text-[0.9375rem] font-bold"
+          style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
+          data-testid="guide-entry-open"
+        >
+          Open the guide <ArrowRightIcon className="size-4" aria-hidden />
+        </Link>
+      )}
+
+      {(state === "prepare" || state === "failed") && (
+        <button
+          type="button"
+          onClick={onPrepare}
+          disabled={sending}
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl text-[0.9375rem] font-bold disabled:opacity-70"
+          style={
+            state === "prepare"
+              ? { background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }
+              : { background: "var(--hh-surface2)", color: INK, border: "1px solid var(--hh-line2)" }
+          }
+          data-testid="guide-entry-prepare"
+        >
+          {sending && <LoaderCircleIcon className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />}
+          {state === "prepare" ? "Prepare the guide" : "Try again"}
+        </button>
+      )}
+
+      {error && (state === "prepare" || state === "failed") && (
+        <p className="mt-2 flex items-start gap-1.5 text-[0.8125rem] leading-snug" style={{ color: INK }} role="status" data-testid="guide-entry-error">
+          <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {error}
+        </p>
+      )}
     </div>
   )
 }

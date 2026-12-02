@@ -20,12 +20,19 @@ const here = dirname(fileURLToPath(import.meta.url))
 export type GuideFixture = {
   id: string
   itemName: string
-  doc: Record<string, unknown> & { phases: { steps: { title: string }[] }[] }
+  doc: Record<string, unknown> & { phases: { steps: { id: string; title: string }[] }[] }
 }
 
 export function loadGuideFixture(name: "nespressoVertuoPlusDescale" | "lgWasherDrainPumpFilter" | "zephyrHoodMeshFilters"): GuideFixture {
   return JSON.parse(readFileSync(resolve(here, `../evals/guides/fixtures/${name}.json`), "utf8")) as GuideFixture
 }
+
+/** The seeded task's own short steps. */
+const SEED_STEPS = [
+  "Fill the water tank with 1 unit of descaling liquid and at least 17 fl oz of water.",
+  "Hold the button and the lever down together for 3 seconds, then press the lever down once.",
+  "Push the button to start, then rinse with fresh water.",
+]
 
 export type SeededGuideTask = { itemId: string; manualId: string; templateId: string; instanceId: string }
 
@@ -42,6 +49,10 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
   safety?: boolean
   /** Store no guide at all. */
   noGuide?: boolean
+  /** Why a failed guide failed ("failed_checks", "no_text_layer"). */
+  statusReason?: string
+  /** Make the task one that never gets a guide (no manual page). */
+  ineligible?: boolean
 }): Promise<SeededGuideTask> {
   const fx = loadGuideFixture("nespressoVertuoPlusDescale")
   const now = Timestamp.now()
@@ -53,11 +64,7 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
   }
   const title = "Descale the machine"
   // The task's own short steps stay under the card (owner, 2026-12-02).
-  const steps = [
-    "Fill the water tank with 1 unit of descaling liquid and at least 17 fl oz of water.",
-    "Hold the button and the lever down together for 3 seconds, then press the lever down once.",
-    "Push the button to start, then rinse with fresh water.",
-  ]
+  const steps = SEED_STEPS
   const sourcePage = 21
 
   await db.doc(`homes/${homeId}/items/${ids.itemId}`).set({
@@ -78,7 +85,7 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
     justification: "Scale builds up inside and slows heating, and can eventually stop the machine.",
     symptomTags: [], reCheckTriggers: [], priorityTier: "essential", remindEnabled: null, riskLevel: "prevent_damage",
     estimatedMinutes: 30, defaultAssignee: null, instructionsChunkId: null, instructionsOverride: null,
-    steps, sourcePage, suppliesMode: "none", supplies: [], source: "manual_parse", isUserEditable: true,
+    steps, sourcePage: opts.ineligible ? null : sourcePage, suppliesMode: "none", supplies: [], source: "manual_parse", isUserEditable: true,
     userModifiedAt: null, isActive: true, metadata: {}, manualId: ids.manualId, externalKey: null,
     schedule: { scheduleType: "quarterly", intervalDays: null, anchorDate: dayOffset(0), season: null, windowDaysBefore: 7, windowDaysAfter: 14 },
     createdAt: now, updatedAt: now, deletedAt: null,
@@ -96,13 +103,14 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
     await guideRef.delete()
     return ids
   }
-  const fingerprint = guideFingerprint({ title, steps, instructionsOverride: null, sourcePage, manualId: ids.manualId })
+  const fingerprint = guideFingerprint({ title, steps, instructionsOverride: null, sourcePage: opts.ineligible ? null : sourcePage, manualId: ids.manualId })
   await guideRef.set({
     ...fx.doc,
     templateId: ids.templateId,
     itemUnitId: ids.itemId,
     manualId: ids.manualId,
     status: opts.status ?? "ready",
+    statusReason: opts.statusReason ?? null,
     templateFingerprint: opts.stale ? `${fingerprint}-old` : fingerprint,
     model: "hand-written reference (prototype)",
     promptHash: "none",
@@ -113,4 +121,22 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
     generatedAt: now,
   })
   return ids
+}
+
+/** Open or close guides for a home: the server-written switch the app reads (homes/{homeId}/guides/_access). */
+export async function setGuideAccess(db: Firestore, homeId: string, enabled: boolean): Promise<void> {
+  const ref = db.doc(`homes/${homeId}/guides/_access`)
+  if (enabled) await ref.set({ enabled: true })
+  else await ref.delete()
+}
+
+/** The fingerprint the seeded task has, for a test that writes the guide itself. */
+export function seededGuideFingerprint(ids: SeededGuideTask): string {
+  return guideFingerprint({
+    title: "Descale the machine",
+    steps: SEED_STEPS,
+    instructionsOverride: null,
+    sourcePage: 21,
+    manualId: ids.manualId,
+  })
 }

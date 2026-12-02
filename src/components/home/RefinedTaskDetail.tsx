@@ -273,9 +273,9 @@ export function RefinedTaskDetail({
     void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
   }, [homeId, detail, unsnoozing, mutateKey])
 
-  // The task's step-by-step guide, when one is ready and still describes it.
+  // The task's step-by-step guide: ready, or offered, or being prepared.
   const guideFacts = useMemo(() => (detail ? { ...detail, actor: classifyTaskDetail(detail) } : null), [detail])
-  const { guide, state: guideState } = useGuide(homeId, guideFacts)
+  const guideOffer = useGuide(homeId, guideFacts)
 
   if (loading) return <div className="flex min-h-full items-center justify-center text-[0.875rem]" style={{ background: BG, color: SUB }}>Loading…</div>
   if (!detail && loadFailed) return (
@@ -503,10 +503,17 @@ export function RefinedTaskDetail({
           {/* How to — designed numbered steps (warnings split into a caution
               callout) + supplies, instead of a raw instructions textarea.
               Hazardous work shows the pro notice instead of the steps. */}
-          {/* A task with a ready guide offers it above today's short steps,
-              which stay (owner, 2026-12-02). useGuide decides, the same call
-              the guide route makes, so the card and the route never disagree. */}
-          {guideState === "ready" && guide && <GuideEntryCard guide={guide} taskInstanceId={detail.taskInstanceId} />}
+          {/* A task's guide sits above today's short steps, which stay (owner,
+              2026-12-02). useGuide decides the state, the same call the guide
+              route makes, so the card and the route never disagree. */}
+          <GuideEntryCard
+            state={guideOffer.state}
+            guide={guideOffer.guide}
+            taskInstanceId={detail.taskInstanceId}
+            onPrepare={() => void guideOffer.prepare()}
+            sending={guideOffer.sending}
+            error={guideOffer.error}
+          />
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
 
           {/* You'll need — the same part editor the item page's row carries

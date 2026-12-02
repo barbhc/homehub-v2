@@ -4,12 +4,17 @@ import type { Guide, GuidePhase, GuideStep } from "@/integrations/types"
  * What the task page offers for a guide (docs/guides-technical-spec.md,
  * "States, and what the person sees").
  *
- * Build step 1 reads guides only. A task gets the card when a guide is READY
- * for it and still describes it; everything else shows nothing, so the task
- * page is exactly as it was. "Prepare the guide", "preparing", "not needed"
- * and "failed" arrive with the generator in build step 2.
+ *   ready        a guide built from this task as it is now: "Open the guide"
+ *   prepare      a candidate with no guide, or one built for an older version
+ *                of the task: "Prepare the guide"
+ *   preparing    queued or being built: "Preparing your guide"
+ *   not_needed   the manual's procedure is short: one line, no button
+ *   failed       the checks did not pass: one line and "Try again"
+ *   unreadable   the manual's pages have no text to check against: one line
+ *   none         nothing at all (not a candidate, a hidden guide, guides not
+ *                open in this home), so the task page is as it always was
  */
-export type GuideCardState = "none" | "ready"
+export type GuideCardState = "none" | "prepare" | "preparing" | "ready" | "not_needed" | "failed" | "unreadable"
 
 export type GuideTaskFacts = {
   /** classifyTaskDetail: only work the person does themselves gets a guide. */
@@ -18,16 +23,25 @@ export type GuideTaskFacts = {
   isSafetyCritical?: boolean
   /** shared/guides/fingerprint of the task as it stands. */
   guideFingerprint: string
+  /** shared/guides/eligibility, read with the task. Missing means no. */
+  guideCandidate?: boolean
 }
 
-export function guideCardState(task: GuideTaskFacts, guide: Guide | null): GuideCardState {
-  if (!guide) return "none"
+/** `open`: this home may prepare guides (guides/_access). Missing means no. */
+export function guideCardState(task: GuideTaskFacts, guide: Guide | null, open = false): GuideCardState {
   if (task.actor !== "diy" || task.isSafetyCritical === true) return "none"
-  if (guide.status !== "ready") return "none"
-  // Built from a different version of this task: it no longer describes it.
-  if (!guide.template_fingerprint || guide.template_fingerprint !== task.guideFingerprint) return "none"
-  if (guide.phases.length === 0) return "none"
-  return "ready"
+  const current = guide != null && !!guide.template_fingerprint && guide.template_fingerprint === task.guideFingerprint
+  if (guide && current && guide.status === "ready" && guide.phases.length > 0) return "ready"
+  if (guide?.status === "hidden") return "none"
+  if (!open || task.guideCandidate !== true) return "none"
+  if (!guide) return "prepare"
+  if (guide.status === "queued" || guide.status === "generating") return "preparing"
+  // Built for an older version of this task: it no longer describes it.
+  if (!current) return "prepare"
+  if (guide.status === "not_needed") return "not_needed"
+  if (guide.status === "failed") return guide.status_reason === "no_text_layer" ? "unreadable" : "failed"
+  // A ready guide with no steps left cannot be shown; offer to build it again.
+  return "prepare"
 }
 
 export type FlatStep = { step: GuideStep; phase: GuidePhase; n: number; phaseIndex: number }

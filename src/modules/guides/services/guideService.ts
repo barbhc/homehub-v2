@@ -1,5 +1,6 @@
 import { doc, getDoc, Timestamp, type DocumentData } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
+import { callable } from "@/integrations/firebase/functions"
 import type {
   Guide, GuideCitedText, GuideControl, GuideIndicator, GuideIndicatorColor, GuidePhase, GuideReader,
   GuideSource, GuideStatus, GuideStep, GuideStepSource, GuideVideo,
@@ -155,6 +156,7 @@ export function toGuide(templateId: string, d: DocumentData): Guide {
     item_unit_id: str(d.itemUnitId),
     manual_id: str(d.manualId),
     status: oneOf(d.status, STATUSES) ?? "failed",
+    status_reason: strOrNull(d.statusReason),
     template_fingerprint: str(d.templateFingerprint),
     title: str(d.title),
     minutes: num(d.minutes),
@@ -227,5 +229,53 @@ export async function getGuideReader(homeId: string, templateId: string, sourceI
     return { data: snap.exists() ? toGuideReader(snap.id, snap.data()) : null, error: null }
   } catch (e) {
     return { data: null, error: { message: e instanceof Error ? e.message : "Failed to load the page" } }
+  }
+}
+
+/**
+ * Whether this home may prepare guides: homes/{homeId}/guides/_access, which
+ * only the server writes. Off (false) when it is missing or cannot be read,
+ * so "Prepare the guide" never appears where pressing it would be refused.
+ */
+export async function getGuideAccess(homeId: string): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, `homes/${homeId}/guides/_access`))
+    return snap.exists() && snap.data().enabled === true
+  } catch (e) {
+    console.warn("[guide] could not read whether this home has guides; treating it as off:", e instanceof Error ? e.message : e)
+    return false
+  }
+}
+
+const requestGuideCall = callable<{ homeId: string; templateId: string }, { status: string; jobId: string | null; charged: boolean }>("requestGuide")
+const reportGuideStepCall = callable<{ homeId: string; templateId: string; stepId: string; note?: string }, { hidden: boolean }>("reportGuideStep")
+
+/** The callable's own sentence when it has one (they are written for people), else a calm default. */
+function callableMessage(e: unknown, fallback: string): string {
+  const m = e && typeof e === "object" && "message" in e ? String((e as { message: unknown }).message) : ""
+  const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : ""
+  // Internal and network failures carry SDK text, not ours.
+  return m && !/^functions\/(internal|unavailable|unknown|deadline-exceeded)$/.test(code) && !/^(internal|INTERNAL)$/.test(m) ? m : fallback
+}
+
+/** "Prepare the guide": asks the server to build it. Charged only when a build starts. */
+export async function requestGuide(homeId: string, templateId: string): Promise<ServiceResult<{ status: string }>> {
+  try {
+    const r = await requestGuideCall({ homeId, templateId })
+    return { data: { status: r.status }, error: null }
+  } catch (e) {
+    console.warn("[guide] requestGuide failed:", e)
+    return { data: null, error: { message: callableMessage(e, "Homehub couldn't start preparing the guide. Try again in a minute.") } }
+  }
+}
+
+/** "This isn't right" on a step. */
+export async function reportGuideStep(homeId: string, templateId: string, stepId: string, note: string): Promise<ServiceResult<{ hidden: boolean }>> {
+  try {
+    const r = await reportGuideStepCall({ homeId, templateId, stepId, ...(note.trim() ? { note: note.trim() } : {}) })
+    return { data: r, error: null }
+  } catch (e) {
+    console.warn("[guide] reportGuideStep failed:", e)
+    return { data: null, error: { message: callableMessage(e, "Homehub couldn't send that. Try again in a minute.") } }
   }
 }

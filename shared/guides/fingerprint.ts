@@ -54,3 +54,20 @@ function cyrb53(str: string): string {
   h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
 }
+
+/**
+ * The fingerprint of a stored task template document (Firestore camelCase),
+ * read the way the task page reads it: steps trimmed and empty ones dropped,
+ * non-strings ignored. The task page and the guide worker both call this, so
+ * the two can never disagree about the same template.
+ */
+export function templateGuideFingerprint(tmpl: Record<string, unknown> | null | undefined, fallbackTitle = "Task"): string {
+  const rawSteps = Array.isArray(tmpl?.steps) ? (tmpl!.steps as unknown[]).map((s) => String(s).trim()).filter(Boolean) : null
+  return guideFingerprint({
+    title: typeof tmpl?.title === "string" ? tmpl.title : fallbackTitle,
+    steps: rawSteps && rawSteps.length > 0 ? rawSteps : null,
+    instructionsOverride: typeof tmpl?.instructionsOverride === "string" ? tmpl.instructionsOverride : null,
+    sourcePage: typeof tmpl?.sourcePage === "number" ? tmpl.sourcePage : null,
+    manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+  })
+}

@@ -90,20 +90,34 @@ describe("toGuide on a damaged document", () => {
 })
 
 describe("guideCardState", () => {
-  const task = { actor: "diy", isSafetyCritical: false, guideFingerprint: "fp" }
-  it("offers a ready guide that was built from this task", () => {
-    expect(guideCardState(task, nespresso)).toBe("ready")
+  const task = { actor: "diy", isSafetyCritical: false, guideFingerprint: "fp", guideCandidate: true }
+  const g = (over: Partial<typeof nespresso>) => ({ ...nespresso, ...over })
+  it("offers a ready guide that was built from this task, even where guides are not open", () => {
+    expect(guideCardState(task, nespresso, true)).toBe("ready")
+    expect(guideCardState(task, nespresso, false)).toBe("ready")
   })
   it.each([
-    ["no guide", task, null],
-    ["a guide built from an older version of the task", { ...task, guideFingerprint: "fp2" }, nespresso],
-    ["a guide that is not ready", task, { ...nespresso, status: "generating" as const }],
-    ["a hidden guide", task, { ...nespresso, status: "hidden" as const }],
-    ["work for a pro", { ...task, actor: "pro" }, nespresso],
-    ["hazardous work", { ...task, actor: "hazardous" }, nespresso],
-    ["safety-critical work", { ...task, isSafetyCritical: true }, nespresso],
-    ["a guide with no steps left", task, { ...nespresso, phases: [] }],
-  ])("offers nothing for %s", (_what, t, g) => {
-    expect(guideCardState(t, g)).toBe("none")
+    ["no guide, where guides are open", task, null, true, "prepare"],
+    ["a guide built from an older version of the task", { ...task, guideFingerprint: "fp2" }, nespresso, true, "prepare"],
+    ["a failed guide built from an older version", { ...task, guideFingerprint: "fp2" }, g({ status: "failed" }), true, "prepare"],
+    ["a queued guide", task, g({ status: "queued" }), true, "preparing"],
+    ["a guide being built", task, g({ status: "generating" }), true, "preparing"],
+    ["a short job", task, g({ status: "not_needed", phases: [] }), true, "not_needed"],
+    ["a guide that failed its checks", task, g({ status: "failed", status_reason: "failed_checks" }), true, "failed"],
+    ["a manual with no text", task, g({ status: "failed", status_reason: "no_text_layer" }), true, "unreadable"],
+    ["a ready guide with no steps left", task, g({ phases: [] }), true, "prepare"],
+  ] as const)("%s", (_what, t, guide, open, want) => {
+    expect(guideCardState(t, guide, open)).toBe(want)
+  })
+  it.each([
+    ["no guide, where guides are not open", task, null, false],
+    ["a task that is not a candidate", { ...task, guideCandidate: false }, null, true],
+    ["a task whose candidacy is unknown", { ...task, guideCandidate: undefined }, null, true],
+    ["a hidden guide", task, g({ status: "hidden" }), true],
+    ["work for a pro", { ...task, actor: "pro" }, nespresso, true],
+    ["hazardous work", { ...task, actor: "hazardous" }, nespresso, true],
+    ["safety-critical work", { ...task, isSafetyCritical: true }, nespresso, true],
+  ] as const)("offers nothing for %s", (_what, t, guide, open) => {
+    expect(guideCardState(t, guide, open)).toBe("none")
   })
 })

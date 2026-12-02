@@ -117,6 +117,10 @@ export const AI_UNIT_COST: Record<string, number> = {
   brandFromModel: 1,
   findManual: 1,
   searchProductImages: 1,
+  // A step-by-step guide: the draft, the meaning check and at most one
+  // redraft, each over up to 12 manual pages. Priced from the spec's estimate;
+  // the guide eval measures the real cost and this follows it.
+  requestGuide: 8,
 }
 
 /**
@@ -427,6 +431,8 @@ export const AI_RATE_LIMIT: Record<string, number> = {
   // Not an AI call — egress. The manual viewer loads a PDF once per open, so
   // ten a minute is a person opening ten different manuals.
   proxyPdf: 10,
+  // 8 units each, and a person taps "Prepare the guide" on one task at a time.
+  requestGuide: 2,
 }
 
 /**

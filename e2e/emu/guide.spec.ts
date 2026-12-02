@@ -5,7 +5,7 @@ import { test, expect, type Page } from "@playwright/test"
 import { getApps, initializeApp } from "firebase-admin/app"
 import { getFirestore, type Firestore } from "firebase-admin/firestore"
 import { EMULATOR_PROJECT_ID } from "../seed-config"
-import { seedGuideTask, type SeededGuideTask } from "../guideSeed"
+import { loadGuideFixture, seededGuideFingerprint, seedGuideTask, setGuideAccess, type SeededGuideTask } from "../guideSeed"
 
 /**
  * Step-by-step guides, build step 1 (docs/guides-technical-spec.md, "End-to-end,
@@ -219,10 +219,148 @@ test.describe("step-by-step guide (phone, 390px)", () => {
     })
   }
 
-  test("a task with no guide shows no card", async ({ page }) => {
+  test("where guides are not open, a task with no guide shows no card", async ({ page }) => {
     ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-none", manualUrl, noGuide: true })
     await page.goto(`/tasks/${ids.instanceId}`)
     await expect(page.getByText("Push the button to start, then rinse with fresh water.")).toBeVisible({ timeout: 20_000 })
     await expect(card(page)).toHaveCount(0)
   })
 })
+
+/**
+ * Answer a callable as the functions emulator would (the browser suites run
+ * without it). `handle` gets the request's data and returns the result.
+ */
+async function fakeCallable(page: Page, name: string, handle: (data: Record<string, unknown>) => Promise<unknown>) {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" }
+  const seen: Record<string, unknown>[] = []
+  await page.route(`**/${name}`, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors })
+    const data = (route.request().postDataJSON()?.data ?? {}) as Record<string, unknown>
+    seen.push(data)
+    const result = await handle(data)
+    return route.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify({ result }) })
+  })
+  return seen
+}
+
+test.describe("step-by-step guide where guides are open (phone, 390px)", () => {
+  test.use({ viewport: PHONE })
+  let db: Firestore
+  let ids: SeededGuideTask
+  let manualUrl: string
+
+  test.beforeAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, true)
+  })
+  test.afterAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, false)
+  })
+  test.beforeEach(async ({ baseURL }) => {
+    db = emulatorDb()
+    manualUrl = `${baseURL}/e2e-guide-manual.pdf`
+  })
+  test.afterEach(async () => {
+    if (ids) await clearGuideTask(db, ids)
+  })
+
+  const shortSteps = (page: Page) => page.getByText("Push the button to start, then rinse with fresh water.")
+
+  test("preparing a guide is the person's choice: nothing exists before the tap, then it is prepared and opens", async ({ page }) => {
+    await serveManual(page)
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-prep", manualUrl, noGuide: true })
+    const guideRef = db.doc(`homes/${HOME}/guides/${ids.templateId}`)
+    const asked = await fakeCallable(page, "requestGuide", async () => {
+      // What the server does on a tap: the job is queued.
+      await guideRef.set({ templateId: ids.templateId, status: "queued", templateFingerprint: seededGuideFingerprint(ids), phases: [] })
+      return { status: "queued", jobId: "job-1", charged: true }
+    })
+
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await expect(shortSteps(page)).toBeVisible({ timeout: 20_000 })
+    await expect(card(page)).toHaveAttribute("data-state", "prepare")
+    await expect(page.getByTestId("guide-entry-prepare")).toHaveText("Prepare the guide")
+    expect((await guideRef.get()).exists).toBe(false)
+    expect(asked).toHaveLength(0)
+
+    await page.getByTestId("guide-entry-prepare").click()
+    await expect(card(page)).toHaveAttribute("data-state", "preparing")
+    expect(asked).toEqual([{ homeId: HOME, templateId: ids.templateId }])
+    await expect(page.getByTestId("guide-entry-prepare")).toHaveCount(0)
+    await expect(page.getByTestId("guide-entry-open")).toHaveCount(0)
+    await expect(shortSteps(page)).toBeVisible()
+
+    // The worker finishes: the card turns into "Open the guide" by itself, without opening it.
+    const fx = loadGuideFixture("nespressoVertuoPlusDescale")
+    await guideRef.set({ ...fx.doc, templateId: ids.templateId, itemUnitId: ids.itemId, manualId: ids.manualId, status: "ready", templateFingerprint: seededGuideFingerprint(ids) })
+    await expect(page.getByTestId("guide-entry-open")).toBeVisible({ timeout: 15_000 })
+    await expect(page).toHaveURL(new RegExp(`/tasks/${ids.instanceId}$`))
+  })
+
+  for (const [what, opts, state] of [
+    ["a guide built from an older version of the task", { stale: true }, "prepare"],
+    ["a guide being prepared", { status: "generating" }, "preparing"],
+    ["a guide that failed its checks", { status: "failed", statusReason: "failed_checks" }, "failed"],
+  ] as const) {
+    test(`${what} shows "${state}", never "Open the guide", and its address goes back to the task`, async ({ page }) => {
+      ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-st-${state}`, manualUrl, ...opts })
+      await page.goto(`/tasks/${ids.instanceId}`)
+      await expect(shortSteps(page)).toBeVisible({ timeout: 20_000 })
+      await expect(card(page)).toHaveAttribute("data-state", state)
+      await expect(page.getByTestId("guide-entry-open")).toHaveCount(0)
+      if (state === "failed") await expect(page.getByTestId("guide-entry-prepare")).toHaveText("Try again")
+      await page.goto(`/tasks/${ids.instanceId}/guide`)
+      await expect(page).toHaveURL(new RegExp(`/tasks/${ids.instanceId}$`), { timeout: 20_000 })
+    })
+  }
+
+  for (const [what, opts, line] of [
+    ["a simple job stays on the short steps", { status: "not_needed" }, /The steps below cover this job/],
+    ["a manual with no readable text says so calmly", { status: "failed", statusReason: "no_text_layer" }, /can't read this manual's pages/],
+  ] as const) {
+    test(`${what}: one line, no button`, async ({ page }) => {
+      ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-line-${opts.status}`, manualUrl, ...opts })
+      await page.goto(`/tasks/${ids.instanceId}`)
+      await expect(shortSteps(page)).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByTestId("guide-entry-line")).toHaveText(line)
+      await expect(card(page)).toHaveCount(0)
+      await expect(page.getByTestId("guide-entry-prepare")).toHaveCount(0)
+      await expect(page.getByTestId("guide-entry-open")).toHaveCount(0)
+    })
+  }
+
+  for (const [what, opts] of [
+    ["a hidden guide", { status: "hidden" }],
+    ["safety-critical work", { safety: true, noGuide: true }],
+    ["a task that is not a candidate", { ineligible: true, noGuide: true }],
+  ] as const) {
+    test(`${what} shows nothing at all`, async ({ page }) => {
+      ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-nothing-${what.split(" ")[1]}`, manualUrl, ...opts })
+      await page.goto(`/tasks/${ids.instanceId}`)
+      await expect(shortSteps(page)).toBeVisible({ timeout: 20_000 })
+      // Not rendered (rule 3): neither the card nor the one-line form.
+      await expect(card(page)).toHaveCount(0)
+      await expect(page.getByTestId("guide-entry-line")).toHaveCount(0)
+    })
+  }
+
+  test("'This isn't right' on a step is one tap away and sends that step", async ({ page }) => {
+    await serveManual(page)
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-report", manualUrl })
+    const sent = await fakeCallable(page, "reportGuideStep", async () => ({ hidden: false }))
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    await page.getByTestId("guide-start").click()
+    await page.getByTestId("guide-next").click()
+    await expect(position(page)).toContainText("Step 2 of")
+    const report = page.getByTestId("guide-report")
+    await expect(report).toBeVisible()
+    expect((await report.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await report.click()
+    await page.getByTestId("guide-report-note").fill("My machine has no lever")
+    await page.getByTestId("guide-report-send").click()
+    await expect(page.getByTestId("guide-report-done")).toContainText("Homehub will check this step")
+    const fx = loadGuideFixture("nespressoVertuoPlusDescale")
+    expect(sent).toEqual([{ homeId: HOME, templateId: ids.templateId, stepId: fx.doc.phases[0].steps[1].id, note: "My machine has no lever" }])
+  })
+})
+

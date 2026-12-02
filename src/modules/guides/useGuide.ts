@@ -1,7 +1,11 @@
+import { useCallback, useState } from "react"
 import useSWR from "swr"
 import type { Guide } from "@/integrations/types"
-import { getGuideForTemplate } from "./services/guideService"
+import { getGuideAccess, getGuideForTemplate, requestGuide } from "./services/guideService"
 import { guideCardState, type GuideCardState, type GuideTaskFacts } from "./guideState"
+
+/** How often a guide being prepared is read again. It takes about a minute. */
+const PREPARING_POLL_MS = 4000
 
 /**
  * The guide for a task, and what the task page should offer for it. Used by
@@ -14,10 +18,24 @@ import { guideCardState, type GuideCardState, type GuideTaskFacts } from "./guid
 export function useGuide(
   homeId: string | null,
   task: (GuideTaskFacts & { taskTemplateId: string }) | null,
-): { guide: Guide | null; state: GuideCardState; loading: boolean } {
+): {
+  guide: Guide | null
+  state: GuideCardState
+  loading: boolean
+  /** "Prepare the guide" / "Try again". */
+  prepare: () => Promise<void>
+  /** A tap is being sent. */
+  sending: boolean
+  /** What went wrong with the last tap, in words for the person. */
+  error: string | null
+} {
   const templateId = task?.taskTemplateId ?? ""
   const key = homeId && templateId ? ["guide", homeId, templateId] : null
-  const { data, isLoading } = useSWR(
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const { data: open } = useSWR(homeId ? ["guide-access", homeId] : null, () => getGuideAccess(homeId!), { revalidateOnFocus: false })
+  const { data, isLoading, mutate } = useSWR(
     key,
     async () => {
       const res = await getGuideForTemplate(homeId!, templateId)
@@ -27,8 +45,25 @@ export function useGuide(
       }
       return res.data
     },
-    { revalidateOnFocus: false },
+    {
+      revalidateOnFocus: false,
+      // Read again while it is being prepared, so the card turns into
+      // "Open the guide" without a reload.
+      refreshInterval: (g) => (g?.status === "queued" || g?.status === "generating" ? PREPARING_POLL_MS : 0),
+    },
   )
   const guide = data ?? null
-  return { guide, state: task ? guideCardState(task, guide) : "none", loading: key != null && isLoading }
+  const state = task ? guideCardState(task, guide, open === true) : "none"
+
+  const prepare = useCallback(async () => {
+    if (!homeId || !templateId) return
+    setSending(true)
+    setError(null)
+    const res = await requestGuide(homeId, templateId)
+    setSending(false)
+    if (res.error) setError(res.error.message)
+    await mutate()
+  }, [homeId, templateId, mutate])
+
+  return { guide, state, loading: key != null && isLoading, prepare, sending, error }
 }

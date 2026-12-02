@@ -838,6 +838,8 @@ export interface Guide {
   item_unit_id: string
   manual_id: string
   status: GuideStatus
+  /** Why a guide failed or was hidden (server words, never shown raw). */
+  status_reason: string | null
   template_fingerprint: string
   title: string
   minutes: number | null
