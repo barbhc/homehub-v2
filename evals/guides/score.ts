@@ -93,10 +93,13 @@ export function scoreGuide(generated: GuideDraft | null, published: boolean, ref
     const r = ref[k]
     let best = -1
     let bestScore = 0
+    // On a tie, prefer the generated step after the last earlier reference
+    // step's match, so two equal titles do not read as a wrong order.
+    const after = Math.max(-1, ...at.slice(0, k).filter((v): v is number => v != null))
     gen.forEach((g, i) => {
       if (used.has(i)) return
       const sc = Math.max(titleSimilarity(r.title, g.title), titleSimilarity(r.title, `${g.title} ${g.detail ?? ""}`))
-      if (sc > bestScore) {
+      if (sc > bestScore || (sc === bestScore && sc > 0 && best <= after && i > after)) {
         best = i
         bestScore = sc
       }

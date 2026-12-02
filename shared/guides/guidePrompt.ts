@@ -187,7 +187,7 @@ RULES
 2. Numbers (seconds, minutes, amounts, temperatures, how many times) must be exactly the page's numbers, with the page's units. Never convert, round or estimate.
 3. "tip" is Homehub's own short advice, for example where to stand or what to put under the machine. A tip never contains a number and never repeats the manual.
 4. Write for someone doing this for the first time, in plain words. Step title: an action, 8 words or fewer. Detail: 1 or 2 sentences, at most ${L.detail} characters.
-5. One action per step, in the manual's order. When a button or lever is used, add "control": kind, action, the label the person would use ("Button", "Lever down"), holdSeconds when held, times when pressed more than once, together=true on each control pressed at the same time.
+5. One action per step, in the manual's order. When the text leaves a button's name blank, the attached PDF page shows its icon: name it by the icon and the page's own label for it ("the minus button, Fan Speed Decrease"), never by a name the manual does not use. When a button or lever is used, add "control": kind, action, the label the person would use ("Button", "Lever down"), holdSeconds when held, times when pressed more than once, together=true on each control pressed at the same time.
 6. When the appliance shows a light once the step has worked, add "indicator" with the light's colour and whether it is steady or blinking. Red is allowed only because it is the appliance's own light.
 7. Group steps into ${L.phasesMin} to ${L.phasesMax} stages ("phases") with a short title and a one-sentence summary. ${L.stepsMin} to ${L.stepsMax} steps in all.
 8. supplies: what to have ready, at most ${L.supplies}. cautions: the maker's warnings for the whole job, at most ${L.cautions}, each with its quote.
@@ -265,7 +265,7 @@ export function buildMeaningPrompt(d: GuideDraft, pages: readonly ManualPageText
 - condition_dropped: the pages say it only under a condition (a model, a setting, "if", "only when", "after") that the line leaves out.
 - not_found: the pages do not say this at all.
 
-Judge each line on its own. A line that adds nothing beyond the pages but rewords them plainly is supported. Copy the page words you relied on into pageWords. Call ${MEANING_TOOL.name} once with a verdict for every line.
+Judge each line on its own. A line that adds nothing beyond the pages but rewords them plainly is supported. The PDF pages are attached as well as their text: a button that the text shows only as a blank or a stray character is drawn as an icon on the page, so judge a line naming that button by the picture (for example the minus button) and by the page's labels for it. Copy the page words you relied on into pageWords. Call ${MEANING_TOOL.name} once with a verdict for every line.
 
 LINES
 ${meaningLines(d)

@@ -80,7 +80,11 @@ export async function buildDraft(input: BuildDraftInput): Promise<BuildDraftResu
       const r = await input.callTool({
         model: input.checkerModel,
         tool: MEANING_TOOL,
-        content: [{ type: "text", text: buildMeaningPrompt(candidate, input.pages) }],
+        // The pages as PDF too: a control the text layer drops is drawn as an icon.
+        content: [
+          { type: "document", source: { type: "base64", media_type: "application/pdf", data: input.pdf } },
+          { type: "text", text: buildMeaningPrompt(candidate, input.pages) },
+        ],
         validate: readVerdicts,
         callSite: "guideWorker",
         logFields: { ...input.logFields, round, call: "meaning" },
