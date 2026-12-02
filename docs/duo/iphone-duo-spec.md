@@ -34,8 +34,8 @@ the decision card, 2026-12-02; see 2.4 Motion).
 
 Not decided by the owner (rulings made in this spec, each flagged **RULING** with its cost if
 wrong, to be confirmed on a running build): the Feedback button's place, top padding on the
-closed phone, links rather than tabs for VoiceOver. Open owner question: who approves Duo merges
-and deploys (2.9).
+closed phone, links rather than tabs for VoiceOver. Also decided: she approves each Duo merge and
+deploy herself (2.9).
 
 ## 1. Device model
 
@@ -404,11 +404,10 @@ Not touched: `shared/parse/`, `firebase/functions/`, rules, the add-item flow's 
 
 ### 2.9 Release and what only the real Duo can show
 
-- A PR on `claude/project-thread-qv0h0z`, opened and left unmerged. Two rules of the owner's
-  disagree on what happens next: `CLAUDE.md` "Merging and deploying" lets a green PR be merged and
-  hosting deployed without asking, and her Duo playbook (step 8) gives each push to production and
-  each deploy its own yes. **OWNER QUESTION, asked 2026-12-02 (thread card "Duo releases").**
-  Until she answers, the stricter rule applies: no merge and no deploy.
+- A PR on `claude/project-thread-qv0h0z`, opened and left unmerged. **OWNER DECISION, 2026-12-02
+  (card "Decide who approves merging and deploying Duo releases"): "I approve each one".** Nothing
+  Duo-related is merged or deployed until she says so in the thread, each time. The standing
+  merge-and-deploy authorization in `CLAUDE.md` does not apply to Duo releases.
 - The shell loads the live site, so the owner can only hold this on her Duo after a hosting
   deploy. A hosting preview channel shows it in Safari, which is NOT the app (Safari keeps pages
   clear of the camera itself, and without the shell no pose is taken).
