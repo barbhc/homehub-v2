@@ -1,0 +1,8 @@
+{
+  "t": {
+    "id": "neg-blender",
+    "corpus": "blender-beast",
+    "title": {}
+  },
+  "error": "page 7 has 0 characters of text: no_text_layer"
+}
