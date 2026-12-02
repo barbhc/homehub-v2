@@ -1,5 +1,5 @@
 {
-  "comment": "What buildExtractionRequest(model, pdfBase64, prompt) returns, per model, with the PDF cache breakpoint OFF and ON. 'off' was captured from origin/main 5e9674b, before the breakpoint option existed: it pins that the default request (config/spend.parseCacheBreakpoint absent or false) is byte-identical to what production sent. 'on' is that same request with cache_control {type: \"ephemeral\"} added to the document block, and nothing else.",
+  "comment": "What buildExtractionRequest(model, pdfBase64, prompt) returns, per model, with the PDF cache breakpoint OFF and ON. 'off' was captured from origin/main 5e9674b, before the breakpoint option existed: it pins that the default request (config/spend.parseCacheBreakpoint absent or false) is byte-identical to what production sent. 'on' is that same request with cache_control {type: \"ephemeral\"} added to the document block, and nothing else. The Haiku entry was re-keyed from claude-haiku-4-5 to claude-haiku-5-5 when MODEL_HAIKU moved (2026-12); only the model id changed — Haiku is not a parse model, and both Haikus get the same forced-tool request.",
   "capturedFrom": "origin/main 5e9674b — shared/parse/parsePrompt.ts",
   "pdfBase64": "cGRm",
   "prompt": "PROMPT",
@@ -358,10 +358,10 @@
         "toolCallUnforced": true
       }
     },
-    "claude-haiku-4-5": {
+    "claude-haiku-5-5": {
       "off": {
         "params": {
-          "model": "claude-haiku-4-5",
+          "model": "claude-haiku-5-5",
           "max_tokens": 16000,
           "tools": [
             {
@@ -444,7 +444,7 @@
       },
       "on": {
         "params": {
-          "model": "claude-haiku-4-5",
+          "model": "claude-haiku-5-5",
           "max_tokens": 16000,
           "tools": [
             {

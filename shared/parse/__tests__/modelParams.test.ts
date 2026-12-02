@@ -46,9 +46,20 @@ describe("per-model request rules", () => {
     expect(thinkingParamsFor(MODEL_SONNET)).toEqual({ thinking: { type: "disabled" } }) // text routes
   })
 
-  it("Haiku 4.5 is left alone", () => {
+  it("Haiku 5.5 keeps forced tool use and turns thinking off on text routes", () => {
+    expect(MODEL_HAIKU).toBe("claude-haiku-5-5")
     expect(rejectsForcedToolChoice(MODEL_HAIKU)).toBe(false)
-    expect(thinkingParamsFor(MODEL_HAIKU)).toEqual({})
+    // Haiku 5.5 thinks by default; the short text routes keep Haiku 4.5's no-thinking behaviour.
+    expect(thinkingParamsFor(MODEL_HAIKU)).toEqual({ thinking: { type: "disabled" } })
+    // Any non-default temperature is a 400 on Haiku 5.5.
+    expect(buildExtractionRequest(MODEL_HAIKU, "cGRm", "prompt").params.temperature).toBeUndefined()
+  })
+
+  it("never sends disabled thinking to a model that 400s on it", () => {
+    // Sonnet 5.5 and Opus 5.5 reject thinking: {type: "disabled"}.
+    expect(thinkingParamsFor("claude-sonnet-5-5")).toEqual({})
+    expect(thinkingParamsFor(MODEL_OPUS)).toEqual({})
+    expect(thinkingParamsFor("claude-haiku-4-5")).toEqual({})
   })
 })
 

@@ -20,12 +20,23 @@
  *    omitted it was a real array 14 of 14, with no thinking blocks and the same
  *    output tokens (a forced tool call doesn't think). So forced-tool callers
  *    skip thinkingParamsFor.
+ *  - Claude Haiku 5.5 (2026-12 move from Haiku 4.5) also thinks by default,
+ *    where Haiku 4.5 never did. Its TEXT routes disable it the same way, so
+ *    the short `max_tokens` budgets go to the answer (accepted at the default
+ *    `medium` effort). Its forced-tool routes need nothing: a forced call
+ *    skips thinking. It rejects any non-default temperature, which
+ *    samplingParamsFor already omits for every "-5" id. Its tokenizer counts
+ *    the same text as ~30% more tokens, so Haiku `max_tokens` caps were raised
+ *    by about half to keep the same room for the answer.
+ *  - Claude Sonnet 5.5 is NOT a drop-in for Sonnet 5: it 400s on forced
+ *    `tool_choice` AND on `thinking: {type: "disabled"}`. The regex below
+ *    therefore matches `claude-sonnet-5` but not `claude-sonnet-5-5`.
  */
 
 /** Current model IDs. Exact IDs, no date suffixes. */
 export const MODEL_OPUS = "claude-opus-5-5"
 export const MODEL_SONNET = "claude-sonnet-5"
-export const MODEL_HAIKU = "claude-haiku-4-5"
+export const MODEL_HAIKU = "claude-haiku-5-5"
 
 /** Beta that enables server-side refusal fallbacks (`fallbacks: "default"`). */
 export const SERVER_SIDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -40,13 +51,13 @@ export function rejectsForcedToolChoice(model: string): boolean {
 
 /**
  * Thinking params that keep a short TEXT route behaving as it did before the
- * migration. Sonnet 5 would otherwise think by default and spend the route's
+ * migration. Sonnet 5 and Haiku 5.5 would otherwise think by default and spend the route's
  * small `max_tokens` on it. Opus 5.5 gets nothing here (disabling is a 400);
  * its routes set `output_config.effort` themselves. Not for forced-tool calls
  * (see the header: disabling thinking there makes Sonnet 5 stringify arrays).
  */
 export function thinkingParamsFor(model: string): { thinking?: { type: "disabled" } } {
-  return /^claude-sonnet-5\b/.test(model) ? { thinking: { type: "disabled" } } : {}
+  return /^claude-(sonnet-5|haiku-5-5)(?![-.]?\d)/.test(model) ? { thinking: { type: "disabled" } } : {}
 }
 
 /**
