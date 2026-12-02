@@ -1,6 +1,6 @@
 # Homehub on the iPhone Duo — build spec
 
-Status: REVISION 2 (2026-12-02), after the Codex pre-review (section 6 lists each finding and what
+Status: REVISION 3 (2026-12-02), after two Codex pre-reviews (section 6 lists each finding and what
 changed). Nothing in section 2 exists in the code yet; every file under "New" in 2.7 is planned work. Release 1 is specified to build. Releases 2 and 3
 are specified to design level only; each needs a running prototype the owner holds before its build
 rows are written (playbook rule 3).
@@ -78,8 +78,8 @@ Covers: Closed, Split View right, Split View left. Does NOT change the open or u
   clear of a camera block grown to 264.3 tall on the closed phone.
 - **R7** No page is wider than its window (no sideways scroll) in any of the three setups.
 - **R8** On every non-Duo size the app is unchanged: screenshots byte-identical before/after at
-  320×568, 375×667, 393×852, 440×956, 667×375, 852×393, 820×1180, 375×1024, 600×900, 1280×800
-  and 1440×900, and at 951×669 and 669×951 without the native marker. `data-duo` is ABSENT from `<html>` (`not.toHaveAttribute`) at all of them, and
+  320×568, 320×693, 375×667, 393×852, 440×956, 667×375, 852×393, 820×1180, 375×1024, 600×900,
+  1280×800 and 1440×900, and at 951×669 and 669×951 without the native marker. `data-duo` is ABSENT from `<html>` (`not.toHaveAttribute`) at all of them, and
   the column is NOT RENDERED (`toHaveCount(0)`).
 - **R9** A browser that is not the native shell never takes a Duo pose, at any size.
 - **R10** Folding, unfolding, rotating or swapping Split View sides never remounts the page:
@@ -103,7 +103,9 @@ Rules (the YAB ranges; every one requires `native && iphone`):
 | `compactL` (Split View left) | width 441–520, height 600–700, insetRight < 20, insetTop < 20 |
 | `open` | width 900–1000, height 600–700, insetRight ≥ 70, insetTop < 20 |
 | `upright` | width 600–700, height 900–1000, insetTop ≥ 70, insetRight < 20 |
-| `null` | everything else, including any non-finite or non-positive number and a right inset of 20–69 |
+| `null` | everything else, including a non-finite or negative value in any field, a width or height of 0, and a right inset of 20–69 |
+
+An inset of exactly 0 is a valid reading (Split View left has right inset 0; Closed has top inset 0).
 
 Both the size box AND the inset geometry must match (size alone is unsafe, `device-facts.md`).
 Consequence, accepted: while the insets still read 0 at launch, an open or upright phone has no
@@ -162,8 +164,10 @@ Unit tests `src/duo/duoPose.test.ts`:
 ### 2.3 Styles — `src/duo/duo.css` (new), imported once from `src/main.tsx` after `index.css`
 
 Fence (test `src/duo/duoFence.test.ts`): every selector in every `src/duo/*.css` file starts with
-`html[data-duo`; `duo.css` is imported from exactly one module; no file outside `src/duo/` contains
-the string `data-duo` except `src/main.tsx` (the install call) and `src/components/AppLayout.tsx`.
+`html[data-duo`; `duo.css` is imported from exactly one module; outside `src/duo/` no file reads or writes the
+pose attribute itself (regex `data-duo(?![-\w])` and `dataset\.duo\b` match nothing; `AppLayout`
+reads the pose only through `useDuoPose()`). Additive hook attributes named `data-duo-<name>`
+(for example `data-duo-dock`, `data-duo-column`) are allowed anywhere and are listed in the PR.
 
 Tokens (set only under the pose selectors; consumers use a `0px` fallback):
 
@@ -290,7 +294,12 @@ In `e2e/device/` so the existing `device` suite, which CI already runs, picks it
   `/inventory/add` first screen, the Deep Clean session footer, a `ui/dialog` open, a bottom
   `ui/sheet` open, the manual dock panel open from a task and from an item, Ask's "saved" toast,
   the First Minute screen with its footer (signed-out / new-user state), and every step of the
-  feature tour (started the way `e2e/emu/settings-menu.spec.ts` replays it). Each state names a
+  feature tour. The tour starts by itself on a first visit to `/home` when the
+  `PREF_TOUR_COMPLETED` preference is unset (`useFeatureTour`; `e2e/journey/journey.spec.ts:232-250`
+  waits for `.homehub-tour-popover`). The gate clears that preference for the seeded user in the
+  emulator, opens `/home`, waits for the popover, judges it, then advances with the popover's own
+  Next control and judges each step until the tour closes; it restores the preference afterwards.
+  The number of steps judged must equal `tourSteps.length`. Each state names a
   selector that MUST be visible before it is judged; a state whose selector never shows is an
   invalid run. A vitest fence lists the state names and fails if one is removed.
 - Setups: `closed`, `splitR`, `splitL`, `closedIsland` (closed with the block 264.3 tall).
@@ -319,8 +328,11 @@ In `e2e/device/` so the existing `device` suite, which CI already runs, picks it
   with their reason and the total is asserted against a named ceiling per setup.
 - R3/R5/R8 assertions as written in 2.1, with `toHaveCount(0)` for "not rendered".
 - Last line of output: `DUO TOTAL <n> controls hit across <m> renders`.
-- **Red/green proof, recorded in the PR body with the output lines:** (1) the gate run on `main`'s
-  app code fails (expected: the 2026-12-02 review counted 90 closed + 86 Split right);
+- **Red/green proof, recorded in the PR body with the output lines:** (1) the gate run on build row 1's
+  code (pose detection only, layout exactly as `main`) is red with a hit total; `main` itself has
+  no pose detector, so there the gate reports an INVALID run, which is recorded too but is not
+  the red proof (the 2026-12-02 review's 90 closed + 86 Split right came from a probe that did
+  not need the pose);
   (2) green on the branch; (3) mutation: remove the `duo.css` import → red, restore → green;
   (4) mutation: make `classifyDuoPose` return `compactR` for 430×932 → the R8 assertion goes red;
   (5) mutation: rename the spec out of `e2e/device/` → the fence test goes red;
@@ -329,7 +341,7 @@ In `e2e/device/` so the existing `device` suite, which CI already runs, picks it
 
 ### 2.6 Proof that ordinary phones did not change
 
-Two layers. **Permanent, in CI (the device suite):** at 320×568, 375×667, 393×852, 440×956,
+Two layers. **Permanent, in CI (the device suite):** at 320×568, 320×693 (Display Zoom), 375×667, 393×852, 440×956,
 667×375, 852×393, 820×1180, 375×1024 (Slide Over), 600×900, 1280×800 and 1440×900, each with AND
 without the native iPhone marker, plus 951×669 and 669×951 without it: `data-duo` is absent, the
 column is not rendered, the bottom bar or desktop header is what `main` shows at that width, and
@@ -361,8 +373,8 @@ Not touched: `shared/parse/`, `firebase/functions/`, rules, the add-item flow's 
 
 | Row | Work | Done when | Model |
 |---|---|---|---|
-| 1 | Gate (2.5) + review doc, on today's code | Gate fails on today's code with a quotable total; invalid-run guards proven (blank page, wrong pose) | Opus 5.5 |
-| 2 | Pose detection (2.2) + unit tests | Unit table green; attribute appears in the gate's contexts and nowhere else | Opus 5.5 |
+| 1 | Pose detection (2.2) + unit tests. No CSS, no column | Unit table green; `data-duo` appears in a Duo context and nowhere else; the app looks exactly as on `main` | Opus 5.5 |
+| 2 | Gate (2.5) + review doc, run on row 1's code | Gate is RED with a quotable hit total (the pose is detected, nothing keeps clear yet); invalid-run guards proven (blank page, wrong pose, missing state) | Opus 5.5 |
 | 3 | `duo.css` rules 1–6 (2.3) | Gate hits from page flow and fixed layers reach 0 with the old bottom bar still rendered | Opus 5.5 |
 | 4 | Side column + AppLayout (2.4) | R3–R6 green; gate total 0 in all setups | Opus 5.5 |
 | 5 | Identity proof (2.6), mutations, all suites | `differ 0`; four mutations recorded; `npm run build`, `lint`, `check:design`, `npm test`, and the emu / a11y / device / journey suites green locally | Opus 5.5 |
@@ -443,3 +455,9 @@ was re-checked against the code before the spec was changed.
 Also taken: shared sheets and dialogs are z-50, not z-60+ (2.4 container); the nav extraction may
 not edit header or bottom-bar JSX (2.4); a native iPad must see no side effect (2.2); obscured
 controls fail instead of being skipped (2.5); more identity sizes (2.6); more mutations (2.5).
+
+Second pass (same reviewer, commit 8f8914b): items 1–4, 6, 7 RESOLVED; still NO-GO on four points,
+all checked and fixed in revision 3: the tour is started by a first visit to `/home`, not from
+Settings (2.5); an inset of 0 is a valid reading (2.2); the red proof runs on the pose-detection
+commit, since `main` has no detector (2.5, 2.8 rows reordered); the fence forbids the pose
+attribute, not `data-duo-<name>` hooks (2.3). 320×693 added to the size lists.
