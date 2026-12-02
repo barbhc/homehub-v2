@@ -482,3 +482,4 @@ all checked and fixed in revision 3: the tour is started by a first visit to `/h
 Settings (2.5); an inset of 0 is a valid reading (2.2); the red proof runs on the pose-detection
 commit, since `main` has no detector (2.5, 2.8 rows reordered); the fence forbids the pose
 attribute, not `data-duo-<name>` hooks (2.3). 320×693 added to the size lists.
+- Codex third pass (commit c222a33): **GO**, all four points resolved, no new blocking problem. The two owner decisions (2.4 Motion, 2.9) were written in after that pass, from her card taps and `patterns.md`.
