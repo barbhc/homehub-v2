@@ -29,6 +29,15 @@ describe("scoreGuide", () => {
     expect(s.pass).toBe(false)
   })
 
+  it("website-only reference steps lower overall recall but not the gate", () => {
+    const lg = fixture("lgWasherDrainPumpFilter").doc
+    const manualOnly = { ...lg, notNeeded: false, phases: lg.phases.map((p) => ({ ...p, steps: p.steps.filter((st) => st.from?.sourceId === "manual") })) } as GuideDraft
+    const s = scoreGuide(manualOnly, true, lg)
+    expect(s.stepRecall).toBeLessThan(0.7)
+    expect(s.manualRecall).toBe(1)
+    expect(s.pass).toBe(true)
+  })
+
   it("steps out of order fail", () => {
     const reversed = { ...ref, notNeeded: false, phases: [...ref.phases].reverse().map((p) => ({ ...p, steps: [...p.steps].reverse() })) } as GuideDraft
     expect(scoreGuide(reversed, true, ref).inOrder).toBe(false)

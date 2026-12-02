@@ -33,7 +33,13 @@ export interface GuideScore {
   steps: number
   referenceSteps: number
   matched: number
+  /** Share of ALL reference steps matched, the website's and video's too. Shown, not gated. */
   stepRecall: number
+  /** Reference steps the manual itself supports, and how many of those were matched. */
+  manualSteps: number
+  manualMatched: number
+  /** The gate: a guide drawn from the manual alone is judged on the manual's steps. */
+  manualRecall: number
   inOrder: boolean
   numbersFound: number
   numbersTotal: number
@@ -76,11 +82,15 @@ export function scoreGuide(generated: GuideDraft | null, published: boolean, ref
   const ref = steps(reference)
   const gen: { title: string; detail?: string }[] = generated ? generated.phases.flatMap((p) => p.steps) : []
 
-  // Greedy best match per reference step, each generated step used once.
+  // Greedy best match per reference step, each generated step used once. The
+  // manual's steps choose first, so a website-only step cannot take the
+  // generated step a manual step needed.
+  const fromManual = (r: RefStep) => !r.from?.sourceId || r.from.sourceId === "manual"
   const used = new Set<number>()
-  const matchedAt: number[] = []
-  const unmatchedReference: string[] = []
-  for (const r of ref) {
+  const at: (number | null)[] = ref.map(() => null)
+  const order = [...ref.keys()].sort((a, b) => Number(fromManual(ref[b])) - Number(fromManual(ref[a])) || a - b)
+  for (const k of order) {
+    const r = ref[k]
     let best = -1
     let bestScore = 0
     gen.forEach((g, i) => {
@@ -93,11 +103,12 @@ export function scoreGuide(generated: GuideDraft | null, published: boolean, ref
     })
     if (best >= 0 && bestScore >= TITLE_MATCH_THRESHOLD) {
       used.add(best)
-      matchedAt.push(best)
-    } else {
-      unmatchedReference.push(r.title)
+      at[k] = best
     }
   }
+  const matchedAt = at.filter((v): v is number => v != null)
+  const unmatchedReference = ref.filter((_, k) => at[k] == null).map((r) => r.title)
+  const manualMatched = ref.filter((r, k) => fromManual(r) && at[k] != null).length
   const inOrder = matchedAt.every((v, i) => i === 0 || v > matchedAt[i - 1])
 
   const text = generated ? guideText(generated) : ""
@@ -106,6 +117,8 @@ export function scoreGuide(generated: GuideDraft | null, published: boolean, ref
   const missingNumbers = wanted.filter((n) => !have.has(n))
 
   const stepRecall = ref.length ? matchedAt.length / ref.length : 0
+  const manualSteps = ref.filter(fromManual).length
+  const manualRecall = manualSteps ? manualMatched / manualSteps : stepRecall
   const numbersFound = wanted.length - missingNumbers.length
   const cautionsOk = (reference.cautions?.length ?? 0) === 0 || (generated?.cautions.length ?? 0) > 0
   const numbersShare = wanted.length ? numbersFound / wanted.length : 1
@@ -115,13 +128,16 @@ export function scoreGuide(generated: GuideDraft | null, published: boolean, ref
     referenceSteps: ref.length,
     matched: matchedAt.length,
     stepRecall,
+    manualSteps,
+    manualMatched,
+    manualRecall,
     inOrder,
     numbersFound,
     numbersTotal: wanted.length,
     missingNumbers,
     cautionsOk,
     unmatchedReference,
-    pass: published && stepRecall >= PASS.stepRecall && inOrder && numbersShare >= PASS.numbers && cautionsOk,
+    pass: published && manualRecall >= PASS.stepRecall && inOrder && numbersShare >= PASS.numbers && cautionsOk,
   }
 }
 

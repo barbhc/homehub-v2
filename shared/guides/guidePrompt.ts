@@ -192,7 +192,7 @@ RULES
 7. Group steps into ${L.phasesMin} to ${L.phasesMax} stages ("phases") with a short title and a one-sentence summary. ${L.stepsMin} to ${L.stepsMax} steps in all.
 8. supplies: what to have ready, at most ${L.supplies}. cautions: the maker's warnings for the whole job, at most ${L.cautions}, each with its quote.
 9. indicators: the appliance's light key from these pages, if there is one, each with what it means. At most ${L.indicators}.
-10. Decide this before writing any step. Count the actions as the manual itself lists them for this task (its numbered steps, or its sentences when they are not numbered), before any splitting under rule 5. If that count is under 6 and there is no button, lever or light sequence, set notNeeded true and leave phases empty: the task's short steps already cover it. Do not split the manual's actions to get past 6.
+10. Decide this before writing any step. Count the actions as the manual itself lists them for this task (its numbered steps, or its sentences when they are not numbered), before any splitting under rule 5. A button press or hold, a lever, or a light that belongs to this job counts as a sequence wherever it is on these pages, including resetting a reminder light such as a clean-filter light when the job is done. If that count is under 6 and there is no such sequence, set notNeeded true and leave phases empty: the task's short steps already cover it. Do not split the manual's actions to get past 6.
 11. Never add a step the pages do not support, even a sensible one. Leave a gap rather than guess. Do not include steps for a different task on the same pages.
 
 Call ${GUIDE_TOOL.name} exactly once.${redraft}

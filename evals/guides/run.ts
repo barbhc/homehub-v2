@@ -173,7 +173,7 @@ async function main() {
     const s = score as GuideScore
     const where = `${r.t.corpus}${r.template.synthetic ? ", task from the reference (no live task)" : ""}`
     const detail = t.fixture
-      ? `${where}: ${r.result.kind}, rounds ${r.result.rounds}, steps ${s.steps}/${s.referenceSteps}, recall ${(s.stepRecall * 100).toFixed(0)}%, order ${s.inOrder ? "ok" : "WRONG"}, numbers ${s.numbersFound}/${s.numbersTotal}`
+      ? `${where}: ${r.result.kind}, rounds ${r.result.rounds}, steps ${s.steps}/${s.referenceSteps}, manual steps matched ${s.manualMatched}/${s.manualSteps} (${(s.manualRecall * 100).toFixed(0)}%), all ${(s.stepRecall * 100).toFixed(0)}%, order ${s.inOrder ? "ok" : "WRONG"}, numbers ${s.numbersFound}/${s.numbersTotal}`
       : `${where}: ${r.result.kind} (want not_needed)`
     console.log(`${score.pass ? "PASS" : "FAIL"}: ${detail}; ${r.seconds}s, $${r.dollars.toFixed(3)}`)
     if (r.result.kind === "failed" || r.result.firstFailures.length) {

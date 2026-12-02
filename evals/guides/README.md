@@ -30,7 +30,8 @@ not published, and scores zero.
 | Measure | Pass |
 | --- | --- |
 | Published (both checks passed) | required |
-| Step recall: reference steps matched by title (`titleSimilarity`, the one matcher) | 70% or more |
+| Manual recall: the reference steps the manual supports, matched by title (`titleSimilarity`, the one matcher) | 70% or more |
+| Recall over all reference steps, the website's and video's too | shown, not gated |
 | Matched steps in the reference's order | required |
 | The reference's manual numbers (hold times, amounts, timers) present | 80% or more |
 | Cautions present when the reference has them | required |
@@ -38,7 +39,9 @@ not published, and scores zero.
 
 The references were written by hand from the manual AND the maker's website
 and video, so a manual-only guide can miss a step or a number that only the
-website has. The per-guide JSON in `runs/` lists the unmatched steps and
+website has. Those steps are shown in the overall recall but not held against
+the guide (2026-12-02: the LG washer missed only LG-website steps and scored
+64% overall). The per-guide JSON in `runs/` lists the unmatched steps and
 missing numbers, so a miss can be read and judged rather than trusted.
 
 ## The gate
