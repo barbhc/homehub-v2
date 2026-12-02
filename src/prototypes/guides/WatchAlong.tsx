@@ -46,7 +46,7 @@ export function WatchAlong({ guide, onExit }: { guide: Guide; onExit: () => void
       {/* The video, pinned */}
       <div className="sticky top-0 z-10 px-5 pb-3 pt-1" style={{ background: BG }}>
         <VideoFrame guide={guide} start={start} playing={playing} onPlay={() => play(start)} />
-        <div className="mt-2.5 flex gap-2 overflow-x-auto">
+        <div className={guide.video.chapters.length ? "mt-2.5 flex gap-2 overflow-x-auto" : "hidden"}>
           {guide.video.chapters.map((c) => (
             <button
               key={c.title}
@@ -136,7 +136,7 @@ export function WatchAlong({ guide, onExit }: { guide: Guide; onExit: () => void
       </div>
 
       <div className="flex flex-col gap-3.5 px-5 pb-10">
-        <div className="rounded-2xl p-4" style={{ background: SURFACE }}><LightLegend guide={guide} /></div>
+        <LightLegend guide={guide} />
         <div className="rounded-2xl p-4" style={{ background: SURFACE }}><Sources guide={guide} /></div>
       </div>
     </div>

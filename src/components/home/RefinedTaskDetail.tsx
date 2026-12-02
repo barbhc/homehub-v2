@@ -39,7 +39,7 @@ import { reminderSwitch } from "@/lib/reminderSwitch"
 import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
 import { asListedToday, isSnoozedAway } from "../../../shared/tasks/snooze"
 import { GUIDE_LAB } from "@/prototypes/guides/flag"
-import { guideForTask } from "@/prototypes/guides/guide"
+import { guideForTask } from "@/prototypes/guides/registry"
 import { GuideEntryCard } from "@/prototypes/guides/GuideEntryCard"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEALD = "var(--hh-teal-deep)", FAINT = "var(--hh-faint)", BG = "var(--hh-bg)"

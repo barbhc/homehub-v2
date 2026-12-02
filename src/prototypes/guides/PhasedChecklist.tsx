@@ -150,7 +150,7 @@ export function PhasedChecklist({ guide, onExit }: { guide: Guide; onExit: () =>
           </div>
         )}
 
-        <div className="rounded-2xl p-4" style={{ background: SURFACE }}><LightLegend guide={guide} /></div>
+        <LightLegend guide={guide} />
         <div className="rounded-2xl p-4" style={{ background: SURFACE }}><Sources guide={guide} /></div>
       </div>
     </div>

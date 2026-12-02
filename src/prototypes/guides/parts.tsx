@@ -166,9 +166,11 @@ export function Trouble({ trouble }: { trouble: NonNullable<GuideStep["trouble"]
 export function SourceChip({ guide, from }: { guide: Guide; from: GuideStep["from"] }) {
   const src = guide.sources.find((s) => s.id === from.source)
   if (!src) return null
+  const body = <><BookOpenIcon className="size-3.5" aria-hidden /> {sourceLine(guide, from)}</>
+  if (!src.url) return <span className="inline-flex items-center gap-1.5 self-start text-[0.75rem] font-semibold" style={{ color: SUB }}>{body}</span>
   return (
     <a href={src.url} target="_blank" rel="noreferrer" className="hit-44 inline-flex items-center gap-1.5 self-start text-[0.75rem] font-semibold" style={{ color: SUB }}>
-      <BookOpenIcon className="size-3.5" aria-hidden /> {sourceLine(guide, from)}
+      {body}
     </a>
   )
 }
@@ -232,15 +234,30 @@ export function StepTimer({ minutes }: { minutes: number }) {
 // ── Video ────────────────────────────────────────────────────────────────────
 /** Nespresso's video, played in place. Nothing loads from YouTube until the
  *  person asks for it; `start` re-seeks by reloading the frame at that second. */
-export function VideoFrame({ guide, start, playing, onPlay }: { guide: Guide; start: number; playing: boolean; onPlay: () => void }) {
+export function VideoFrame({ guide, start, playing, onPlay, compact = false }: { guide: Guide; start: number; playing: boolean; onPlay: () => void; compact?: boolean }) {
   const v = guide.video
+  // Pinned above the steps, an unplayed video is a slim bar: it only takes
+  // the room of a picture once there is a picture.
+  if (!playing && compact) {
+    return (
+      <button type="button" onClick={onPlay} className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left" style={{ background: "var(--hh-hero-card)" }}>
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full" style={{ background: "var(--hh-teal-fill)" }}>
+          <PlayIcon className="size-5 translate-x-0.5" style={{ color: "var(--hh-on-fill)" }} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[0.875rem] font-bold leading-snug" style={{ color: "var(--hh-on-fill)" }}>{v.cta}</span>
+          <span className="block text-[0.75rem]" style={{ color: "var(--hh-on-fill)" }}>{v.channel} · {v.lengthLabel}</span>
+        </span>
+      </button>
+    )
+  }
   if (!playing) {
     return (
       <button type="button" onClick={onPlay} className="relative flex aspect-video w-full flex-col items-center justify-center gap-2.5 rounded-2xl px-5 text-center" style={{ background: "var(--hh-hero)" }}>
         <span className="flex size-14 items-center justify-center rounded-full" style={{ background: "var(--hh-teal-fill)" }}>
           <PlayIcon className="size-6 translate-x-0.5" style={{ color: "var(--hh-on-fill)" }} aria-hidden />
         </span>
-        <span className="text-[0.9375rem] font-bold leading-snug" style={{ color: "var(--hh-on-fill)" }}>Watch Nespresso descale a VertuoPlus</span>
+        <span className="text-[0.9375rem] font-bold leading-snug" style={{ color: "var(--hh-on-fill)" }}>{v.cta}</span>
         <span className="text-[0.8125rem]" style={{ color: "var(--hh-on-fill)" }}>{v.channel} · {v.lengthLabel}</span>
       </button>
     )
@@ -291,26 +308,38 @@ export function Sources({ guide }: { guide: Guide }) {
     <div>
       <MicroLabel>Where this comes from</MicroLabel>
       <ul className="mt-1.5 flex flex-col">
-        {guide.sources.map((s) => (
-          <li key={s.id}>
-            <a href={s.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2.5 py-1.5">
+        {guide.sources.map((s) => {
+          const body = (
+            <>
               <BookOpenIcon className="size-4 shrink-0" style={{ color: TEAL }} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block text-[0.875rem] font-semibold leading-snug" style={{ color: INK }}>{s.label}</span>
                 <span className="block text-[0.75rem]" style={{ color: SUB }}>{s.publisher}</span>
               </span>
-              <ExternalLinkIcon className="size-4 shrink-0" style={{ color: SUB }} aria-hidden />
-            </a>
-          </li>
-        ))}
+            </>
+          )
+          return (
+            <li key={s.id}>
+              {s.url ? (
+                <a href={s.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2.5 py-1.5">
+                  {body}
+                  <ExternalLinkIcon className="size-4 shrink-0" style={{ color: SUB }} aria-hidden />
+                </a>
+              ) : (
+                <div className="flex min-h-11 items-center gap-2.5 py-1.5">{body}</div>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
 }
 
 export function LightLegend({ guide }: { guide: Guide }) {
+  if (guide.lights.length === 0) return null
   return (
-    <div>
+    <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
       <MicroLabel>What the light is telling you</MicroLabel>
       <ul className="mt-2 flex flex-col gap-2.5">
         {guide.lights.map((l) => (

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, PlayIcon, XIcon } from "lucide-react"
-import { flatSteps, type Guide } from "./guide"
+import { fmtClock, flatSteps, type Guide } from "./guide"
 import { BG, Caution, INK, MicroLabel, SUB, SURFACE, Sources, StepExtras, Supplies, TEAL, VideoFrame, VideoLink } from "./parts"
 
 /**
@@ -8,10 +8,15 @@ import { BG, Caution, INK, MicroLabel, SUB, SURFACE, Sources, StepExtras, Suppli
  * counter: the action, the control to press, and what the light should do
  * next. The intro is the "before you start" check; the last screen hands back
  * to the task.
+ *
+ * Version D — Watch + guided (`pinVideo`). The same one-step-at-a-time flow
+ * with Nespresso's video pinned above it the whole way, as in Watch along.
+ * The video never jumps by itself: when you reach a stage it shows a later
+ * part of, a button offers the jump.
  */
-export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () => void }) {
+export function GuidedWalkthrough({ guide, onExit, pinVideo = false }: { guide: Guide; onExit: () => void; pinVideo?: boolean }) {
   const steps = flatSteps(guide)
-  const storageKey = `hh-guide-lab:a:${guide.id}`
+  const storageKey = `hh-guide-lab:${pinVideo ? "d" : "a"}:${guide.id}`
   // -1 is the intro; steps.length is the finish screen.
   const [at, setAt] = useState<number>(() => {
     try {
@@ -21,9 +26,12 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
     } catch { return -1 }
   })
   const [videoOn, setVideoOn] = useState(false)
+  /** Pinned video only: the second it was last started from. */
+  const [videoStart, setVideoStart] = useState(guide.video.start)
   const go = (n: number) => {
     setAt(n)
-    setVideoOn(false)
+    // The pinned video keeps playing across steps; the inline one belongs to its step.
+    if (!pinVideo) setVideoOn(false)
     try {
       if (n >= 0 && n < steps.length) window.localStorage.setItem(storageKey, String(n))
       else window.localStorage.removeItem(storageKey)
@@ -32,11 +40,15 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
   }
   const cur = at >= 0 && at < steps.length ? steps[at] : null
   const finished = at >= steps.length
+  // The part of the video that shows the stage you are on.
+  const stageStart = cur?.phase.videoStart ?? guide.video.start
+  const stageChapter = guide.video.chapters.find((c) => c.start === stageStart)
+  const playPinned = (from: number) => { setVideoStart(from); setVideoOn(true) }
 
   return (
     <div className="flex min-h-full flex-1 flex-col" style={{ background: BG }}>
       {/* Top: leave, and where you are */}
-      <div className="px-4 pt-2">
+      <div className={pinVideo ? "sticky top-0 z-10 px-4 pb-2 pt-2" : "px-4 pt-2"} style={{ background: BG }}>
         <div className="flex items-center gap-2">
           <button type="button" onClick={onExit} aria-label="Close guide" className="flex size-11 shrink-0 items-center justify-center rounded-full">
             <XIcon className="size-5" style={{ color: INK }} />
@@ -62,6 +74,16 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
             )
           })}
         </div>
+        {pinVideo && !finished && (
+          <div className="mt-2.5" data-testid="guide-d-video">
+            <VideoFrame guide={guide} start={videoStart} playing={videoOn} onPlay={() => playPinned(stageStart)} compact />
+            {videoOn && stageChapter && videoStart !== stageStart && (
+              <button type="button" onClick={() => playPinned(stageStart)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-3.5 text-[0.875rem] font-bold" style={{ borderColor: "var(--hh-line2)", background: SURFACE, color: TEAL }} data-testid="guide-d-jump">
+                <PlayIcon className="size-4" aria-hidden /> Jump the video to {stageChapter.title} · {fmtClock(stageStart)}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-1 flex-col gap-4 px-5 pb-6 pt-5">
@@ -79,12 +101,19 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
               <div className="mt-2.5"><Supplies guide={guide} /></div>
             </div>
             {guide.cautions.map((c) => <Caution key={c} text={c} />)}
-            <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
+            {pinVideo && (
+              <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
+                <MicroLabel>About the video</MicroLabel>
+                <p className="mt-1.5 text-[0.8125rem] leading-snug" style={{ color: SUB }}>{guide.video.note} It stays at the top while you go through the steps.</p>
+                <VideoLink guide={guide} />
+              </div>
+            )}
+            {!pinVideo && <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
               <MicroLabel>Rather see it first?</MicroLabel>
               <div className="mt-2.5"><VideoFrame guide={guide} start={guide.video.start} playing={videoOn} onPlay={() => setVideoOn(true)} /></div>
               <p className="mt-2 text-[0.8125rem] leading-snug" style={{ color: SUB }}>{guide.video.note}</p>
               <VideoLink guide={guide} />
-            </div>
+            </div>}
             <div className="rounded-2xl p-4" style={{ background: SURFACE }}><Sources guide={guide} /></div>
           </>
         )}
@@ -97,7 +126,7 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
               <p className="mt-2.5 text-[1.0625rem] leading-relaxed text-pretty" style={{ color: "var(--hh-ink-soft)" }}>{cur.step.detail}</p>
             </div>
             <StepExtras guide={guide} step={cur.step} />
-            {cur.phase.videoStart != null && (
+            {!pinVideo && cur.phase.videoStart != null && (
               videoOn ? (
                 <VideoFrame guide={guide} start={cur.phase.videoStart} playing onPlay={() => undefined} />
               ) : (
@@ -114,9 +143,9 @@ export function GuidedWalkthrough({ guide, onExit }: { guide: Guide; onExit: () 
             <span className="flex size-16 items-center justify-center rounded-full" style={{ background: "var(--hh-teal-fill)" }}>
               <CheckIcon className="size-8" strokeWidth={3} style={{ color: "var(--hh-on-fill)" }} aria-hidden />
             </span>
-            <h1 className="text-[1.625rem] font-extrabold tracking-[-0.4px]" style={{ color: INK }}>That&apos;s the descale done</h1>
+            <h1 className="text-[1.625rem] font-extrabold tracking-[-0.4px]" style={{ color: INK }}>{guide.doneTitle}</h1>
             <p className="max-w-[300px] text-[0.9375rem] leading-relaxed" style={{ color: SUB }}>
-              The light should be steady green. Go back to the task to mark it done.
+              {guide.doneNote}
             </p>
           </div>
         )}

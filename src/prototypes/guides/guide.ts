@@ -15,7 +15,8 @@ export interface GuideSource {
   label: string
   /** Who published it, in the words shown beside a citation. */
   publisher: string
-  url: string
+  /** Absent for a manual Homehub holds but has no public link for. */
+  url?: string
 }
 
 /** What the machine's button light is doing. `alert` is half red, half green. */
@@ -64,6 +65,13 @@ export interface Guide {
   id: string
   title: string
   itemName: string
+  /** Which task this guide belongs to: both must match. */
+  match: { title: RegExp; item: RegExp }
+  /** One line for the card on the task page. */
+  entryBlurb: string
+  /** The finish screen. */
+  doneTitle: string
+  doneNote: string
   minutes: number
   minutesNote: string
   whenToDo: string[]
@@ -71,6 +79,8 @@ export interface Guide {
   cautions: string[]
   video: {
     youtubeId: string
+    /** The line on the play tile. */
+    cta: string
     title: string
     channel: string
     lengthLabel: string
@@ -80,6 +90,7 @@ export interface Guide {
     note: string
   }
   phases: GuidePhase[]
+  /** The indicator-light key, for an appliance that talks through one. */
   lights: (LightState & { meaning: string })[]
   sources: GuideSource[]
 }
@@ -90,6 +101,10 @@ export const NESPRESSO_DESCALE: Guide = {
   id: "nespresso-vertuoplus-descale",
   title: "Descale the machine",
   itemName: "Nespresso VertuoPlus",
+  match: { title: /descal/i, item: /nespresso|vertuo/i },
+  entryBlurb: "14 steps with the button and lever presses, what the light should do, and Nespresso's video. From your manual, pages 21 to 23.",
+  doneTitle: "That's the descale done",
+  doneNote: "The light should be steady green. Go back to the task to mark it done.",
   minutes: 30,
   minutesNote: "About 20 minutes for the program, then 10 minutes to dry",
   whenToDo: [
@@ -109,6 +124,7 @@ export const NESPRESSO_DESCALE: Guide = {
   ],
   video: {
     youtubeId: "lAQhzLa3otE",
+    cta: "Watch Nespresso descale a VertuoPlus",
     title: "Nespresso - Vertuo Plus Descaling and Rinsing",
     channel: "Nespresso on YouTube",
     lengthLabel: "4 min",
@@ -308,13 +324,6 @@ export function sourceLine(guide: Guide, from: GuideStep["from"]): string {
   const src = guide.sources.find((s) => s.id === from.source)
   if (!src) return ""
   return from.source === "manual" && from.page != null ? `Manual, page ${from.page}` : src.label
-}
-
-/** The one guide this prototype has, for the task it belongs to. */
-export function guideForTask(task: { title: string; itemName: string | null }): Guide | null {
-  if (!/descal/i.test(task.title)) return null
-  if (!task.itemName || !/nespresso|vertuo/i.test(task.itemName)) return null
-  return NESPRESSO_DESCALE
 }
 
 export function fmtClock(totalSeconds: number): string {
