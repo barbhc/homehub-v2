@@ -1,6 +1,8 @@
 import { useState } from "react"
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ClockIcon, PlayIcon, XIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, ChevronDownIcon, ClockIcon, ListIcon, MessageCircleQuestionIcon, PlayIcon, XIcon } from "lucide-react"
 import { fmtClock, flatSteps, type Guide } from "./guide"
+import { AskSheet } from "./AskSheet"
+import { StepsSheet } from "./StepsSheet"
 import { BG, Caution, INK, MicroLabel, SUB, SURFACE, Sources, StepExtras, Supplies, TEAL, VideoFrame, VideoLink } from "./parts"
 
 /**
@@ -26,6 +28,7 @@ export function GuidedWalkthrough({ guide, onExit, pinVideo = false }: { guide: 
     } catch { return -1 }
   })
   const [videoOn, setVideoOn] = useState(false)
+  const [sheet, setSheet] = useState<"steps" | "ask" | null>(null)
   /** Pinned video only: the second it was last started from. */
   const [videoStart, setVideoStart] = useState(guide.video.start)
   const go = (n: number) => {
@@ -53,13 +56,18 @@ export function GuidedWalkthrough({ guide, onExit, pinVideo = false }: { guide: 
           <button type="button" onClick={onExit} aria-label="Close guide" className="flex size-11 shrink-0 items-center justify-center rounded-full">
             <XIcon className="size-5" style={{ color: INK }} />
           </button>
-          <div className="min-w-0 flex-1 text-center">
-            <div className="truncate text-[0.8125rem] font-bold" style={{ color: INK }}>{guide.title}</div>
-            <div className="text-[0.75rem]" style={{ color: SUB }} data-testid="guide-a-position">
-              {cur ? `Step ${cur.n} of ${steps.length}` : finished ? "Finished" : "Before you start"}
-            </div>
-          </div>
-          <span className="size-11 shrink-0" aria-hidden />
+          {/* Where you are. Tapping it lists every step. */}
+          <button type="button" onClick={() => setSheet("steps")} className="min-h-11 min-w-0 flex-1 text-center" data-testid="guide-all-steps">
+            <span className="sr-only">See all steps. </span>
+            <span className="block truncate text-[0.8125rem] font-bold" style={{ color: INK }}>{guide.title}</span>
+            <span className="inline-flex items-center gap-0.5 text-[0.75rem]" style={{ color: SUB }}>
+              <span data-testid="guide-a-position">{cur ? `Step ${cur.n} of ${steps.length}` : finished ? "Finished" : "Before you start"}</span>
+              <ChevronDownIcon className="size-3.5" aria-hidden />
+            </span>
+          </button>
+          <button type="button" onClick={() => setSheet("ask")} aria-label="Ask a question" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full text-[0.8125rem] font-bold" style={{ color: TEAL }} data-testid="guide-ask">
+            <MessageCircleQuestionIcon className="size-5" aria-hidden /> Ask
+          </button>
         </div>
         {/* One segment per stage, filled as far as you have got */}
         <div className="mt-1 flex gap-1" aria-hidden>
@@ -96,6 +104,14 @@ export function GuidedWalkthrough({ guide, onExit, pinVideo = false }: { guide: 
                 <ClockIcon className="size-4 shrink-0" aria-hidden /> {guide.minutesNote}
               </p>
             </div>
+            <button type="button" onClick={() => setSheet("steps")} className="flex min-h-12 items-center gap-3 rounded-2xl px-4 text-left" style={{ background: SURFACE }} data-testid="guide-preview-steps">
+              <ListIcon className="size-5 shrink-0" style={{ color: TEAL }} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.9375rem] font-bold leading-snug" style={{ color: INK }}>See all {steps.length} steps first</span>
+                <span className="block text-[0.8125rem]" style={{ color: SUB }}>{guide.phases.length} stages, in order</span>
+              </span>
+              <ArrowRightIcon className="size-4 shrink-0" style={{ color: SUB }} aria-hidden />
+            </button>
             <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
               <MicroLabel>Have these ready</MicroLabel>
               <div className="mt-2.5"><Supplies guide={guide} /></div>
@@ -173,6 +189,8 @@ export function GuidedWalkthrough({ guide, onExit, pinVideo = false }: { guide: 
           </div>
         )}
       </div>
+      <StepsSheet guide={guide} open={sheet === "steps"} at={finished ? steps.length : at} onClose={() => setSheet(null)} onPick={(i) => { setSheet(null); go(i) }} />
+      <AskSheet guide={guide} open={sheet === "ask"} onClose={() => setSheet(null)} step={cur?.step ?? null} stepNumber={cur?.n ?? null} stepCount={steps.length} />
     </div>
   )
 }

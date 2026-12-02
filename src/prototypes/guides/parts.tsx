@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import {
-  AlertTriangleIcon, BookOpenIcon, ExternalLinkIcon, LightbulbIcon, PauseIcon, PlayIcon, RotateCcwIcon, TimerIcon, WrenchIcon,
+  AlertTriangleIcon, BookOpenIcon, ChevronRightIcon, ExternalLinkIcon, LightbulbIcon, PauseIcon, PlayIcon, RotateCcwIcon, TimerIcon, WrenchIcon,
 } from "lucide-react"
 import { fmtClock, sourceLine, type Control, type Guide, type GuideStep, type LightState } from "./guide"
+import { SourceSheet } from "./SourceSheet"
 import "./guides.css"
 
 export const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", SURFACE = "var(--hh-surface)", BG = "var(--hh-bg)"
@@ -163,15 +164,18 @@ export function Trouble({ trouble }: { trouble: NonNullable<GuideStep["trouble"]
   )
 }
 
+/** The citation under a step. Tapping it shows the source inside the guide. */
 export function SourceChip({ guide, from }: { guide: Guide; from: GuideStep["from"] }) {
+  const [open, setOpen] = useState(false)
   const src = guide.sources.find((s) => s.id === from.source)
   if (!src) return null
-  const body = <><BookOpenIcon className="size-3.5" aria-hidden /> {sourceLine(guide, from)}</>
-  if (!src.url) return <span className="inline-flex items-center gap-1.5 self-start text-[0.75rem] font-semibold" style={{ color: SUB }}>{body}</span>
   return (
-    <a href={src.url} target="_blank" rel="noreferrer" className="hit-44 inline-flex items-center gap-1.5 self-start text-[0.75rem] font-semibold" style={{ color: SUB }}>
-      {body}
-    </a>
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="hit-44 inline-flex items-center gap-1.5 self-start text-[0.75rem] font-semibold underline decoration-dotted underline-offset-4" style={{ color: SUB }} data-testid="guide-source-chip">
+        <BookOpenIcon className="size-3.5" aria-hidden /> {sourceLine(guide, from)}
+      </button>
+      <SourceSheet guide={guide} from={open ? from : null} onClose={() => setOpen(false)} />
+    </>
   )
 }
 
@@ -304,34 +308,25 @@ export function Supplies({ guide }: { guide: Guide }) {
 }
 
 export function Sources({ guide }: { guide: Guide }) {
+  const [open, setOpen] = useState<GuideStep["from"] | null>(null)
   return (
     <div>
       <MicroLabel>Where this comes from</MicroLabel>
       <ul className="mt-1.5 flex flex-col">
-        {guide.sources.map((s) => {
-          const body = (
-            <>
+        {guide.sources.map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => setOpen({ source: s.id })} className="flex min-h-11 w-full items-center gap-2.5 py-1.5 text-left" data-testid={`guide-source-${s.id}`}>
               <BookOpenIcon className="size-4 shrink-0" style={{ color: TEAL }} aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block text-[0.875rem] font-semibold leading-snug" style={{ color: INK }}>{s.label}</span>
                 <span className="block text-[0.75rem]" style={{ color: SUB }}>{s.publisher}</span>
               </span>
-            </>
-          )
-          return (
-            <li key={s.id}>
-              {s.url ? (
-                <a href={s.url} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2.5 py-1.5">
-                  {body}
-                  <ExternalLinkIcon className="size-4 shrink-0" style={{ color: SUB }} aria-hidden />
-                </a>
-              ) : (
-                <div className="flex min-h-11 items-center gap-2.5 py-1.5">{body}</div>
-              )}
-            </li>
-          )
-        })}
+              <ChevronRightIcon className="size-4 shrink-0" style={{ color: SUB }} aria-hidden />
+            </button>
+          </li>
+        ))}
       </ul>
+      <SourceSheet guide={guide} from={open} onClose={() => setOpen(null)} />
     </div>
   )
 }

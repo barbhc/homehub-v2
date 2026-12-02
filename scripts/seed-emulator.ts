@@ -390,6 +390,26 @@ async function seedManuals(items: Record<string, { id: string; name: string }>):
     deletedAt: null,
   })
 
+  // Guide lab prototype only: a manual for the Nespresso, at a link the lab's
+  // own check serves, so "open the cited page inside the guide" has a page.
+  if (process.env.SEED_GUIDE_LAB === "1" && process.env.SEED_GUIDE_LAB_MANUAL && items.nespresso) {
+    await db.doc(`homes/${HOME_ID}/manuals/manual-nespresso`).set({
+      itemUnitId: items.nespresso.id,
+      title: "Nespresso VertuoPlus user manual",
+      label: null,
+      sourceType: "url",
+      sourceRef: process.env.SEED_GUIDE_LAB_MANUAL,
+      role: "primary",
+      version: null,
+      language: "en",
+      parsedAt: NOW,
+      parse: { stage: "done", stageAt: NOW, requestId: "seed", mode: "commit", model: "seed", attempt: 1, error: null },
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+    })
+  }
+
   const chunks = [
     {
       id: "chunk-howto-filter",
