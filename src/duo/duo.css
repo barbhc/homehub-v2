@@ -1,0 +1,129 @@
+/* ── iPhone Duo: the closed phone and Split View ──────────────────────────────
+   docs/duo/iphone-duo-spec.md 2.3. Imported once, from src/main.tsx, after
+   index.css.
+
+   FENCE (src/duo/duoFence.test.ts): every selector here starts with
+   `html[data-duo`, the pose attribute that only the native iPhone shell ever
+   gets (src/duo/duoPose.ts). So no rule in this file can reach any other
+   device: on every other phone, tablet and browser it matches nothing.
+
+   Device constants are from the spec's section 1 (device-facts.md): the
+   camera column / side column is 84 wide. Everything else is a token. */
+
+/* The column's width on each side (consumers fall back to 0px). */
+html[data-duo="compactR"] {
+  --duo-col-r: 84px; /* the camera column (spec section 1) */
+  --duo-col-l: 0px;
+}
+html[data-duo="compactL"] {
+  --duo-col-r: 0px;
+  --duo-col-l: 84px; /* the side column moves to the left edge (spec section 1) */
+}
+
+html[data-duo^="compact"] {
+  /* Rule 3: the bottom tab bar is not rendered, so it takes no height. The
+     clearance becomes the home-bar inset alone. */
+  --hh-tabbar-h: 0px;
+  /* Rule 5: no grey flash on tap, on the Duo only. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Rule 1: page flow keeps clear. Every route, signed in or out, narrows to
+   the window less the column. */
+html[data-duo^="compact"] #root {
+  padding-right: var(--duo-col-r, 0px);
+  padding-left: var(--duo-col-l, 0px);
+}
+
+/* Rule 2: fixed layers keep clear.
+   A fixed surface that spans the width (`fixed inset-x-0 …`) carries the
+   `data-duo-span` hook and ends at the column. Full-window scrims carry no
+   hook and stay full-bleed on purpose. */
+html[data-duo^="compact"] [data-duo-span] {
+  left: var(--duo-col-l, 0px);
+  right: var(--duo-col-r, 0px);
+  /* A panel that is also `w-full max-w-[460px] mx-auto` would otherwise keep
+     its 460 and run under the column: cap it at the clear width. */
+  max-width: calc(100% - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
+}
+/* The shared ui/sheet (Radix, z-50, portalled after #root): a top or bottom
+   sheet spans the clear area; a side sheet is offset by the column on its
+   own side. */
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="bottom"] {
+  left: var(--duo-col-l, 0px);
+  right: var(--duo-col-r, 0px);
+}
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="right"] {
+  right: var(--duo-col-r, 0px);
+}
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  left: var(--duo-col-l, 0px);
+}
+/* Centred layers (the shared ui/dialog, Ask's "Answer saved" toast): centre
+   on the clear area and cap the width so a full-width one ends at the column.
+   32px is the dialog's own margin (max-w-[calc(100%-32px)]); 84 is the column. */
+html[data-duo^="compact"] [data-slot="dialog-content"],
+html[data-duo^="compact"] [data-duo-centre] {
+  left: calc(50% + (var(--duo-col-l, 0px) - var(--duo-col-r, 0px)) / 2);
+  max-width: calc(100% - 32px - 84px);
+}
+/* The manual dock (ManualDockPanel) positions itself with an INLINE style
+   (left: 0; right: 0 on phones), which only !important can override. */
+html[data-duo^="compact"] [data-duo-dock] {
+  left: var(--duo-col-l, 0px) !important;
+  right: var(--duo-col-r, 0px) !important;
+}
+
+/* R2: the 13.5 fold sliver at the window's inner edge in Split View (the left
+   edge on the right side, the right edge on the left side). The manual dock
+   reaches the window edge with only 12px of padding, so its controls are
+   kept 13.5 in on the fold's side. On the closed phone, which has no sliver
+   and reads as the same pose as Split View right, this is 13.5 of padding. */
+html[data-duo="compactR"] [data-duo-dock] {
+  padding-left: 13.5px; /* the fold sliver (spec section 1) */
+}
+html[data-duo="compactL"] [data-duo-dock] {
+  padding-right: 13.5px; /* the fold sliver (spec section 1) */
+}
+/* Sideways chip strips (Ask's suggestions and room filter) run to the window
+   edge, so a chip scrolled sideways passes under the fold sliver. Inset the
+   strip 13.5 on both sides and take the same off its padding, so the chips
+   rest exactly where they did (px-4 = 16 = 13.5 + 2.5). */
+html[data-duo^="compact"] [data-duo-hscroll] {
+  margin-inline: 13.5px; /* the fold sliver (spec section 1) */
+  padding-inline: 2.5px;
+}
+
+/* Page-top back rows sit 8-12px from the edge; the fold sliver is 13.5px wide
+   on the side away from the column. */
+html[data-duo="compactR"] [data-duo-edge] {
+  padding-left: 13.5px;
+}
+html[data-duo="compactL"] [data-duo-edge] {
+  padding-right: 13.5px;
+}
+
+/* Rule 3: bars that sat ON the tab bar (the task page's Mark done, the Deep
+   Clean session footer) come down flush with the bottom of the screen and
+   paint their own background through the home-bar inset, controls above it.
+   Their height (usePageBar) then includes the inset. */
+html[data-duo^="compact"] [data-duo-bar] {
+  bottom: 0;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+/* The UndoBar floats; it sat 11.5px above the tab bar. With no tab bar it
+   stands 12px above the home-bar inset, or above a page's own bar (whose
+   height already includes the inset). Its bottom is an INLINE style. */
+html[data-duo^="compact"] [data-duo-undo] {
+  bottom: calc(12px + max(env(safe-area-inset-bottom), var(--hh-page-bar-h, 0px))) !important;
+}
+
+/* Rule 4: top padding. The closed phone's top inset is 0 and the clock is in
+   the column, so the native shell's 44px fallback would leave a blank band.
+   RULING in the spec (owed a real-phone check). The [data-native] is there to
+   outrank index.css's `:root[data-native="true"] .pt-safe-top`. */
+html[data-duo^="compact"][data-native="true"] .pt-safe-top,
+html[data-duo^="compact"][data-native="true"] .pt-safe-screen {
+  padding-top: max(env(safe-area-inset-top), 12px);
+}

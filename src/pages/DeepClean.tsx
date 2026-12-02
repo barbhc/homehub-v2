@@ -764,7 +764,7 @@ export function CleaningView({ onSessionChange }: { onSessionChange?: (inSession
               never cleared the home indicator. At md+ there is no tab bar, so
               it returns to the bottom and pads for the inset itself. The
               page's pb-24 keeps the last row clear of it. */}
-          <div ref={footerRef} data-testid="clean-session-footer" className="fixed bottom-[var(--hh-tabbar-clear)] inset-x-0 z-40 flex items-center justify-between px-4 py-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] bg-background border-t border-border">
+          <div ref={footerRef} data-testid="clean-session-footer" data-duo-span="" data-duo-bar="" className="fixed bottom-[var(--hh-tabbar-clear)] inset-x-0 z-40 flex items-center justify-between px-4 py-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] bg-background border-t border-border">
             <span className="text-sm text-muted-foreground">
               {completedCount} tasks selected
             </span>

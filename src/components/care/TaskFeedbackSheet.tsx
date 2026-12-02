@@ -278,6 +278,7 @@ export function TaskFeedbackSheet({
         style={{ background: "var(--hh-surface)" }}
         role="dialog"
         aria-label="Tune this task"
+        data-duo-span=""
       >
         <div className="shrink-0 px-5 pt-4">
           <div className="mx-auto mb-3 h-1 w-9 rounded-full" style={{ background: "var(--hh-grab)" }} />

@@ -4,7 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path"
 import { getApps, initializeApp } from "firebase-admin/app"
 import { getAuth } from "firebase-admin/auth"
-import { getFirestore } from "firebase-admin/firestore"
+import { getFirestore, type DocumentData } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
 import { PAGES, type Setup } from "./pages"
 import { TEST_EMAIL } from "../seed-config"
@@ -140,6 +140,18 @@ async function filterTemplate() {
   return snap.docs[0].ref
 }
 
+let instancesBefore: Map<string, DocumentData> | null = null
+async function snapshotTaskInstances() {
+  const snap = await getFirestore(admin()).collection(`homes/${HOME}/taskInstances`).get()
+  instancesBefore = new Map(snap.docs.map((d) => [d.id, d.data()]))
+}
+async function restoreTaskInstances() {
+  if (!instancesBefore) return
+  const col = getFirestore(admin()).collection(`homes/${HOME}/taskInstances`)
+  await Promise.all([...instancesBefore].map(([id, data]) => col.doc(id).set(data)))
+  instancesBefore = null
+}
+
 // ── States ───────────────────────────────────────────────────────────────────
 type GateState = {
   name: string
@@ -220,14 +232,16 @@ const EXTRA_STATES: GateState[] = [
   {
     name: "undo bar",
     open: async (p) => {
+      await snapshotTaskInstances()
       await gotoStable(p, "/home")
       await p.getByRole("button", { name: /^Snooze$/ }).filter(visible).first().click()
     },
     mustShow: (p) => p.getByRole("button", { name: /^Undo$/ }).filter(visible).first(),
-    // Put the snoozed task back the way the journey walk does.
+    // Put the snoozed task back: Undo if it is still there, and in any case
+    // restore every task instance as it was before (emulator only).
     cleanup: async (p) => {
-      const undo = p.getByRole("button", { name: /^Undo$/ }).filter(visible).first()
-      if (await undo.isVisible().catch(() => false)) await undo.click()
+      await p.getByRole("button", { name: /^Undo$/ }).filter(visible).first().click({ timeout: 3000 }).catch(() => {})
+      await restoreTaskInstances()
     },
   },
   {
@@ -406,32 +420,38 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
       const hits = new Map<Element, { hazards: Set<string>; box: number[] }>()
       const fixedOverlaps = new Set<string>()
 
-      const judgeAll = () => {
-        for (const el of controls()) {
-          if (hidden(el)) continue
-          const s = seen.get(el) ?? { judged: false }
-          seen.set(el, s)
-          const box = clipped(el)
-          if (!box) continue
-          const [x1, y1, x2, y2] = box
-          const top = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2)
-          if (!owns(el, top)) {
-            const layer = top?.closest(MODAL) ?? scrimOf(top)
-            if (layer && !layer.contains(el)) s.behindModal = `behind ${describe(layer)}`
-            else s.obscuredBy = describe(top)
-            continue
-          }
-          s.judged = true
-          const inColumn = !!el.closest("[data-duo-column]")
-          for (const hz of hazards) {
-            if (hz.columnMayUse && inColumn) continue
-            if (x1 < hz.x + hz.w - EPS && x2 > hz.x + EPS && y1 < hz.y + hz.h - EPS && y2 > hz.y + EPS) {
-              const h = hits.get(el) ?? { hazards: new Set<string>(), box: [x1, y1, x2 - x1, y2 - y1].map(Math.round) }
-              h.hazards.add(hz.name)
-              hits.set(el, h)
-            }
+      const judgeOne = (el: Element) => {
+        if (hidden(el)) return
+        const s = seen.get(el) ?? { judged: false }
+        seen.set(el, s)
+        const box = clipped(el)
+        if (!box) return
+        const [x1, y1, x2, y2] = box
+        const top = document.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2)
+        if (!owns(el, top)) {
+          const layer = top?.closest(MODAL) ?? scrimOf(top)
+          // The manual dock is a panel the user opened over the page's
+          // bottom; it covers the task's action bar on every phone (main's
+          // behaviour, not a Duo change), so what it covers is a counted skip.
+          const dock = top?.closest("[data-duo-dock]")
+          if (layer && !layer.contains(el)) s.behindModal = `behind ${describe(layer)}`
+          else if (dock && !dock.contains(el)) s.behindModal = "behind the manual dock (as on every phone)"
+          else s.obscuredBy = describe(top)
+          return
+        }
+        s.judged = true
+        const inColumn = !!el.closest("[data-duo-column]")
+        for (const hz of hazards) {
+          if (hz.columnMayUse && inColumn) continue
+          if (x1 < hz.x + hz.w - EPS && x2 > hz.x + EPS && y1 < hz.y + hz.h - EPS && y2 > hz.y + EPS) {
+            const h = hits.get(el) ?? { hazards: new Set<string>(), box: [x1, y1, x2 - x1, y2 - y1].map(Math.round) }
+            h.hazards.add(hz.name)
+            hits.set(el, h)
           }
         }
+      }
+      const judgeAll = () => {
+        for (const el of controls()) judgeOne(el)
         // Fixed layers (bars, toasts, sheets, popovers) keep clear of the
         // column's strip: only the column itself and full-window scrims may
         // be there (R4, and spec 2.3 rule 2 for the column on the right).
@@ -484,6 +504,18 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           judgeAll()
         }
         sc.scrollLeft = 0
+      }
+      // A control no step showed whole (under a sticky header at one step, a
+      // bottom bar at the next): bring it to the start, centre and end of the
+      // window before calling it obscured or never on screen.
+      for (const [el, st] of seen) {
+        if (st.judged || !el.isConnected || st.behindModal) continue
+        for (const block of ["start", "center", "end"] as const) {
+          el.scrollIntoView({ block, inline: "nearest" })
+          await frame()
+          judgeOne(el)
+          if (st.judged) break
+        }
       }
       window.scrollTo(0, 0)
       await frame()

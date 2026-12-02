@@ -96,3 +96,30 @@ describe("Duo fence — only src/duo/ touches the pose attribute", () => {
     expect(offenders).toEqual([])
   })
 })
+
+describe("Duo fence — no Duo style can reach another device", () => {
+  const duoDir = join(ROOT, "src", "duo")
+  const cssFiles = readdirSync(duoDir).filter((f) => f.endsWith(".css"))
+
+  it("there is a duo.css", () => {
+    expect(cssFiles).toContain("duo.css")
+  })
+
+  it.each(cssFiles)("every selector in src/duo/%s starts with html[data-duo", (file) => {
+    const css = read(join(duoDir, file)).replace(/\/\*[\s\S]*?\*\//g, "")
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)]
+      .map((m) => m[1].trim())
+      .filter((prelude) => !prelude.startsWith("@"))
+      .flatMap((prelude) => prelude.split(",").map((s) => s.trim()))
+    expect(selectors.length).toBeGreaterThan(0)
+    expect(selectors.filter((s) => !s.startsWith("html[data-duo"))).toEqual([])
+  })
+
+  it("duo.css is imported from exactly one module (src/main.tsx)", () => {
+    const importers = walk(join(ROOT, "src"))
+      .filter((p) => /\.(tsx?|css)$/.test(p))
+      .filter((p) => /import\s+["'][^"']*duo\/duo\.css["']|@import\s+["'][^"']*duo\.css/.test(read(p)))
+      .map((p) => relative(ROOT, p))
+    expect(importers).toEqual(["src/main.tsx"])
+  })
+})

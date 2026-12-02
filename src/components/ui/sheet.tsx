@@ -57,6 +57,7 @@ function SheetContent({
       <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
+        data-duo-sheet={side}
         className={cn(
           // overscroll-contain (here and on any scroll area inside): a sheet's
           // scroll that reaches its end stops there instead of chaining into

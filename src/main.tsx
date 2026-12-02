@@ -25,6 +25,9 @@ import "@fontsource/plus-jakarta-sans/latin-600.css"
 import "@fontsource/plus-jakarta-sans/latin-700.css"
 import "@fontsource/plus-jakarta-sans/latin-800.css"
 import "./index.css"
+// iPhone Duo layout (docs/duo/iphone-duo-spec.md 2.3): every rule needs the
+// pose attribute, so it matches nothing on any other device.
+import "./duo/duo.css"
 import App from "./App.tsx"
 import { markNativePlatform } from "@/lib/native"
 import { markBoot } from "@/lib/bootTiming"

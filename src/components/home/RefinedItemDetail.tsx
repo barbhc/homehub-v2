@@ -235,7 +235,7 @@ export function RefinedItemDetail({
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
       {/* Nav */}
-      <div className="flex items-center px-3 pt-1 pb-1.5">
+      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-1.5">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Items
         </button>
