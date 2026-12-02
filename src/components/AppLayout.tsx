@@ -3,24 +3,18 @@ import { ScanTrayProvider, ScanCountBadge } from "@/components/manuals/ScanTray"
 import { scanCount, useScanTray } from "@/components/manuals/scanStatus"
 import { useCurrentHome } from "@/modules/home"
 import { openFeedback } from "@/lib/feedback"
-import { HomeIcon, ListChecksIcon, PackageIcon, SparklesIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
+import { HomeIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/modules/auth"
 import { useUserLevel } from "@/hooks/useUserLevel"
 import { Button } from "@/components/ui/button"
 import { NOTIFICATION_SETTINGS_PATH } from "@/lib/notifyGate"
-import { SETTINGS_PATH, settingsPane } from "@/lib/settingsPaths"
-
-// Mobile bottom tabs are FIXED at five (Home · Tasks · Items · Ask · Settings)
-// at every level — per the redesign spec, the level changes in-screen content,
-// not the tab bar. Settings is a trailing icon on desktop (mobileOnly here).
-const nav = [
-  { to: "/home",          label: "Home",        icon: HomeIcon,           tourId: "nav-home" },
-  { to: "/maintenance",   label: "Tasks",       icon: ListChecksIcon,     tourId: "nav-tasks" },
-  { to: "/inventory",     label: "Items",       icon: PackageIcon,        tourId: "nav-inventory" },
-  { to: "/chat",          label: "Ask",         icon: SparklesIcon,       tourId: "nav-ask" },
-  { to: "/settings",      label: "Settings",    icon: Settings2Icon,      tourId: "nav-settings",    mobileOnly: true },
-] as const
+import { settingsPane } from "@/lib/settingsPaths"
+// The tab list and its active rules live in appNav.ts, shared with the iPhone
+// Duo's side column (docs/duo/iphone-duo-spec.md 2.4).
+import { nav, inItems, inTasks, inSettings } from "@/components/appNav"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { DuoTabColumn } from "@/duo/DuoTabColumn"
 
 // Desktop navigation GROWS with the user's level (spec: the desktop nav grows
 // rather than gating in-screen). Advanced (power) adds Providers. Clean and
@@ -31,17 +25,6 @@ const DESKTOP_LEVEL_NAV: { to: string; label: string; tourId: string; minLevel: 
   { to: "/providers", label: "Pros", tourId: "nav-providers", minLevel: "power" },
 ]
 const LEVEL_RANK: Record<string, number> = { essentials: 0, engaged: 1, power: 2 }
-
-/** The Items tab owns the list, the add flow and an item's own page — the page
- *  lives at /items/:id, so matching /inventory alone left no tab lit there. */
-const inItems = (pathname: string) =>
-  pathname === "/inventory" || pathname.startsWith("/inventory/") || pathname.startsWith("/items/")
-/** Tasks owns the agenda and "Your own tasks" under it (/maintenance/custom). */
-const inTasks = (pathname: string) =>
-  pathname === "/maintenance" || pathname.startsWith("/maintenance/")
-/** Settings owns its menu and every page a row opens (/settings/<pane>). */
-const inSettings = (pathname: string) =>
-  pathname === SETTINGS_PATH || pathname.startsWith(`${SETTINGS_PATH}/`)
 
 export function AppLayout() {
   const { home } = useCurrentHome()
@@ -59,6 +42,10 @@ function AppShell() {
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { level } = useUserLevel()
+  // The iPhone Duo's closed phone and Split View: the side column replaces
+  // the bottom bar. Every other pose (open, upright, none) renders as before.
+  const duoPose = useDuoPose()
+  const compact = duoPose === "compactR" || duoPose === "compactL"
 
   // Mobile tabs are fixed; desktop grows with level.
   const visibleNav = nav
@@ -226,10 +213,17 @@ function AppShell() {
           waiting for review is a count on the Items tab, and a line on that
           item's row in the Items list — scanStatus.tsx. */}
 
+      {/* iPhone Duo, compact poses: the side column INSTEAD OF the bottom bar
+          (never both). Keyed by pose so a side swap starts it fresh. */}
+      {compact && (
+        <DuoTabColumn key={duoPose} side={duoPose === "compactR" ? "right" : "left"} pathname={location.pathname} scanCount={scan.count} />
+      )}
+
       {/* Mobile bottom nav — translucent, iOS-native (redesign shell).
           Its height is --hh-tabbar-h (index.css) plus the home-indicator inset;
           bars that sit ON it (Mark done, the Deep Clean footer) read the same
           variable, so the min-height here is what keeps them honest. */}
+      {!compact && (
       <nav className="fixed bottom-0 inset-x-0 z-50 min-h-[var(--hh-tabbar-clear)] border-t border-[var(--hh-line)] backdrop-blur-xl md:hidden pb-[env(safe-area-inset-bottom)] hh-frost-bg" style={{ background: "color-mix(in srgb, var(--hh-bg) 85%, transparent)" }}>
         <div className="flex items-start justify-around px-1.5 pt-2.5">
           {visibleNav.filter((n) => !("desktopOnly" in n && n.desktopOnly)).map(({ to, label, icon: Icon, tourId }) => {
@@ -260,6 +254,7 @@ function AppShell() {
           })}
         </div>
       </nav>
+      )}
     </div>
   )
 }

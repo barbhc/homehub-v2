@@ -180,6 +180,12 @@ const NON_TEXT: [string, string, ...string[]][] = [
   ["active Optional pill vs the surface", "--hh-slate-fill", "--hh-surface"],
   ["snooze swipe vs the surface", "--hh-gold-fill", "--hh-surface"],
   ["Optional dot (slate) on a sheet", "--hh-slate", "--t-background"],
+  // iPhone Duo side column (docs/duo/iphone-duo-spec.md 2.4): each icon state
+  // against the capsule and against the page.
+  ["Duo column: active icon on its highlight", "--hh-teal", "--hh-teal-wash", "--hh-surface"],
+  ["Duo column: active icon vs the page", "--hh-teal", "--hh-bg"],
+  ["Duo column: inactive icon on the capsule", "--hh-sub", "--hh-surface"],
+  ["Duo column: inactive icon vs the page", "--hh-sub", "--hh-bg"],
 ]
 
 /** Every .tsx under src/, tests excluded, as [path, lines]. */

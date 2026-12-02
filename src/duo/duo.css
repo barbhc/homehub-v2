@@ -103,6 +103,11 @@ html[data-duo="compactR"] [data-duo-edge] {
 html[data-duo="compactL"] [data-duo-edge] {
   padding-right: 13.5px;
 }
+/* ui/sheet's close sits 8px from its right edge; in Split View left that
+   edge is the fold sliver. */
+html[data-duo="compactL"] [data-duo-sheet-close] {
+  right: 16px;
+}
 
 /* Rule 3: bars that sat ON the tab bar (the task page's Mark done, the Deep
    Clean session footer) come down flush with the bottom of the screen and
@@ -126,4 +131,85 @@ html[data-duo^="compact"] [data-duo-undo] {
 html[data-duo^="compact"][data-native="true"] .pt-safe-top,
 html[data-duo^="compact"][data-native="true"] .pt-safe-screen {
   padding-top: max(env(safe-area-inset-top), 12px);
+}
+
+
+/* ── The side column (spec 2.4) ──────────────────────────────────────────────
+   Rendered by AppLayout only in the compact poses, so these rules have
+   nothing to match anywhere else either way. The column's own sizes (84 wide,
+   a 50 capsule, 40×56 tabs, a 48 feedback button) are spec 2.4 constants;
+   src/duo/columnGeometry.ts holds the tab numbers the drag maths uses. */
+html[data-duo^="compact"] [data-duo-column] {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 50; /* the bottom bar's own layer */
+  width: 84px; /* the camera column (spec section 1) */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+  pointer-events: none;
+}
+/* Right side: centred on the clock as iOS draws it, 48 from the screen edge
+   (device-facts.md): 84 − 12 = 72 of content, centred at 36 = 84 − 48. */
+html[data-duo^="compact"] [data-duo-column="right"] {
+  right: 0;
+  padding-right: 12px;
+}
+/* Left side: no clock, centred in the 84 strip. */
+html[data-duo^="compact"] [data-duo-column="left"] {
+  left: 0;
+}
+html[data-duo^="compact"] [data-duo-column] > * {
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+/* Content pushed to the BOTTOM (never justify-content: flex-end). */
+html[data-duo^="compact"] [data-duo-column] > :first-child {
+  margin-top: auto;
+}
+html[data-duo^="compact"] [data-duo-feedback] {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  border: 1px solid var(--hh-line);
+  background: var(--hh-surface);
+  color: var(--hh-sub);
+}
+/* The capsule: 50 wide, padding 5 (a 1px hairline + 4), radius 25. */
+html[data-duo^="compact"] [data-duo-capsule] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 50px;
+  padding: 4px;
+  border: 1px solid var(--hh-line);
+  border-radius: 25px;
+  background: var(--hh-surface);
+  touch-action: none; /* a slide switches tabs; it never scrolls the page */
+}
+/* Each tab: 40 × 56, radius 20; hit-44 widens the tap to 44 (spec 2.4). */
+html[data-duo^="compact"] [data-duo-tab] {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  border-radius: 20px;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+/* The current tab's highlight (one element inside the capsule). */
+html[data-duo^="compact"] [data-duo-highlight] {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border-radius: 20px;
+  background: var(--hh-teal-wash);
 }

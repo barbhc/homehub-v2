@@ -66,7 +66,7 @@ const SETUPS: DuoSetup[] = [
       { name: "strip below the camera", x: 382, y: 174, w: 84, h: 504, columnMayUse: true },
     ],
     column: { x: 382, w: 84 },
-    skipCeiling: 0,
+    skipCeiling: 39, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
   },
   {
     name: "splitR", width: 469, height: 669, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "compactR",
@@ -76,7 +76,7 @@ const SETUPS: DuoSetup[] = [
       { name: "fold sliver", x: 0, y: 0, w: 13.5, h: 669 },
     ],
     column: { x: 385, w: 84 },
-    skipCeiling: 0,
+    skipCeiling: 41, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
   },
   {
     name: "splitL", width: 469, height: 669, insets: { top: 0, right: 0, bottom: 34, left: 0 }, pose: "compactL",
@@ -85,7 +85,7 @@ const SETUPS: DuoSetup[] = [
       { name: "left column strip", x: 0, y: 0, w: 84, h: 669, columnMayUse: true },
     ],
     column: { x: 0, w: 84 },
-    skipCeiling: 0,
+    skipCeiling: 41, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
   },
   {
     // Closed, with a Live Activity: the block grows to 264.3 tall and the
@@ -97,7 +97,7 @@ const SETUPS: DuoSetup[] = [
       { name: "strip below the camera", x: 382, y: 264.3, w: 84, h: 413.7, columnMayUse: true },
     ],
     column: { x: 382, w: 84 },
-    skipCeiling: 0,
+    skipCeiling: 39, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
   },
 ]
 
@@ -126,6 +126,12 @@ const TINY_PDF = Buffer.from(
   "%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
     "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
 )
+/** The dock's page has finished rendering (or failed to): what it covers is
+ *  then the same on every run, so the skip count is stable. */
+async function dockSettled(p: Page) {
+  await expect(p.getByRole("button", { name: "Close manual" }).filter(visible)).toBeVisible({ timeout: 20_000 })
+  await expect(p.getByText(/Rendering page \d+…/)).toHaveCount(0, { timeout: 20_000 })
+}
 async function putFurnacePdf() {
   if (!process.env.FIREBASE_STORAGE_EMULATOR_HOST) throw new Error("FIREBASE_STORAGE_EMULATOR_HOST is not set")
   await getStorage(admin()).bucket("demo-homehub.appspot.com").file(FURNACE_PDF).save(TINY_PDF, { contentType: "application/pdf", resumable: false })
@@ -279,6 +285,7 @@ const EXTRA_STATES: GateState[] = [
       await (await filterTemplate()).update({ sourcePage: 12 })
       await page("task page").open(p)
       await p.getByRole("button", { name: /Open manual · p\.12/ }).filter(visible).first().click({ timeout: 20_000 })
+      await dockSettled(p)
     },
     mustShow: (p) => p.getByRole("button", { name: "Close manual" }).filter(visible),
     cleanup: async () => {
@@ -292,6 +299,7 @@ const EXTRA_STATES: GateState[] = [
       await putFurnacePdf()
       await gotoStable(p, "/items/furnace")
       await p.goto("/items/furnace?manualPage=12")
+      await dockSettled(p)
     },
     mustShow: (p) => p.getByRole("button", { name: "Close manual" }).filter(visible),
     cleanup: async () => { await removeFurnacePdf() },
@@ -669,6 +677,29 @@ for (const setup of SETUPS) {
         const popover = page.locator(".homehub-tour-popover")
         for (let i = 0; i < tourSteps.length; i++) {
           await expect(popover.getByText(`${i + 1} of ${tourSteps.length}`)).toBeVisible({ timeout: 20_000 })
+          // The step has arrived: its screen is shown and the popover and the
+          // stage have stopped moving, so what the overlay covers is the same
+          // on every run.
+          const route = tourSteps[i].route
+          if (route) await expect(page).toHaveURL(new RegExp(`${route}$`), { timeout: 20_000 })
+          // (The fixture fakes the clock, so no requestAnimationFrame here:
+          // the same rects on five reads 100ms apart.)
+          const rects = () =>
+            page.evaluate(() => {
+              const a = document.querySelector(".homehub-tour-popover")?.getBoundingClientRect()
+              const b = document.querySelector(".driver-active-element")?.getBoundingClientRect()
+              return JSON.stringify([a?.x, a?.y, a?.width, a?.height, b?.x, b?.y])
+            })
+          let last = ""
+          let same = 0
+          await expect
+            .poll(async () => {
+              const now = await rects()
+              same = now === last ? same + 1 : 0
+              last = now
+              return same
+            }, { timeout: 10_000, intervals: [100] })
+            .toBeGreaterThanOrEqual(4)
           await judgeState(page, setup, { name: `tour step ${i + 1}`, open: async () => {}, mustShow: () => popover }, errors)
           judged++
           await popover.locator(".driver-popover-next-btn").click()
