@@ -12,6 +12,7 @@
  *   npx vite-node scripts/parse-eval/run.ts -- --list
  *   npx vite-node scripts/parse-eval/run.ts -- --only=foodcycler
  *   npx vite-node scripts/parse-eval/run.ts -- --update-golden
+ *   npx vite-node scripts/parse-eval/run.ts -- --model=claude-sonnet-5   (every manual on one model)
  *   npx vite-node scripts/parse-eval/run.ts -- --cache-breakpoint
  *     sends the request production sends with config/spend.parseCacheBreakpoint
  *     ON (a prompt-cache breakpoint on the PDF). Without it, the request is the
@@ -234,7 +235,8 @@ function diffClassifications(golden: IndexRow[], next: IndexRow[]) {
 async function extract(pdfBase64: string, model: string, cacheBreakpoint: boolean) {
   const started = Date.now()
   // Same request production sends (buildExtractionRequest): forced tool on
-  // Sonnet; auto tool_choice + checked call + fallback beta on Opus 5.5 — and
+  // models that accept it; auto tool_choice + checked call + fallback beta on
+  // Sonnet 5.5 and Opus 5.5 (sent unstreamed here; the fetch waits) — and
   // the PDF cache breakpoint exactly when the production switch would add it.
   const req = buildExtractionRequest(model, pdfBase64, buildPrompt(), { cacheBreakpoint })
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -283,9 +285,13 @@ async function main() {
   const only = args.find((a) => a.startsWith("--only="))?.slice(7)
   const updateGolden = args.includes("--update-golden")
   const cacheBreakpoint = args.includes("--cache-breakpoint")
+  // --model=<id> runs every manual on that model instead of its corpus entry's,
+  // e.g. --model=claude-sonnet-5 for the pre-2026-12 baseline.
+  const modelOverride = args.find((a) => a.startsWith("--model="))?.slice(8)
   const corpus = JSON.parse(readFileSync(join(HERE, "corpus.json"), "utf8")) as {
     manuals: Array<{ name: string; home_id: string; manual_id: string; model: string; note?: string }>
   }
+  if (modelOverride) for (const m of corpus.manuals) m.model = modelOverride
   if (args.includes("--list")) {
     for (const m of corpus.manuals) console.log(`${m.name.padEnd(20)} ${m.model.padEnd(20)} ${m.manual_id}  ${m.note ?? ""}`)
     return
