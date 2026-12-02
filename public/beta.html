@@ -14,6 +14,10 @@
   and nothing is under 13px. The headline and the feature order now differ
   from Landing.tsx on purpose.
 
+  2026-12-02 (owner): every line rewritten in plainer, warmer words, the hero
+  leads with peace of mind, and the gaps between features are tighter on
+  desktop. TestFlight itself needs iOS 16, so the FAQ says so.
+
   Static on purpose: no scripts, fonts and images served from /beta/, so it
   works under the site-wide CSP. Colors copy the --hh-* tokens in
   src/index.css; if those change, change them here. Screenshots are the app on
@@ -25,9 +29,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Homehub</title>
-<meta name="description" content="Enter your zip and the kind of home you have. Homehub gives you the few upkeep tasks that matter this month and reminds you when they're due. Free beta on iPhone.">
+<meta name="description" content="Homehub suggests the upkeep a home like yours needs each month and reminds you when each job is due. Free beta on iPhone.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Homehub: see what your home needs this month">
+<meta property="og:title" content="Homehub: stop wondering what you're forgetting">
 <meta property="og:description" content="Free beta on iPhone. Installs through TestFlight in about 2 minutes.">
 <meta property="og:url" content="https://homehub-2068d.web.app/beta">
 <meta property="og:image" content="https://homehub-2068d.web.app/beta/og.jpg">
@@ -127,11 +131,15 @@
   .points li { display: grid; grid-template-columns: auto 1fr; gap: 10px; color: var(--sub); font-size: 1rem; line-height: 1.5; }
   .points li .icon { color: var(--teal); margin-top: 4px; }
   @media (min-width: 860px) {
-    .feature { grid-template-columns: minmax(0, 1fr) 300px; gap: 64px; padding: 52px 0; }
-    .feature.flip { grid-template-columns: 300px minmax(0, 1fr); }
+    /* 2026-12-02 (owner): the gaps between features were too big. A feature is
+       as tall as its phone, so the phone is smaller here and the padding tighter. */
+    .feature { grid-template-columns: minmax(0, 1fr) 240px; gap: 56px; padding: 28px 0; }
+    .feature.flip { grid-template-columns: 240px minmax(0, 1fr); }
+    .feature .phone { max-width: 240px; padding: 7px; border-radius: 34px; }
+    .feature .phone img { border-radius: 28px; }
     .feature.flip .shot { order: -1; }
-    .features { padding: 56px 0 32px; }
-    .features .section-title { padding-bottom: 20px; }
+    .features { padding: 48px 0 24px; }
+    .features .section-title { padding-bottom: 8px; }
   }
 
   /* Setup */
@@ -203,8 +211,8 @@
     <div class="hero-body">
       <div>
         <span class="pill">Free beta on iPhone</span>
-        <h1>See what your home needs this month.</h1>
-        <p class="hero-sub">Enter your zip and the kind of home you have. Homehub gives you the few tasks that matter this month and reminds you when they&rsquo;re due.</p>
+        <h1>Stop wondering what you&rsquo;re forgetting.</h1>
+        <p class="hero-sub">Homehub suggests the upkeep a home like yours needs each month, from testing smoke alarms to changing the furnace filter. Enter your zip, pick your tasks, and it reminds you when each one is due.</p>
         <a class="btn btn-wide" href="https://testflight.apple.com/join/uBnVnA4z">Join the Beta</a>
         <p class="fine">iPhone only. Installs through TestFlight in about 2 minutes.</p>
       </div>
@@ -222,14 +230,14 @@
         <div>
           <div class="feature-head">
             <span class="tile"><svg class="icon"><use href="#i-list"/></svg></span>
-            <h3>A schedule that builds itself</h3>
+            <h3>A maintenance plan that builds itself</h3>
           </div>
-          <p class="feature-text">Common upkeep for the things most homes have, from your first minute. Add a manual and Homehub reads it for the exact schedule, with proactive reminders so nothing slips.</p>
+          <p class="feature-text">Homehub starts you off with the upkeep nearly every home needs, like testing smoke alarms and changing the air filter. Add an appliance&rsquo;s manual and Homehub reads it for you, then fills in that appliance&rsquo;s exact schedule.</p>
           <ul class="points">
-            <li><svg class="icon"><use href="#i-check"/></svg><span>Start without a manual, with smoke alarms, air filters and the water heater.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>Each task is marked Essential, Recommended or Optional, so safety jobs come first.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>You get reminders only for the tasks you choose.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>From a manual, Homehub sorts what it read into maintenance, cleaning, usage and setup. Nothing is saved until you press Save.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>Useful from day one, before you&rsquo;ve added a single appliance.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>Every task is marked Essential, Recommended or Optional, so the safety jobs stand out.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>You only get reminders for the tasks you pick.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>When Homehub reads a manual, it shows you everything it found, sorted into maintenance, cleaning, usage tips and setup. Nothing is saved until you say so.</span></li>
           </ul>
         </div>
         <div class="shot"><span class="phone"><img src="/beta/review.jpg" width="780" height="1696" loading="lazy" alt="Reviewing what Homehub read in the Sharp Microwave Drawer manual: 5 things, grouped into Maintenance, Cleaning, Usage and Setup, with Go through them one by one, and Save all 5 at the bottom. Nothing is saved until you press Save."></span></div>
@@ -241,11 +249,11 @@
             <span class="tile"><svg class="icon"><use href="#i-sparkles"/></svg></span>
             <h3>Answers about your home</h3>
           </div>
-          <p class="feature-text">Why it&rsquo;s beeping, which filter it takes, how to reset it after a power cut. Ask about anything you own.</p>
+          <p class="feature-text">Why is the dishwasher beeping? Which filter does the fridge take? How do you reset the oven clock after a power cut? Ask Homehub about anything you own and get a straight answer.</p>
           <ul class="points">
-            <li><svg class="icon"><use href="#i-check"/></svg><span>With the item&rsquo;s manual, the answer shows the section and page it came from.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>Without one, you get general guidance.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>Narrow a question to one room or one item.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>If you&rsquo;ve added the manual, the answer names the section and page it came from, so you can check it yourself.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>Without a manual, you still get general guidance.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>Ask about one room or one appliance to keep the answer focused.</span></li>
           </ul>
         </div>
         <div class="shot"><span class="phone"><img src="/beta/ask.jpg" width="780" height="1696" loading="lazy" alt="An Ask conversation. Question: The water from my LG fridge tastes off, what should I check? Answer: that&rsquo;s almost always the water filter, with the filter model, how often to replace it and how to flush it. Sources: LG French Door Refrigerator, Water filter, page 21."></span></div>
@@ -257,7 +265,7 @@
             <span class="tile"><svg class="icon"><use href="#i-shield"/></svg></span>
             <h3>Know what&rsquo;s still under warranty</h3>
           </div>
-          <p class="feature-text">One list of what&rsquo;s covered and what runs out soon. Each item shows the date its coverage ends.</p>
+          <p class="feature-text">See every warranty in one list, with the date each one ends. When something breaks, you can check right away whether the repair is covered.</p>
         </div>
         <div class="shot"><span class="phone"><img src="/beta/warranties.jpg" width="780" height="1696" loading="lazy" alt="The Warranties view: 6 active, 0 expiring, 1 lapsed. Below, each item with its coverage date, such as a Whirlpool washer covered until May 8, 2027 and a Bosch dishwasher covered until October 20, 2027."></span></div>
       </div>
@@ -268,10 +276,10 @@
             <span class="tile"><svg class="icon"><use href="#i-package"/></svg></span>
             <h3>Every appliance, organized</h3>
           </div>
-          <p class="feature-text">Model, purchase date, warranty and manual for every appliance, kept in one place.</p>
+          <p class="feature-text">Keep each appliance&rsquo;s model number, purchase date, warranty and manual together, so you aren&rsquo;t digging through a drawer when the repair person asks.</p>
           <ul class="points">
-            <li><svg class="icon"><use href="#i-check"/></svg><span>House notes for shutoffs, breakers and paint colors.</span></li>
-            <li><svg class="icon"><use href="#i-check"/></svg><span>Spare parts, and where you keep them.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>House notes for the things you always have to look up: where the water shutoff is, which breaker runs the kitchen, the hallway&rsquo;s paint color.</span></li>
+            <li><svg class="icon"><use href="#i-check"/></svg><span>Spare parts, and where you put them.</span></li>
           </ul>
         </div>
         <div class="shot"><span class="phone"><img src="/beta/items.jpg" width="780" height="1696" loading="lazy" alt="The Items screen, with House notes at the top and appliances grouped by room: in the Kitchen, a Bosch dishwasher, an LG refrigerator, a Sharp microwave drawer with a manual ready to review, and a GE gas range."></span></div>
@@ -281,16 +289,16 @@
 
   <section class="setup" aria-labelledby="running">
     <div class="wrap">
-      <h2 class="section-title" id="running">Three answers, then a list</h2>
-      <p class="lede">There&rsquo;s no inventory to build first.</p>
+      <h2 class="section-title" id="running">Get started in about a minute</h2>
+      <p class="lede">Answer three quick questions. You don&rsquo;t have to list everything you own first.</p>
       <div class="setup-grid">
         <div>
           <ol class="steps">
-            <li><span class="rail"><span class="num">1</span><span class="line"></span></span><div class="step-body"><h3>Enter your zip</h3><p>Homehub looks up how cold your winters get and your area&rsquo;s earthquake, wildfire or hurricane risk. Just the zip, never your street.</p></div></li>
-            <li><span class="rail"><span class="num">2</span><span class="line"></span></span><div class="step-body"><h3>Say what kind of home</h3><p>House, condo, townhouse or apartment.</p></div></li>
-            <li><span class="rail"><span class="num">3</span></span><div class="step-body"><h3>Pick this month&rsquo;s tasks</h3><p>A short list for the things most homes have. Nothing is added until you tap Add.</p></div></li>
+            <li><span class="rail"><span class="num">1</span><span class="line"></span></span><div class="step-body"><h3>Enter your zip</h3><p>Homehub uses it to learn how cold your winters get and whether your area has earthquake, wildfire or hurricane risk. It asks for your zip, never your street address.</p></div></li>
+            <li><span class="rail"><span class="num">2</span><span class="line"></span></span><div class="step-body"><h3>Choose your kind of home</h3><p>House, condo, townhouse or apartment. Each one needs different upkeep.</p></div></li>
+            <li><span class="rail"><span class="num">3</span></span><div class="step-body"><h3>Pick what to do this month</h3><p>Homehub suggests a short list based on your answers. Keep the ones you want. Nothing goes on your list until you tap Add.</p></div></li>
           </ol>
-          <p class="after">Add your appliances and their manuals whenever you like, for an exact schedule. Homehub is useful without them.</p>
+          <p class="after">Whenever you&rsquo;re ready, add your appliances and their manuals to get each one&rsquo;s exact schedule. Homehub works without them, too.</p>
         </div>
         <div class="pair">
           <span class="phone"><img src="/beta/area.jpg" width="780" height="1696" loading="lazy" alt="Step 2 of 3 for zip 94110 in San Francisco County: What your area means for upkeep. Pipes rarely freeze here. Earthquake risk is high. Below, a choice of House, Condo, Townhouse or Apartment."></span>
@@ -303,8 +311,8 @@
   <section class="closing" aria-labelledby="try">
     <div class="wrap">
       <div class="closing-card">
-        <h2 id="try">Start with your zip</h2>
-        <p>Your zip, your kind of home, then a short list. Free while it&rsquo;s in beta, and what you tell me shapes what comes next.</p>
+        <h2 id="try">Try it free while it&rsquo;s in beta</h2>
+        <p>Setup takes about a minute. Tell me what works, what doesn&rsquo;t and what you wish it did, and I&rsquo;ll use that to decide what to build next.</p>
         <a class="btn btn-wide" href="https://testflight.apple.com/join/uBnVnA4z">Join the Beta</a>
         <p class="fine">iPhone only. Installs through TestFlight in about 2 minutes.</p>
       </div>
@@ -314,7 +322,7 @@
   <section class="faq-section" id="faq" aria-labelledby="faq-head">
     <div class="wrap">
       <h2 class="section-title" id="faq-head">Beta FAQ</h2>
-      <p class="lede">This is version 1, so some things will be rough. If anything is confusing, broken or missing, tell me. That&rsquo;s what the beta is for.</p>
+      <p class="lede">This is the first version, so expect a few rough edges. If something is confusing, broken or missing, please tell me. Finding those is what the beta is for.</p>
       <div class="faq">
         <div class="qa wide" id="install">
           <h3>How do I install it?</h3>
@@ -328,36 +336,36 @@
         </div>
         <div class="qa">
           <h3>What is TestFlight?</h3>
-          <p>Apple&rsquo;s free app for trying apps before they&rsquo;re in the App Store. Homehub installs and updates through it, like any other app.</p>
+          <p>It&rsquo;s Apple&rsquo;s free app for testing apps before they reach the App Store. You install and update Homehub through it, the same way you would any other app.</p>
         </div>
         <div class="qa">
           <h3>Why does TestFlight say "Chief Home Officer"?</h3>
-          <p>That&rsquo;s Homehub&rsquo;s old working name, still on Apple&rsquo;s invite page. It&rsquo;s the same app, and it shows up as Homehub on your phone.</p>
+          <p>That was Homehub&rsquo;s working name, and Apple&rsquo;s invite page still shows it. It&rsquo;s the same app, and it appears as Homehub on your phone.</p>
         </div>
         <div class="qa">
           <h3>How do I send feedback?</h3>
           <p>Take a screenshot while you&rsquo;re in Homehub, then tap <strong>Share Beta Feedback</strong>. You can also open TestFlight, pick Homehub and tap <strong>Send Beta Feedback</strong>.</p>
-          <p>Or just email <a href="mailto:chiefhomeofficerapp@gmail.com">chiefhomeofficerapp@gmail.com</a>.</p>
+          <p>You can also email me at <a href="mailto:chiefhomeofficerapp@gmail.com">chiefhomeofficerapp@gmail.com</a>.</p>
         </div>
         <div class="qa">
           <h3>What does it cost?</h3>
-          <p>Nothing. The beta is free, with no ads.</p>
+          <p>Nothing. The beta is free and has no ads.</p>
         </div>
         <div class="qa">
           <h3>What do I need?</h3>
-          <p>An iPhone on iOS 15 or later. There&rsquo;s no Android version yet.</p>
+          <p>An iPhone running iOS 16 or later, which TestFlight requires. There&rsquo;s no Android version yet.</p>
         </div>
         <div class="qa">
           <h3>How many people can join?</h3>
-          <p>The link has room for 50 testers. If it says the beta is full, email me and I&rsquo;ll make room.</p>
+          <p>The invite link has room for 50 testers. If it says the beta is full, email me and I&rsquo;ll make room for you.</p>
         </div>
         <div class="qa">
           <h3>Who sees my home&rsquo;s details?</h3>
-          <p>Only you and anyone you invite to your home. Read the <a href="/privacy">privacy policy</a>. To delete your account, email me and it&rsquo;s gone.</p>
+          <p>Only you and the people you invite to your home. The <a href="/privacy">privacy policy</a> has the details. If you want your account deleted, email me and I&rsquo;ll delete it.</p>
         </div>
         <div class="qa">
           <h3>How do updates work?</h3>
-          <p>New versions arrive in TestFlight. Each version works for 90 days, so if Homehub stops opening, check TestFlight for an update.</p>
+          <p>New versions show up in TestFlight. Each version works for 90 days, so if Homehub ever stops opening, check TestFlight for an update.</p>
         </div>
       </div>
     </div>
