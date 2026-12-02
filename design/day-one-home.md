@@ -132,7 +132,10 @@ landed, and it ran once.
   year-round extinguisher and water-heater rows only top up onboarding's short
   list; offered monthly they would repeat every month.
 - **When:** any working home, from the month after it was created (onboarding just
-  showed that month's list), until the month is answered. It takes Home's one
+  showed that month's list), until the month is answered. Both months are read on
+  the device's calendar (a home made at 6 pm Pacific on 30 Nov is a November home,
+  not UTC's December one), and a creation month later than today (a device clock
+  behind the server's) counts as this month, not an older one. It takes Home's one
   next-step slot; with nothing timely, the slot's usual card shows.
 - **Answers:** Add → the checked tasks (due this weekend, as onboarding), then the
   month marked answered (`refreshAnsweredMonth` on the home doc, with any Yes/No

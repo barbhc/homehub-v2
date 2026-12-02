@@ -182,7 +182,11 @@ any of the gates.
 **Deploy reality:** merging ships NOTHING. `ci.yml` is the only workflow — there
 is no deploy job. Hosting is a manual
 `npx firebase-tools deploy --only hosting --project homehub-2068d`, and the iOS
-shell loads the live site, so that push is what reaches testers. Always verify
+shell loads the live site, so that push is what reaches testers. The same command
+also publishes the landing site, https://homehubapp.web.app (hosting target
+`landing`, built from `public/beta.html` by `npm run build:landing`), so an edit
+to `/beta` reaches both links in one deploy; `--only hosting:app` or
+`--only hosting:landing` deploys one. Always verify
 by fetching the production bundle and grepping it, never by the deploy's exit
 code. The shell's build number never changes, so it is not evidence of anything.
 
