@@ -48,11 +48,11 @@ npm run test:e2e:journey:emu   # walk the 5 core journeys with step screenshots
 ## Non-negotiables (full list + rationale in the implementation plan)
 1. One matcher: `titleSimilarity`/`TITLE_MATCH_THRESHOLD` imported from `shared/parse/parseCore`.
 2. Extraction = the `EXTRACTION_TOOL` call built by `buildExtractionRequest(model)` — always.
-   `tool_choice` is FORCED on every model that accepts it (Sonnet 5 — the default — and Haiku,
-   with `samplingParamsFor(model)`). Only models that 400 on forced tool use
-   (`rejectsForcedToolChoice`; in production, Opus 5.5, the gas/safety escalation) send the
-   same tool with `tool_choice: "auto"` + a steering system line, and a reply without the tool
-   call throws `NoToolCallError`. Either way the result must be the tool call's `input`, and it
+   `tool_choice` is FORCED on every model that accepts it (Haiku, and the retired Sonnet 5 default,
+   with `samplingParamsFor(model)`). Models that 400 on forced tool use (`rejectsForcedToolChoice`;
+   in production BOTH parse models since 2026-12: Sonnet 5.5, the default, and Opus 5.5, the
+   gas/safety escalation) send the same tool with `tool_choice: "auto"` + a steering system line,
+   and a reply without the tool call throws `NoToolCallError`. Either way the result must be the tool call's `input`, and it
    must pass the `chunks`/`tasks` array guard (`readExtraction`, called by `runParse`) before it
    is normalized; a reply that fails it throws `MalformedExtractionError`. An unusable reply of
    either kind gets ONE in-process retry (`MAX_EXTRACTION_CALLS`, in `parse/anthropic.ts`) —

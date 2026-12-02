@@ -44,16 +44,16 @@ test("a Claude call failure degrades to other/0", async () => {
   assert.equal(res.confidence, 0)
 })
 
-// ─── C3: Haiku 4.5, same prompt ──────────────────────────────────────────────
+// ─── C3: Haiku (5.5 since 2026-12), same prompt ──────────────────────────────────────────────
 
-test("classifies on Haiku 4.5 — the repo's own model constant, not a string typed here", async () => {
-  assert.equal(DOC_TYPE_MODEL, "claude-haiku-4-5")
+test("classifies on Haiku 5.5 — the repo's own model constant, not a string typed here", async () => {
+  assert.equal(DOC_TYPE_MODEL, "claude-haiku-5-5")
   let sentModel = null
   await runDetectDocType(async ({ model }) => {
     sentModel = model
     return JSON.stringify({ docType: "manual", confidence: 0.9, reason: "Owner's manual cover" })
   }, pdfWithPages(40))
-  assert.equal(sentModel, "claude-haiku-4-5")
+  assert.equal(sentModel, "claude-haiku-5-5")
 })
 
 test("the prompt text is byte-identical to the one Sonnet 5 was given", async () => {
@@ -67,7 +67,9 @@ test("the prompt text is byte-identical to the one Sonnet 5 was given", async ()
     return "{}"
   }, pdfWithPages(3))
   assert.equal(createHash("sha256").update(sentPrompt).digest("hex"), "5d45851ba5a7c8fa44824d764a02dd45e3de491bf5bdd5e54d03ba47c78535ff")
-  assert.equal(maxTokens, 256)
+  // 256 on Haiku 4.5; Haiku 5.5's tokenizer counts the same text as ~30% more
+  // tokens, so the cap rose to keep the same room for the one-line answer.
+  assert.equal(maxTokens, 384)
 })
 
 test("a document past Haiku's 100-page limit is not sent, and is marked unbilled", async () => {

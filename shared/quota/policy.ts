@@ -106,7 +106,7 @@ export const AI_UNIT_COST: Record<string, number> = {
   ingestReference: 3,
   classifyExistingTasks: 3, // batched over the caller's tasks
   ocr: 3, // Vision + a Claude cleanup pass
-  detectDocType: 2, // a whole PDF on Haiku 4.5
+  detectDocType: 2, // a whole PDF on Haiku (4.5 then, 5.5 since 2026-12)
   identityResolve: 2, // several model + search calls per resolution
   chatQuery: 1, // the BASE price; each attached manual PDF adds CHAT_UNITS_PER_PDF
   discussTask: 1,

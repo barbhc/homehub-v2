@@ -15,6 +15,7 @@ import { defineSecret, defineString } from "firebase-functions/params"
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore"
 import { createHash } from "node:crypto"
 import { makeCallClaudeTool, type CallClaudeTool } from "./claude.js"
+import { MODEL_HAIKU } from "../../../../shared/parse/modelParams.js"
 import {
   resolveExternalIdentity,
   brandFromModel,
@@ -308,11 +309,11 @@ export async function runProductLookup(
   category: string | null,
 ): Promise<ProductLookupCore> {
   const input = await callTool({
-    // Haiku 4.5 — same pin as classifyExistingTasks. The previous
+    // MODEL_HAIKU — same pin as classifyExistingTasks. The previous
     // claude-3-5-haiku-20241022 was RETIRED by Anthropic and 404'd every
     // lookup in prod (surfaced as a silent 503 → no identity card, ever).
-    model: "claude-haiku-4-5",
-    maxTokens: 800,
+    model: MODEL_HAIKU,
+    maxTokens: 1200,
     tool: CLAIM_TOOL as unknown as Record<string, unknown>,
     content: [{ type: "text", text: buildPrompt(brand, model, category) }],
   })

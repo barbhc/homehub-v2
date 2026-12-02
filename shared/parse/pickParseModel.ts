@@ -7,7 +7,8 @@ import { MODEL_OPUS, MODEL_SONNET } from "./modelParams.js"
  * escalate to Opus for combustion/gas/safety-critical items. Any drift from
  * v1 is a review-blocker until v1 is archived. Model IDs moved 2026-09:
  * Sonnet 4.6 → Sonnet 5, Opus 4.8 → Opus 5.5 (the routing rule is unchanged;
- * the Opus request shape differs — see buildExtractionRequest).
+ * the Opus request shape differs — see buildExtractionRequest). 2026-12:
+ * Sonnet 5 → Sonnet 5.5, which takes the same unforced request shape as Opus.
  */
 
 /**
@@ -22,7 +23,7 @@ export const PARSE_MODEL_DEFAULT = MODEL_SONNET
  * showed the best edge judgment in the eval (setup vs recurring, off-enum
  * cadences, refusing to write hazardous homeowner DIY steps) — worth its
  * ~1.67× cost only on these manuals, which are a small slice of the catalog.
- * (Opus 5.5 vs Sonnet 5 list price is 2×: $4/$20 vs $2/$10 per MTok.)
+ * (Opus 5.5 vs Sonnet 5.5 list price is 2×: $4/$20 vs $2/$10 per MTok.)
  */
 export const PARSE_MODEL_ESCALATED = MODEL_OPUS
 
