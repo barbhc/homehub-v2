@@ -38,6 +38,9 @@ import { usePushMode } from "@/hooks/usePushMode"
 import { reminderSwitch } from "@/lib/reminderSwitch"
 import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
 import { asListedToday, isSnoozedAway } from "../../../shared/tasks/snooze"
+import { GUIDE_LAB } from "@/prototypes/guides/flag"
+import { guideForTask } from "@/prototypes/guides/guide"
+import { GuideEntryCard } from "@/prototypes/guides/GuideEntryCard"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEALD = "var(--hh-teal-deep)", FAINT = "var(--hh-faint)", BG = "var(--hh-bg)"
 
@@ -497,6 +500,9 @@ export function RefinedTaskDetail({
           {/* How to — designed numbered steps (warnings split into a caution
               callout) + supplies, instead of a raw instructions textarea.
               Hazardous work shows the pro notice instead of the steps. */}
+          {/* PROTOTYPE (guide lab): a task that has a full guide offers it above
+              today's short steps. Off in a normal production build. */}
+          {GUIDE_LAB && actor === "diy" && guideForTask(detail) && <GuideEntryCard guide={guideForTask(detail)!} />}
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
 
           {/* You'll need — the same part editor the item page's row carries

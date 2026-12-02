@@ -8,6 +8,11 @@ import { lazy } from "react"
 const PreviewGallery = import.meta.env.DEV
   ? lazy(() => import("@/dev/PreviewGallery"))
   : () => null
+// Guide lab prototype (src/prototypes/guides): same statically-replaced guard,
+// so a normal production build emits no chunk for it.
+const GuideLab = import.meta.env.DEV || import.meta.env.VITE_GUIDE_LAB === "true"
+  ? lazy(() => import("@/prototypes/guides/GuideLab"))
+  : () => null
 import { SWRConfig } from "swr"
 import { trackPageview } from "@/lib/analytics"
 import { usePushDeepLink } from "@/hooks/usePushDeepLink"
@@ -144,6 +149,9 @@ function App() {
             <Routes>
               {import.meta.env.DEV && (
                 <Route path="/__preview" element={<PreviewGallery />} />
+              )}
+              {(import.meta.env.DEV || import.meta.env.VITE_GUIDE_LAB === "true") && (
+                <Route path="/guide-lab" element={<GuideLab />} />
               )}
               <Route path="/" element={<Index />} />
               <Route path="/signin" element={<AuthPage />} />

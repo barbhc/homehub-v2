@@ -115,6 +115,11 @@ async function seedItems(rooms: Record<string, string>): Promise<Record<string, 
     // See seedUnreviewedManual — this pair is the state five reports came from.
     { key: "microwave", displayName: "Sharp Microwave Drawer", category: "microwave", itemCategory: "small_appliance", brand: "Sharp", model: "SMD2470ASY24", room: "Kitchen", purchaseOffset: -30, warrantyMonths: 12, categoryFields: { Capacity: "1.2 cu ft", Power: "950 W" } },
   ]
+  // Guide lab prototype only (SEED_GUIDE_LAB=1): the item its one guide belongs
+  // to. Off by default, so every suite's seeded counts are unchanged.
+  if (process.env.SEED_GUIDE_LAB === "1") {
+    items.push({ key: "nespresso", displayName: "Nespresso VertuoPlus", category: "coffee_machine", itemCategory: "small_appliance", brand: "Nespresso", model: "VertuoPlus", room: "Kitchen", purchaseOffset: -300, warrantyMonths: 24, categoryFields: {} })
+  }
   const out: Record<string, { id: string; name: string; room: string }> = {}
   for (const it of items) {
     const id = it.key
@@ -183,6 +188,9 @@ async function seedTasks(items: Record<string, { id: string; name: string; room:
     { title: "Freeze-protect the irrigation backflow", scope: "home", care: "maintenance", tier: "recommended", risk: "prevent_damage", minutes: 25, schedule: "seasonal", season: "fall", dueOffset: 25, justification: "An unprotected backflow preventer splits when it freezes." },
   ]
 
+  if (process.env.SEED_GUIDE_LAB === "1" && items.nespresso) {
+    tasks.push({ title: "Descale the Machine", scope: "item_unit", itemKey: "nespresso", care: "maintenance", tier: "essential", risk: "prevent_damage", minutes: 30, schedule: "quarterly", dueOffset: 3, justification: "Scale buildup reduces heating efficiency and can eventually stop the machine from functioning." })
+  }
   let i = 0
   for (const t of tasks) {
     const tplId = `tpl-${String(i).padStart(2, "0")}-${slug(t.title)}`
