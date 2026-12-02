@@ -205,11 +205,37 @@ html[data-duo^="compact"] [data-duo-tab] {
   -webkit-touch-callout: none;
   user-select: none;
 }
-/* The current tab's highlight (one element inside the capsule). */
+/* ONE highlight, moved by its top and bottom edges. */
 html[data-duo^="compact"] [data-duo-highlight] {
   position: absolute;
   left: 4px;
   right: 4px;
   border-radius: 20px;
   background: var(--hh-teal-wash);
+  will-change: transform;
+}
+/* The glide (on from the second frame after mount): the leading edge on
+   --dur-glide-lead, the trailing edge on --dur-glide-trail. */
+html[data-duo^="compact"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="down"] {
+  transition:
+    bottom var(--dur-glide-lead) var(--ease-glide),
+    top var(--dur-glide-trail) var(--ease-glide);
+}
+html[data-duo^="compact"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="up"] {
+  transition:
+    top var(--dur-glide-lead) var(--ease-glide),
+    bottom var(--dur-glide-trail) var(--ease-glide);
+}
+/* Under the finger: 1:1, no transition. On lift: settle by transform. */
+html[data-duo^="compact"] [data-duo-capsule][data-duo-dragging] [data-duo-highlight] {
+  transition: none;
+}
+html[data-duo^="compact"] [data-duo-capsule][data-duo-settling] [data-duo-highlight] {
+  transition: transform var(--dur-settle) var(--ease-glide);
+}
+/* Reduce Motion: instant, every time. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-duo^="compact"] [data-duo-highlight] {
+    transition-duration: 0s !important;
+  }
 }

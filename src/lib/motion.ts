@@ -17,12 +17,20 @@ export const DURATION = {
   fade: 0.2,
   /** Row expand/collapse, a row leaving, the list closing up. */
   move: 0.28,
+  /** iPhone Duo side column: the highlight's leading edge. */
+  "glide-lead": 0.3,
+  /** iPhone Duo side column: the highlight's trailing edge. */
+  "glide-trail": 0.48,
+  /** iPhone Duo side column: the highlight settling after a slide. */
+  settle: 0.26,
 } as const
 
 /** Enter on ease-out, leave on ease-in (cubic-bezier control points). */
 export const EASE = {
   enter: [0.2, 0, 0, 1],
   exit: [0.4, 0, 1, 1],
+  /** iPhone Duo side column's glide, with a small overshoot. */
+  glide: [0.3, 1, 0.4, 1.05],
 } as const
 
 /** Bottom sheet rising, snapping back, and drag release. */
