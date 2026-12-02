@@ -610,6 +610,18 @@ async function judgeState(
   const ready = state.mustShow(page)
   await expect(ready, `INVALID run: ${key} never showed its must-show selector`).toBeVisible({ timeout: opts.readyTimeout ?? 20_000 })
   await expectPose(page, setup.pose, key)
+  // A Radix dialog or sheet hides the rest of the page (aria-hidden on its
+  // siblings) in an effect after it opens. Judge after that has happened, so
+  // the column behind it counts the same way on every run.
+  await page
+    .waitForFunction(
+      () =>
+        !document.querySelector('[data-slot$="-content"][data-state="open"]') ||
+        !!document.getElementById("root")?.closest("[aria-hidden=true], [inert]"),
+      null,
+      { timeout: 3000 },
+    )
+    .catch(() => {})
   const a = await audit(page, setup)
   // The state must still be on screen after it was judged (a toast or bar
   // that left mid-audit was not judged).
@@ -863,6 +875,9 @@ test.describe("duo keep-clear @ pose changes", () => {
 const ORDINARY: [number, number][] = [
   [320, 568], [320, 693], [375, 667], [393, 852], [440, 956], [667, 375], [852, 393],
   [820, 1180], [375, 1024], [600, 900], [1280, 800], [1440, 900],
+  // Not in the spec's R8 list: the closest ordinary size to the Duo, and the size
+  // the classifier mutation in spec 2.5 (4) targets.
+  [430, 932],
 ]
 const DUO_WINDOWS: [number, number, Insets][] = [
   [466, 678, { top: 0, right: 84, bottom: 34, left: 0 }],
