@@ -1,6 +1,7 @@
 # Homehub on the iPhone Duo — build spec
 
-Status: DRAFT for pre-review (written 2026-12-02). Release 1 is specified to build. Releases 2 and 3
+Status: REVISION 2 (2026-12-02), after the Codex pre-review (section 6 lists each finding and what
+changed). Nothing in section 2 exists in the code yet; every file under "New" in 2.7 is planned work. Release 1 is specified to build. Releases 2 and 3
 are specified to design level only; each needs a running prototype the owner holds before its build
 rows are written (playbook rule 3).
 
@@ -77,8 +78,8 @@ Covers: Closed, Split View right, Split View left. Does NOT change the open or u
   clear of a camera block grown to 264.3 tall on the closed phone.
 - **R7** No page is wider than its window (no sideways scroll) in any of the three setups.
 - **R8** On every non-Duo size the app is unchanged: screenshots byte-identical before/after at
-  375×667, 393×852, 440×956, 820×1180 and 1440×900, and at 951×669 and 669×951 without the
-  native marker. `data-duo` is ABSENT from `<html>` (`not.toHaveAttribute`) at all of them, and
+  320×568, 375×667, 393×852, 440×956, 667×375, 852×393, 820×1180, 375×1024, 600×900, 1280×800
+  and 1440×900, and at 951×669 and 669×951 without the native marker. `data-duo` is ABSENT from `<html>` (`not.toHaveAttribute`) at all of them, and
   the column is NOT RENDERED (`toHaveCount(0)`).
 - **R9** A browser that is not the native shell never takes a Duo pose, at any size.
 - **R10** Folding, unfolding, rotating or swapping Split View sides never remounts the page:
@@ -98,19 +99,28 @@ Rules (the YAB ranges; every one requires `native && iphone`):
 
 | Pose | Rule |
 |---|---|
-| `compactR` (Closed, or Split View right) | width 441–520, height ≤ 700, insetRight ≥ 70 |
-| `compactL` (Split View left) | width 441–520, height ≤ 700, insetRight < 70 |
-| `open` | width 900–1000, height 600–700 |
-| `upright` | width 600–700, height ≥ 900 |
-| `null` | everything else |
+| `compactR` (Closed, or Split View right) | width 441–520, height 600–700, insetRight ≥ 70, insetTop < 20 |
+| `compactL` (Split View left) | width 441–520, height 600–700, insetRight < 20, insetTop < 20 |
+| `open` | width 900–1000, height 600–700, insetRight ≥ 70, insetTop < 20 |
+| `upright` | width 600–700, height 900–1000, insetTop ≥ 70, insetRight < 20 |
+| `null` | everything else, including any non-finite or non-positive number and a right inset of 20–69 |
+
+Both the size box AND the inset geometry must match (size alone is unsafe, `device-facts.md`).
+Consequence, accepted: while the insets still read 0 at launch, an open or upright phone has no
+pose and a closed phone reads as `compactL`, which the settle rule below holds back.
 
 `insetRight ≥ 70` rather than `> 0`: ordinary iPhones report up to 62 in landscape (WYW finding);
 it costs nothing here because the width/height box already excludes them.
 
 Installer `installDuoPose()` (called once from `src/main.tsx`, after `markNativePlatform()`):
 - `native` = `document.documentElement.dataset.native === "true"`. `iphone` =
-  `/iPhone/.test(navigator.userAgent)`. If either is false, install NOTHING (no probes, no
-  listeners) and return. This is what R8/R9 rest on.
+  `/iPhone/.test(navigator.userAgent)`. The FIRST statement checks both; if either is false it
+  returns having added no probe, no listener, no observer and no attribute. This is what R8/R9
+  rest on, and it is why a native iPad (`markNativePlatform()` stamps every native platform,
+  `src/lib/native.ts:24-28`; a full-screen iPad's UA says "Macintosh") is untouched. `useDuoPose()`
+  then returns a constant `null` with a no-op subscribe. Unit test: with `iphone` false, and with
+  `native` false, `document.body` has no probe and `addEventListener` / `ResizeObserver` were
+  never called.
 - Appends one hidden probe container to `<body>` with two children whose WIDTH is
   `env(safe-area-inset-right)` and `env(safe-area-inset-top)` (`position:fixed; height:1px;
   visibility:hidden; pointer-events:none`). A padding-based probe never fires; use width.
@@ -122,9 +132,12 @@ Installer `installDuoPose()` (called once from `src/main.tsx`, after `markNative
   continuously for 1000 ms. Until then the previous value stays (at cold launch: no attribute).
   Every other pose is written at once. This covers both the late insets at launch and the
   unfold window.
-- **Keyboard rule:** while `document.activeElement` is an `input`, `textarea`, `select` or
-  `[contenteditable]`, a reading that differs from the current pose ONLY by height keeps the
-  current pose.
+- **Keyboard rule** (the keyboard drops the window height to about 350, below every pose's
+  box): while `document.activeElement` is an `input`, `textarea`, `select` or `[contenteditable]`,
+  a reading that classifies `null` is IGNORED and the current pose is kept, as long as the width
+  is still inside the current pose's width range. A reading that classifies as a different
+  non-null pose is applied as usual (a Split View side swap or an unfold with a field focused).
+  When focus leaves the field, re-read at once.
 - Exposes `getDuoPose(): DuoPose | null` and `subscribeDuoPose(cb): () => void` for
   `useSyncExternalStore`; hook `useDuoPose()` in `src/duo/useDuoPose.ts`.
 - No query parameter forces a pose. Tests force a pose the way the device does: iPhone UA,
@@ -137,9 +150,14 @@ Unit tests `src/duo/duoPose.test.ts`:
 - `null` for: 375×667, 393×852, 440×956, 956×440, 932×430, 820×1180, 1180×820, 507×1366, 1280×650,
   each with native+iphone true and insetRight 0 and 62;
 - `null` for every Duo size when `native` is false, and when `iphone` is false;
+- native iPhone false positives: every Duo window size with the WRONG inset geometry is `null`
+  (466×678 with insetTop 59; 951×669 with insetRight 0; 669×951 with insetTop 0; any right inset
+  of 20–69), heights 0, 350, 599 and 701 at width 466, and NaN / negative / Infinity in any field;
 - settle rule with fake timers: `compactL` reading for 999 ms then `compactR` → never wrote
   `compactL`; 1000 ms steady → wrote it;
-- keyboard rule.
+- keyboard rule: focused field + height 350 keeps `compactR`; focused field + right inset 84→0
+  moves to `compactL` after the settle; focused field + width 951 with open insets moves to
+  `open`; blur re-reads.
 
 ### 2.3 Styles — `src/duo/duo.css` (new), imported once from `src/main.tsx` after `index.css`
 
@@ -158,8 +176,10 @@ Rules, for both compact poses (`html[data-duo^="compact"]`):
 1. **Page flow keeps clear.** `#root { padding-right: var(--duo-col-r); padding-left: var(--duo-col-l); }`.
    Everything in normal flow (every route, signed in or out) narrows to 382 (385 in Split View).
 2. **Fixed layers keep clear.** Every `position: fixed` surface that spans the width must end at
-   the column. Named sites (grep `\bfixed\b` in `src`, 35 hits in 23 files on 2026-12-02; the
-   builder re-greps and lists every site in the PR as "moved", "full-bleed on purpose" or "n/a"):
+   the column. The list below is a starting inventory, NOT the definition of done: the builder
+   runs `grep -rnE "\b(fixed|sticky)\b|position:\s*\"?(fixed|sticky)" src` (class strings AND
+   inline styles), and the PR lists every hit as "moved", "full-bleed on purpose", "in flow, kept
+   clear by rule 1" or "not reachable below md" with one line of why. Known sites:
    - full-width bars and bottom sheets (`fixed inset-x-0 …`: `UndoBar`, `TaskEditSheet`,
      `RefinedTaskDetail` action bar and sheet, `TaskFeedbackSheet`, `DeepClean` footer,
      `FirstMinute` footer, `ui/sheet` top/bottom): `right: var(--duo-col-r); left: var(--duo-col-l)`;
@@ -168,7 +188,16 @@ Rules, for both compact poses (`html[data-duo^="compact"]`):
      the clear area (`left: calc(50% + (var(--duo-col-l) - var(--duo-col-r)) / 2)`) and cap
      `max-width` at `calc(100% - 32px - 84px)`;
    - scrims (`fixed inset-0` backdrops) stay full-bleed on purpose;
-   - `src/styles/tour.css` / driver.js popovers: must not land in the strip; fix if the gate hits.
+   - `ManualDockPanel` (`src/components/care/ManualDockPanel.tsx:95-96`, INLINE `position: fixed`
+     with `left: 0; right: 0` on phones, used by `RefinedTaskDetail` and `ItemDetailPage`): add a
+     `data-duo-dock` hook and offset it by the column on each side from `duo.css` (an inline style
+     needs `!important`; say so in a comment);
+   - sticky surfaces (`RefinedWeek.tsx:476` `sticky top-0`, and any other the grep finds): they are
+     in flow, so rule 1 keeps them clear; the gate proves it at scroll;
+   - the feature tour (`src/hooks/useFeatureTour.ts`, driver.js): below `md` it floats nav-anchored
+     steps ABOVE the bottom bar (`adaptStepsForViewport`). In a compact pose the anchors are in the
+     side column, so those steps use side `left` (column on the right) or `right` (column on the
+     left), and no popover control may sit in a hazard. The gate drives the whole tour (2.5).
    Prefer one attribute-free selector per pattern over per-component overrides; where a component
    needs a hook, add a `data-duo-…` attribute rather than selecting on Tailwind class strings that
    may be reordered. **RULING** (builder may not decide otherwise): no component's JSX changes its
@@ -199,12 +228,19 @@ Rules, for both compact poses (`html[data-duo^="compact"]`):
 does not change, so a pose change never remounts a page (R10).
 
 The nav item list, active-state rules (`inItems`, `inSettings`, `inTasks`), scan badge and tour ids
-are shared with the bottom bar: extract them from `AppLayout.tsx` so both render from one list
-(CLAUDE.md rule 6: one source, grep every caller).
+are shared with the bottom bar by EXPORTING the existing `nav` const and helpers (from
+`AppLayout.tsx` or a module they are moved to verbatim). The JSX of the desktop header and of the
+bottom bar is not edited at all, apart from the one conditional that swaps the bottom bar for the
+column. Proof: the `AppLayout` test renders with pose `null` at phone and desktop widths and the
+serialized header and bottom-bar markup equals what `main` renders (captured before the change).
 
 Geometry (right side; left mirrors):
-- Container: `position: fixed; z-index: 50` (the bottom bar's layer, so sheets and scrims at z-60+
-  still cover it); `right: 0; width: 84px; top: 0; bottom: 0; pointer-events: none`, children
+- Container: `position: fixed; z-index: 50`, the bottom bar's own layer. The hand-rolled sheets
+  are z-60/70 and cover it. The shared `ui/sheet` and `ui/dialog` are ALSO z-50
+  (`sheet.tsx:37,64`, `dialog.tsx:40,70`); they cover the bottom bar today only because Radix
+  portals them to the end of `<body>`, after `#root`. The column must keep that property: it is
+  rendered inside `#root` (never portalled), and the gate asserts that with a `ui/dialog` and a
+  `ui/sheet` open no column control is topmost at its own centre (2.5). `right: 0; width: 84px; top: 0; bottom: 0; pointer-events: none`, children
   `pointer-events: auto`. Flex column; content pushed to the BOTTOM with `margin-top: auto` on the
   first child (never `justify-content: flex-end`).
 - Horizontal centre: the clock as iOS draws it, 48 from the screen edge on the right side
@@ -234,10 +270,12 @@ Geometry (right side; left mirrors):
   to the capsule keeps it clear of a grown island without animation. Closed phone: capsule is
   298 tall → top at 678 − 46 − 298 = 334; button occupies 274–322, below the 264.3 grown block.
   Cost if wrong: the button is lower than in the mockup; one line of CSS to move).
-- **Motion — RULING:** release 1 swaps the highlight with no animation, exactly as the bottom bar
-  does today, and has no press-hold-slide gesture. Both are in the owner's other Duo apps
-  (`patterns.md` "Side tab column") and are a question for her on the running build, not a default.
-  Cost if wrong: she expects the glide; it is an additive follow-up.
+- **Motion — OWNER QUESTION, asked 2026-12-02 (thread card "tab highlight"):** her other Duo apps
+  glide the highlight and support press-hold-slide (`patterns.md` "Side tab column"), and the
+  playbook says "no animation" is her call, never a default. Until she answers, the build follows
+  the recommended option: the highlight swaps instantly, exactly as the bottom bar does today, with
+  no slide gesture, and the glide is chosen later from a running prototype. Her answer replaces
+  this paragraph; if she picks the glide now, it becomes its own row with a frame-judge test.
 - Dark theme: tokens only, no literal colours; check both themes in the gate screenshots.
 
 ### 2.5 The permanent gate — `e2e/device/duo-keep-clear.spec.ts` (new)
@@ -248,8 +286,13 @@ In `e2e/device/` so the existing `device` suite, which CI already runs, picks it
 
 - Reuses `PAGES` from `e2e/device/pages.ts` (every state the device suite already judges,
   including the signed-out screen and the open-sheet states) plus: `/tasks/<id>` with its action
-  bar, the task edit sheet open, the Undo bar showing, `/inventory/add` first screen, the Deep
-  Clean session footer, a `ui/dialog` open.
+  bar, the task edit sheet open, the task feedback sheet open, the Undo bar showing,
+  `/inventory/add` first screen, the Deep Clean session footer, a `ui/dialog` open, a bottom
+  `ui/sheet` open, the manual dock panel open from a task and from an item, Ask's "saved" toast,
+  the First Minute screen with its footer (signed-out / new-user state), and every step of the
+  feature tour (started the way `e2e/emu/settings-menu.spec.ts` replays it). Each state names a
+  selector that MUST be visible before it is judged; a state whose selector never shows is an
+  invalid run. A vitest fence lists the state names and fails if one is removed.
 - Setups: `closed`, `splitR`, `splitL`, `closedIsland` (closed with the block 264.3 tall).
   Context: the setup's window, `hasTouch`, iPhone UA, init script setting `data-native="true"`,
   CDP inset override. `splitSwap`: load as `splitR`, flip the right inset to 0 with no resize,
@@ -266,18 +309,37 @@ In `e2e/device/` so the existing `device` suite, which CI already runs, picks it
   `[data-duo-column] *`); fold sliver; in `splitL`, the left column strip for anything that is
   not the column. ANY overlap counts (not the centre). Check at scroll top, each window-height
   step, and the bottom, for the document and for each inner scroller.
-- Layout: `scrollWidth <= clientWidth` on the document; column controls ≥ 44 × 44 (hit box).
+- Layout: `scrollWidth <= clientWidth` on the document.
+- R6, asserted explicitly on every column control in every setup: hit box ≥ 44 × 44; a non-empty
+  accessible name (`toHaveAccessibleName`, the five tab labels and "Send feedback" exactly); and in
+  `closedIsland` each control's top edge is ≥ 264.3 (the grown block is a rectangle
+  (382, 0, 84, 264.3) that NOTHING may overlap, the column included).
+- Obscured controls: a control whose centre is covered by something that is not a scrim or an
+  open modal layer is reported as a FAILURE ("obscured by …"), not skipped. Skips are printed
+  with their reason and the total is asserted against a named ceiling per setup.
 - R3/R5/R8 assertions as written in 2.1, with `toHaveCount(0)` for "not rendered".
 - Last line of output: `DUO TOTAL <n> controls hit across <m> renders`.
 - **Red/green proof, recorded in the PR body with the output lines:** (1) the gate run on `main`'s
   app code fails (expected: the 2026-12-02 review counted 90 closed + 86 Split right);
   (2) green on the branch; (3) mutation: remove the `duo.css` import → red, restore → green;
-  (4) mutation: make `classifyDuoPose` return `compactR` for 430×932 → the R8 assertion goes red.
+  (4) mutation: make `classifyDuoPose` return `compactR` for 430×932 → the R8 assertion goes red;
+  (5) mutation: rename the spec out of `e2e/device/` → the fence test goes red;
+  (6) mutation: drop one overlay state → the state-list fence goes red;
+  (7) mutation: remove an `aria-label` from a column link → R6 goes red.
 
 ### 2.6 Proof that ordinary phones did not change
 
+Two layers. **Permanent, in CI (the device suite):** at 320×568, 375×667, 393×852, 440×956,
+667×375, 852×393, 820×1180, 375×1024 (Slide Over), 600×900, 1280×800 and 1440×900, each with AND
+without the native iPhone marker, plus 951×669 and 669×951 without it: `data-duo` is absent, the
+column is not rendered, the bottom bar or desktop header is what `main` shows at that width, and
+no stylesheet rule from `src/duo/` matches any element (the fence in 2.3 makes that structural:
+every Duo rule needs the attribute). **Per release, by hand:** the byte-for-byte screenshot
+comparison below. Pixels cannot be the CI check here: this repo never commits local-platform
+pixels (`CLAUDE.md` "Gotchas"), so there is no baseline for CI to compare against.
+
 `scripts/duo/identity-shots.mjs` (new, not a test, not run in CI; pixels are never committed):
-renders `PAGES` at the R8 sizes with the e2e fixture's fixed clock and motion kill, twice
+renders `PAGES` at the sizes listed above with the e2e fixture's fixed clock and motion kill, twice
 (`--out before`, `--out after`), and a `--compare` mode that reports `identical N, differ M`
 byte for byte. Run `before` on `origin/main`, `after` on the branch. Use
 `--disable-partial-raster`. The PR body quotes the compare line. Expected: `differ 0`.
@@ -308,10 +370,11 @@ Not touched: `shared/parse/`, `firebase/functions/`, rules, the add-item flow's 
 
 ### 2.9 Release and what only the real Duo can show
 
-- A PR on `claude/project-thread-qv0h0z`. **Not merged and not deployed** by this work: the Duo
-  playbook gives each push to production and each deploy its own yes, and the standing
-  merge-and-deploy authorization in `CLAUDE.md` is not used for Duo releases until the owner says
-  so in the thread.
+- A PR on `claude/project-thread-qv0h0z`, opened and left unmerged. Two rules of the owner's
+  disagree on what happens next: `CLAUDE.md` "Merging and deploying" lets a green PR be merged and
+  hosting deployed without asking, and her Duo playbook (step 8) gives each push to production and
+  each deploy its own yes. **OWNER QUESTION, asked 2026-12-02 (thread card "Duo releases").**
+  Until she answers, the stricter rule applies: no merge and no deploy.
 - The shell loads the live site, so the owner can only hold this on her Duo after a hosting
   deploy. A hosting preview channel shows it in Safari, which is NOT the app (Safari keeps pages
   clear of the camera itself, and without the shell no pose is taken).
@@ -360,3 +423,23 @@ The tent and standing-on-edge poses; Split View right's clock position; Display 
 Dynamic Type at 28+ on the column (labels are not drawn, so the column itself does not grow, but
 the narrowed 382 page at large text sizes is unchecked — the gate should add one run at the
 largest size the device suite already uses).
+
+## 6. Pre-review record
+
+Reviewer: OpenAI Codex CLI 0.149.1 (model gpt-5.6-luna, read-only sandbox), run on the owner's Mac
+against commit 61a75b8 on 2026-12-02. Verdict: **NO-GO, 7 must-fix items.** Each citation below
+was re-checked against the code before the spec was changed.
+
+| # | Must-fix | Checked | What changed |
+|---|---|---|---|
+| 1 | "No animation" was a default, against the playbook | True | Now an owner question (2.4 Motion); build follows the recommended option until she answers |
+| 2 | Release authority conflicts with `CLAUDE.md` | True | Now an owner question (2.9); stricter rule applies meanwhile |
+| 3 | Fixed / sticky / portal inventory incomplete | Partly: `UndoBar`, the Ask toast and the First Minute footer were already named; `ManualDockPanel` (inline style) and sticky sites were missing, and the grep missed inline styles | 2.3 rule 2: wider grep, inventory is a floor not a ceiling, dock panel, sticky and tour added |
+| 4 | R6 not fully gated | True | 2.5: accessible names and the 264.3 block asserted explicitly |
+| 5 | Gate did not exercise every overlay / tour state | True | 2.5: state list extended, each with a must-show selector, fenced |
+| 6 | R8 not enforced in CI | True | 2.6: permanent structural assertions in the device suite; pixels stay a per-release proof, with the reason |
+| 7 | Pose bounds loose; edge cases untested | True | 2.2: height floor, inset geometry on every pose, non-finite guard, false-positive and keyboard tests |
+
+Also taken: shared sheets and dialogs are z-50, not z-60+ (2.4 container); the nav extraction may
+not edit header or bottom-bar JSX (2.4); a native iPad must see no side effect (2.2); obscured
+controls fail instead of being skipped (2.5); more identity sizes (2.6); more mutations (2.5).
