@@ -20,6 +20,7 @@ export function GuideEntryCard({
   onPrepare,
   sending = false,
   error = null,
+  compact = false,
 }: {
   state: GuideCardState
   guide: Guide | null
@@ -28,6 +29,8 @@ export function GuideEntryCard({
   onPrepare?: () => void
   sending?: boolean
   error?: string | null
+  /** The appliance page's row: a small teal block beside "From your manual", not the task page's full card. */
+  compact?: boolean
 }) {
   if (state === "none") return null
 
@@ -50,6 +53,43 @@ export function GuideEntryCard({
         : state === "failed"
           ? "Homehub couldn't build a guide it trusts for this job. The steps below still apply."
           : "Homehub can build one from your manual's pages: each step on its own, with the page it comes from."
+
+  if (compact) {
+    return (
+      <div className="px-3.5 py-3" style={{ borderLeft: `3px solid ${TEAL}`, background: "var(--hh-teal-wash)", borderRadius: "0 12px 12px 0" }} data-testid="guide-entry" data-state={state}>
+        <div className="mb-1 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: TEAL }}>Step-by-step guide</div>
+        <p className="text-[0.8125rem] leading-relaxed" style={{ color: INK }} aria-live="polite" data-testid="guide-entry-blurb">{blurb}</p>
+        {state === "ready" && (
+          <Link
+            to={guidePath}
+            state={{ fromTask: true }}
+            className="hit-44 mt-2.5 inline-flex items-center gap-1.5 rounded-[9px] px-3 py-2 text-[0.78125rem] font-bold"
+            style={{ background: "var(--hh-surface)", color: "var(--hh-teal-deep)" }}
+            data-testid="guide-entry-open"
+          >
+            <ListChecksIcon className="size-[14px]" aria-hidden /> Open the guide <ArrowRightIcon className="size-[13px]" aria-hidden />
+          </Link>
+        )}
+        {(state === "prepare" || state === "failed") && (
+          <button
+            type="button"
+            onClick={onPrepare}
+            disabled={sending}
+            className="hit-44 mt-2.5 inline-flex items-center gap-1.5 rounded-[9px] px-3 py-2 text-[0.78125rem] font-bold disabled:opacity-70"
+            style={{ background: "var(--hh-surface)", color: "var(--hh-teal-deep)" }}
+            data-testid="guide-entry-prepare"
+          >
+            {sending ? <LoaderCircleIcon className="size-[14px] animate-spin motion-reduce:animate-none" aria-hidden /> : <ListChecksIcon className="size-[14px]" aria-hidden />}
+            {state === "prepare" ? "Prepare the guide" : "Try again"}
+          </button>
+        )}
+        {state === "preparing" && <LoaderCircleIcon className="mt-2 size-4 animate-spin motion-reduce:animate-none" style={{ color: TEAL }} aria-hidden />}
+        {error && (state === "prepare" || state === "failed") && (
+          <p className="mt-2 text-[0.8125rem] leading-snug" style={{ color: INK }} role="status" data-testid="guide-entry-error">{error}</p>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="rounded-2xl border p-4" style={{ borderColor: "var(--hh-teal-line)", background: SURFACE }} data-testid="guide-entry" data-state={state}>

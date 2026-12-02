@@ -20,6 +20,7 @@ export function TemplateGuideCard({ homeId, templateId }: { homeId: string; temp
       onPrepare={() => void offer.prepare()}
       sending={offer.sending}
       error={offer.error}
+      compact
     />
   )
 }
