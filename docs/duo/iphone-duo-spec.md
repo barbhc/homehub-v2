@@ -29,9 +29,13 @@ questions."** One message accepting all five recommended answers; she did not pi
 
 Scope: the whole app and the step-by-step guides prototype.
 
+Decided since: the tab highlight glides and supports press-hold-slide in release 1 (her tap on
+the decision card, 2026-12-02; see 2.4 Motion).
+
 Not decided by the owner (rulings made in this spec, each flagged **RULING** with its cost if
-wrong, to be confirmed on a running build): highlight motion, slide-to-switch, the Feedback button's
-place, top padding on the closed phone.
+wrong, to be confirmed on a running build): the Feedback button's place, top padding on the
+closed phone, links rather than tabs for VoiceOver. Open owner question: who approves Duo merges
+and deploys (2.9).
 
 ## 1. Device model
 
@@ -274,12 +278,29 @@ Geometry (right side; left mirrors):
   to the capsule keeps it clear of a grown island without animation. Closed phone: capsule is
   298 tall → top at 678 − 46 − 298 = 334; button occupies 274–322, below the 264.3 grown block.
   Cost if wrong: the button is lower than in the mockup; one line of CSS to move).
-- **Motion — OWNER QUESTION, asked 2026-12-02 (thread card "tab highlight"):** her other Duo apps
-  glide the highlight and support press-hold-slide (`patterns.md` "Side tab column"), and the
-  playbook says "no animation" is her call, never a default. Until she answers, the build follows
-  the recommended option: the highlight swaps instantly, exactly as the bottom bar does today, with
-  no slide gesture, and the glide is chosen later from a running prototype. Her answer replaces
-  this paragraph; if she picks the glide now, it becomes its own row with a frame-judge test.
+- **Motion — OWNER DECISION, 2026-12-02 (card "Choose how the tab highlight moves on the Duo's
+  side column"): "Glide now, like my other apps".** Built in this release, to the pattern she
+  approved in WYW 6.179.0 / YAB 0.160.0 (`patterns.md` "Side tab column"):
+  - The current-tab highlight is ONE element inside the capsule that glides between tabs, moved by
+    `top`/`bottom` (not clip-path on two spans): leading edge about 300 ms, trailing edge about
+    480 ms, a small overshoot, never leaving the capsule. Durations and easings come from the
+    repo's motion tokens where they exist (`src/test/motionTokens.test.ts` pins them); a new value
+    is added as a token, not a literal.
+  - Instant (no glide) under `prefers-reduced-motion`, on a cold open, and on the first frame after
+    a pose change (enable transitions two frames after the column mounts; `breakages.md`).
+  - Press, hold and slide across tabs to switch, like the iOS tab bar. During the drag the
+    highlight follows the finger 1:1: `transform: translate3d`, one `requestAnimationFrame` write
+    per frame, geometry measured once at press, settle on lift about 260 ms. No glide restarts
+    during the drag. iPhone sends no click after a slide, so nothing may wait for one (a guard that
+    does swallows the next real tap). A plain tap still navigates as a link.
+  - Links stay links: keyboard and VoiceOver activation are unchanged by the gesture layer.
+  - Tests: unit tests for the drag maths (finger y → tab index, clamped to the capsule); browser
+    tests in the device suite, run in Chromium and WebKit if the suite has a WebKit project (else
+    say so in the PR): tap moves the highlight and lands on the tab's box; a press on Home, slide
+    to Items, lift → `/inventory`, and the NEXT plain tap on another tab works; reduced motion →
+    computed transition duration 0; no transition on first paint; a frame recorder shows no jump
+    over 4 px in the final frame of a glide and the highlight never outside the capsule.
+  - Owed real-phone check (cannot be seen in a browser): drag lag and glide feel on her Duo.
 - Dark theme: tokens only, no literal colours; check both themes in the gate screenshots.
 
 ### 2.5 The permanent gate — `e2e/device/duo-keep-clear.spec.ts` (new)
@@ -377,6 +398,7 @@ Not touched: `shared/parse/`, `firebase/functions/`, rules, the add-item flow's 
 | 2 | Gate (2.5) + review doc, run on row 1's code | Gate is RED with a quotable hit total (the pose is detected, nothing keeps clear yet); invalid-run guards proven (blank page, wrong pose, missing state) | Opus 5.5 |
 | 3 | `duo.css` rules 1–6 (2.3) | Gate hits from page flow and fixed layers reach 0 with the old bottom bar still rendered | Opus 5.5 |
 | 4 | Side column + AppLayout (2.4) | R3–R6 green; gate total 0 in all setups | Opus 5.5 |
+| 4b | Highlight glide and press-hold-slide (2.4 Motion) | Motion tests green; instant under reduced motion and on cold open | Opus 5.5 |
 | 5 | Identity proof (2.6), mutations, all suites | `differ 0`; four mutations recorded; `npm run build`, `lint`, `check:design`, `npm test`, and the emu / a11y / device / journey suites green locally | Opus 5.5 |
 | 6 | Paperwork: PR body from the diff, release note, real-phone list | PR open, not merged | Opus 5.5 |
 
