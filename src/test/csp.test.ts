@@ -23,6 +23,8 @@ import { createHash } from "node:crypto"
 // Paths are repo-root relative, matching the other static guards in this dir.
 const html = readFileSync("index.html", "utf8")
 const firebaseJson = JSON.parse(readFileSync("firebase.json", "utf8"))
+// hosting is an array of targets (app + the landing site); the CSP pinned here is the app's.
+const appHosting = firebaseJson.hosting.find((h: { target: string }) => h.target === "app")
 
 function inlineScriptHashes(): string[] {
   // A <script> with a src attribute is not inline and needs no hash.
@@ -32,7 +34,7 @@ function inlineScriptHashes(): string[] {
 }
 
 function cspValue(): string {
-  const block = firebaseJson.hosting.headers.find(
+  const block = appHosting.headers.find(
     (h: { source: string }) => h.source === "**",
   )
   const header = block?.headers.find(
@@ -116,7 +118,7 @@ describe("Content-Security-Policy", () => {
   })
 
   it("ships the other headers that cost nothing to get right", () => {
-    const block = firebaseJson.hosting.headers.find((h: { source: string }) => h.source === "**")
+    const block = appHosting.headers.find((h: { source: string }) => h.source === "**")
     const keys = block.headers.map((h: { key: string }) => h.key)
     expect(keys).toContain("X-Content-Type-Options")
     expect(keys).toContain("Referrer-Policy")

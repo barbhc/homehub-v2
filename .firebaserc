@@ -1,5 +1,17 @@
 {
   "projects": {
     "default": "homehub-2068d"
+  },
+  "targets": {
+    "homehub-2068d": {
+      "hosting": {
+        "app": [
+          "homehub-2068d"
+        ],
+        "landing": [
+          "homehubapp"
+        ]
+      }
+    }
   }
 }

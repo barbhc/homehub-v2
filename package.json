@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "build:hosting": "tsx scripts/ops/check-hosting-bundle.ts --env && npm run build && tsx scripts/ops/check-hosting-bundle.ts",
+    "build:landing": "tsx scripts/ops/build-landing.ts",
     "lint": "eslint .",
     "check:design": "python3 scripts/design/check_design.py --root . --baseline .design-rules-baseline.json",
     "preview": "vite preview",
