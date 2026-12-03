@@ -51,6 +51,10 @@ type Hazard = Box & {
    *  counts — its box is the same at two scroll positions of the document, or
    *  the document cannot scroll. Scrolling content may pass through (U5). */
   stayPutOnly?: boolean
+  /** Upright's camera block: the top inset is painted over (duo.css), so
+   *  only a control drawn ON TOP in the overlap is in the hazard; the part of
+   *  a scrolled control behind the band is neither seen nor tappable. */
+  coverOk?: boolean
 }
 type DuoSetup = {
   name: "closed" | "splitR" | "splitL" | "closedIsland" | "open" | "upright"
@@ -142,10 +146,10 @@ const SETUPS: DuoSetup[] = [
     // the band (owner ruling, question 1); nothing that stays put may.
     name: "upright", width: 669, height: 951, insets: { top: 82, right: 0, bottom: 34, left: 0 }, pose: "upright",
     hazards: [
-      { name: "camera block", x: 525, y: 0, w: 144, h: 82 },
+      { name: "camera block", x: 525, y: 0, w: 144, h: 82, coverOk: true },
       { name: "fold guard band", x: 0, y: 443.5, w: 669, h: 64, stayPutOnly: true },
     ],
-    skipCeiling: 60, // provisional (R3-1); measured and named on the row that turns the setup green
+    skipCeiling: 46, // measured on R3-8: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock
     band: { x: 0, y: 443.5, w: 669, h: 64 },
     lowerTop: 507.5,
   },
@@ -578,6 +582,7 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         return x2 - x1 < 1 || y2 - y1 < 1 ? null : [x1, y1, x2, y2]
       }
 
+      const coverH = hazards.find((h) => h.coverOk)?.h ?? 0
       const judgeOne = (el: Element) => {
         if (hidden(el)) return
         // A full-window backdrop that is itself a button (a hand-rolled
@@ -597,6 +602,9 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           const dock = top?.closest("[data-duo-dock]")
           if (layer && !layer.contains(el)) s.behindModal = `behind ${describe(layer)}`
           else if (dock && !dock.contains(el)) s.behindModal = "behind the manual dock (as on every phone)"
+          // Scrolled up behind upright's painted top inset: out of view at
+          // this step, as if scrolled off screen, not obscured.
+          else if (coverH && (y1 + y2) / 2 < coverH && (top === document.body || top === document.documentElement)) return
           else s.obscuredBy = describe(top)
           return
         }
@@ -605,6 +613,11 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         for (const hz of hazards) {
           if (hz.columnMayUse && inColumn) continue
           if (x1 < hz.x + hz.w - EPS && x2 > hz.x + EPS && y1 < hz.y + hz.h - EPS && y2 > hz.y + EPS) {
+            if (hz.coverOk) {
+              const ix = (Math.max(x1, hz.x) + Math.min(x2, hz.x + hz.w)) / 2
+              const iy = (Math.max(y1, hz.y) + Math.min(y2, hz.y + hz.h)) / 2
+              if (!owns(el, document.elementFromPoint(ix, iy))) continue
+            }
             const into = hz.stayPutOnly ? candidates : hits
             const h = into.get(el) ?? { hazards: new Set<string>(), box: [x1, y1, x2 - x1, y2 - y1].map(Math.round), docY: doc.scrollTop }
             h.hazards.add(hz.name)
@@ -739,7 +752,9 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         let stays = max <= 0
         if (!stays) {
           const y = Math.min(c.docY, max)
-          const y2 = y + 100 <= max ? y + 100 : Math.max(0, y - 100)
+          // A second position up to 100 away: a page that scrolls less than
+          // 100 still moves its content (it used to compare y with itself).
+          const y2 = y < max ? Math.min(max, y + 100) : Math.max(0, y - 100)
           window.scrollTo(0, y)
           await frame()
           const a = el.getBoundingClientRect()

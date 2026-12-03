@@ -435,3 +435,70 @@ html[data-duo="open"] [data-duo-page="left"] [data-duo-row][aria-current="true"]
   background: var(--hh-teal-wash);
   border-radius: 12px;
 }
+
+/* ── Upright (r2r3 spec 2.8) ────────────────────────────────────────────────
+   One full page, today's phone layout, the fold across the middle. Scrolling
+   content may pass through the fold guard band (owner ruling, question 1);
+   nothing that stays put may rest in it, and every sheet, dialog and the
+   manual dock sits wholly in the lower half (U3, U4). */
+html[data-duo="upright"] {
+  /* The top of the lower half: the fold guard band's lower edge, 443.5 + 64
+     (device constants, docs/duo/iphone-duo-spec-r2r3.md section 1). */
+  --duo-lower-top: 507.5px;
+  /* scrollIntoView and focus scrolling stop below the camera row. */
+  scroll-padding-top: env(safe-area-inset-top);
+}
+/* The camera block hangs into the top inset (82). Page flow starts below it,
+   but the document scrolls under it: the inset is a band of page colour that
+   content passes behind and that takes no taps (the block is a hole in the
+   screen), like an iPhone's bar under the status bar. */
+html[data-duo="upright"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: env(safe-area-inset-top);
+  background: var(--hh-bg);
+  z-index: 35; /* over sticky page headers (z-20), under bars (z-40) and layers (z-50+) */
+}
+/* A page's sticky header sticks below that band, not under it. */
+html[data-duo="upright"] [data-duo-sticky] {
+  top: env(safe-area-inset-top);
+}
+/* A page shorter than the window cannot scroll, so a control resting in the
+   band could never be moved out of it: every page can scroll at least the
+   band's height (64, spec section 1). */
+html[data-duo="upright"] body::after {
+  content: "";
+  display: block;
+  height: 64px;
+}
+/* The shared ui/dialog and Ask's centred toast: centred in the lower half. */
+html[data-duo="upright"] [data-slot="dialog-content"],
+html[data-duo="upright"] [data-duo-centre] {
+  top: calc(var(--duo-lower-top) + (100dvh - var(--duo-lower-top)) / 2);
+  max-height: calc(100dvh - var(--duo-lower-top) - 32px);
+  overflow-y: auto;
+}
+/* Every ui/sheet, whatever its side, rises from the bottom no higher than
+   the lower half; its content scrolls inside. */
+html[data-duo="upright"] [data-slot="sheet-content"] {
+  top: auto;
+  bottom: 0;
+  height: auto;
+  max-height: calc(100dvh - var(--duo-lower-top));
+  overflow-y: auto;
+}
+/* Hand-rolled bottom sheets (the task edit sheet, Tune this task). */
+html[data-duo="upright"] [data-duo-span][role="dialog"] {
+  max-height: calc(100dvh - var(--duo-lower-top));
+}
+/* The manual dock sizes itself with an INLINE vh height: only !important
+   can bound it. */
+html[data-duo="upright"] [data-duo-dock] {
+  max-height: calc(100dvh - var(--duo-lower-top)) !important;
+}
+/* The dev-only /__preview harness renders a component with no page around
+   it: start it below the camera row, as a page would. */
+html[data-duo="upright"] [data-preview-scenario] {
+  padding-top: env(safe-area-inset-top);
+}

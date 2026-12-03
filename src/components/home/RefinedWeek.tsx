@@ -479,6 +479,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               way to look at the same list, so it joins the lens tabs.
           What's left is one lens and one priority menu, side by side. */}
       <div
+        data-duo-sticky=""
         className="sticky top-0 z-20"
         style={{ background: BG, boxShadow: "0 8px 14px -10px rgba(15,23,42,0.18)" }}
       >

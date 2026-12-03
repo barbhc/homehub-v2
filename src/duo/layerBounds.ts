@@ -20,7 +20,9 @@ export function duoCollisionPadding(pose: DuoPose | null): CollisionPadding | un
   // in Split View (release 1 spec section 1; on the closed phone it is margin).
   if (pose === "compactR") return { top: M, right: 84 + M, bottom: M, left: 13.5 + M }
   if (pose === "compactL") return { top: M, right: 13.5 + M, bottom: M, left: 84 + M }
-  if (pose === "upright") return { top: 82 + M, right: M, bottom: M, left: M } // the camera block's height (section 1)
+  // Upright: a floating list is a layer like a sheet, so it opens in the lower
+  // half, under the fold guard band (443.5 + 64, section 1), never resting in it.
+  if (pose === "upright") return { top: 507.5 + M, right: M, bottom: M, left: M }
   const rightOpen =
     typeof document !== "undefined" && !!document.querySelector('[data-duo-page="right"] > :not([data-duo-empty])')
   return rightOpen
