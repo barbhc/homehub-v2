@@ -196,6 +196,7 @@ test.describe("step-by-step guide (phone, 390px)", () => {
     const sheet = page.getByTestId("guide-source-sheet")
     await expect(sheet.getByRole("img", { name: "Manual, page 21" })).toBeVisible({ timeout: 20_000 })
     await expect(sheet.getByTestId("guide-manual-pageno")).toHaveText(/^Page 21 of \d+$/)
+    await expect(sheet.getByTestId("guide-manual-page-zoom")).toContainText("Tap to read and zoom")
     await sheet.getByTestId("guide-manual-page-zoom").click()
     const viewer = page.getByTestId("guide-manual-viewer")
     await expect(viewer).toBeVisible()
@@ -508,7 +509,14 @@ test.describe("step-by-step guide on the appliance page", () => {
     test(`an open row offers "Prepare the guide" above its steps, and nothing before the tap (${label})`, async ({ page }) => {
       await serveManual(page)
       ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-item-${label}`, manualUrl, noGuide: true })
-      const asked = await fakeCallable(page, "requestGuide", async () => ({ status: "queued", jobId: "job-1", charged: true }))
+      // The stand-in answers after a beat, as the real call does: with no
+      // server here to write the queued guide, "Preparing" shows while the
+      // tap is in flight, and an instant answer made that window too short
+      // to see (flaked 2026-12-03).
+      const asked = await fakeCallable(page, "requestGuide", async () => {
+        await new Promise((r) => setTimeout(r, 2_000))
+        return { status: "queued", jobId: "job-1", charged: true }
+      })
       await page.setViewportSize(viewport)
       await page.goto(`/items/${ids.itemId}`)
       // Closed row: no card, and no read of the guide costs anything.

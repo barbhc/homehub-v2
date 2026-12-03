@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import useSWR from "swr"
-import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, ExternalLinkIcon, Maximize2Icon } from "lucide-react"
 import type { GuideSource } from "@/integrations/types"
 import { renderManualPage, type RenderedPage } from "@/components/care/renderManualPage"
 import { flatSteps, getGuideReader } from "@/modules/guides"
@@ -146,9 +146,14 @@ function ManualPage({ cited }: { cited: number }) {
         {current === undefined && <div className="aspect-[3/4] w-full animate-pulse" aria-label="Opening the page" />}
         {current === null && <p className="p-4 text-[0.875rem]" style={{ color: SUB }}>This page could not be shown. Try the next one, or close and open it again.</p>}
         {current && (
-          <button type="button" onClick={() => setFull(true)} aria-label={`Read page ${current.page} full screen, with zoom`} className="block w-full" data-testid="guide-manual-page-zoom">
+          <button type="button" onClick={() => setFull(true)} aria-label={`Read page ${current.page} full screen, with zoom`} className="relative block w-full" data-testid="guide-manual-page-zoom">
             {/* design-rules: allow white-surface (a manual page is printed on white; it is the page, not a surface) */}
             <img src={current.blobUrl} alt={`Manual, page ${current.page}`} className="block w-full bg-white" />
+            <span className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center" aria-hidden>
+              <span className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold" style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}>
+                <Maximize2Icon className="size-3.5" /> Tap to read and zoom
+              </span>
+            </span>
           </button>
         )}
       </div>
