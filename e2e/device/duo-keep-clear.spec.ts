@@ -1531,6 +1531,8 @@ const ORDINARY: [number, number][] = [
   // Not in the spec's R8 list: the closest ordinary size to the Duo, and the size
   // the classifier mutation in spec 2.5 (4) targets.
   [430, 932],
+  // iPad landscape: the size the r2r3 spec's mutation 6 targets (2.9).
+  [1024, 768],
 ]
 const DUO_WINDOWS: [number, number, Insets][] = [
   [466, 678, { top: 0, right: 84, bottom: 34, left: 0 }],
