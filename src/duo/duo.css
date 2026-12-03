@@ -226,11 +226,16 @@ html[data-duo^="compact"] [data-duo-capsule][data-duo-glide] [data-duo-highlight
     top var(--dur-glide-lead) var(--ease-glide),
     bottom var(--dur-glide-trail) var(--ease-glide);
 }
-/* Under the finger: 1:1, no transition. On lift: settle by transform. */
-html[data-duo^="compact"] [data-duo-capsule][data-duo-dragging] [data-duo-highlight] {
+/* Under the finger: 1:1, no transition. On lift: settle by transform.
+   These must OUTRANK the glide rules above: each carries [data-dir] so its
+   specificity ties the glide's and wins by coming later. Without it the glide
+   rule won, so the lift snapped (transform not transitioned) and the release
+   frame glided top/bottom back from the old tab (owner report 2026-12-02:
+   "once I land on an icon it jumps to it before settling on it"). */
+html[data-duo^="compact"] [data-duo-capsule][data-duo-dragging] [data-duo-highlight][data-dir] {
   transition: none;
 }
-html[data-duo^="compact"] [data-duo-capsule][data-duo-settling] [data-duo-highlight] {
+html[data-duo^="compact"] [data-duo-capsule][data-duo-settling] [data-duo-highlight][data-dir] {
   transition: transform var(--dur-settle) var(--ease-glide);
 }
 /* Reduce Motion: instant, every time. */
