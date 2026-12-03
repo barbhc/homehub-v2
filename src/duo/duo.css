@@ -427,3 +427,11 @@ html[data-duo] [data-slot="dropdown-menu-content"] {
 html[data-duo] body[style*="pointer-events: none"] [data-duo-column] > * {
   pointer-events: none;
 }
+
+/* ── The open phone: the pair (r2r3 spec 2.5) ───────────────────────────────
+   The row whose page is open on the right is marked on the left (O7). Tokens
+   only; the text pairs on the wash are in src/test/themeContrast.test.ts. */
+html[data-duo="open"] [data-duo-page="left"] [data-duo-row][aria-current="true"] {
+  background: var(--hh-teal-wash);
+  border-radius: 12px;
+}

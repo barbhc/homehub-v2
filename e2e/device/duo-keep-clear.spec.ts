@@ -1116,6 +1116,84 @@ for (const setup of SETUPS) {
       }
     })
 
+    // O5, O6, O7, O9 on the open phone's pairs (spec 2.1, 2.5 table, 2.7).
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, "open", `${setup.name} pair ${path}`)
+      }
+
+      test(`${setup.name}: Home pair (O5, O6, O7, O9)`, async ({ page }) => {
+        await start(page, "/home")
+        // O5 /home: Home on the left, the empty state on the right, Home lit.
+        await expect(PAGE_READY.home(page)).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByTestId("next-up-card").filter(visible).first()).toBeVisible()
+        await expect(rightPage(page).getByText("Open a task or an item and it shows here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        await expect(marked(page)).toHaveCount(0)
+        // O6: Home keeps its scroll position and its node when a task opens.
+        const card = leftPage(page).getByTestId("next-up-card").filter(visible).first()
+        await card.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        await leftPage(page).evaluate((el) => { el.scrollTop = 120 })
+        const before = await leftPage(page).evaluate((el) => el.scrollTop)
+        const link = card.getByRole("link").first()
+        const href = (await link.getAttribute("href"))!
+        await link.click()
+        await page.waitForURL(new RegExp(`${href}$`), { timeout: 15_000 })
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        expect(await leftPage(page).evaluate((el) => el.scrollTop), "O6: the left page's scroll position").toBe(before)
+        expect(await card.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "O6: the same Home, not a new one").toBe(true)
+        // O5 / O9: Home stays on the left and stays lit (owner ruling, question 3).
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        // O7: the opened task's row is marked, and no other row is.
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toHaveAttribute("href", href)
+        // Back, then Forward (O5).
+        await page.goBack()
+        await expect(rightPage(page).getByText("Open a task or an item and it shows here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+        await page.goForward()
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByTestId("next-up-card").filter(visible).first()).toBeVisible()
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        // A cold link to the same task: its owner, Tasks, is on the left (O5).
+        await gotoStable(page, href)
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByText(TASK_TITLE).filter(visible).first()).toBeVisible()
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+      })
+
+      test(`${setup.name}: Home pair — Mark done on the left updates the task on the right; Ask goes to /chat`, async ({ page }) => {
+        await snapshotTaskInstances()
+        try {
+          await start(page, "/home")
+          await expect(PAGE_READY.home(page)).toBeVisible({ timeout: 20_000 })
+          const card = leftPage(page).getByTestId("next-up-card").filter(visible).first()
+          const title = (await card.getByTestId("next-up-title").textContent())!
+          await card.getByRole("link").first().click()
+          await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+          await expect(rightPage(page).getByText(title).first()).toBeVisible()
+          await card.getByRole("button", { name: "Mark done" }).click()
+          await expect(rightPage(page).getByTestId("task-action-bar").getByText(/^Done/)).toBeVisible({ timeout: 15_000 })
+        } finally {
+          await restoreTaskInstances()
+        }
+        await gotoStable(page, "/home")
+        const ask = leftPage(page).getByPlaceholder("Ask about your home…")
+        await ask.fill("Where is the water shut-off?")
+        await ask.press("Enter")
+        await page.waitForURL(/\/chat/, { timeout: 15_000 })
+      })
+    }
+
     // U1: one full page — the bottom tab bar IS VISIBLE, the side column is
     // NOT RENDERED, the document is the only page scroller.
     if (setup.pose === "upright") test(`${setup.name}: one full page (U1)`, async ({ page }) => {

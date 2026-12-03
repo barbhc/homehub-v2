@@ -1,6 +1,7 @@
 import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from "react"
 import { Outlet, useLocation, useNavigationType } from "react-router-dom"
 import { useDuoPose } from "./useDuoPose"
+import { duoPosedThisSession } from "./duoPose"
 import { LIST_PATH, leftSectionFor, setLastShown, type PairSection } from "./pairSection"
 
 /**
@@ -56,15 +57,19 @@ export function DuoPairLayout({ lists, preload }: {
   }, [open, navType, isList, location.pathname])
 
   // Only on the Duo is the list wrapped in its own Suspense, so a list chunk
-  // that is still loading blanks the left page, never the whole app. `pose`
-  // is null on every other device for the whole session, so their tree never
-  // changes; on the Duo it changes once, when the pose first arrives.
-  const Wrap = pose ? Suspense : Fragment
+  // that is still loading blanks the left page, never the whole app. The
+  // pose is null on every other device for the whole session, so their tree
+  // never changes. On the Duo the wrapper is latched on the first pose and
+  // kept: a pose change passes through null for a moment (the window resizes
+  // before the insets arrive), and dropping the wrapper then would remount
+  // the list (X1).
+  const duo = pose !== null || duoPosedThisSession()
+  const Wrap = duo ? Suspense : Fragment
   return (
     <>
       <div className="contents" data-duo-page="left">
         {showList && List && (
-          <Wrap {...(pose ? { fallback: null } : {})}>
+          <Wrap {...(duo ? { fallback: null } : {})}>
             <List key={section} />
           </Wrap>
         )}

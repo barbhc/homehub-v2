@@ -1,4 +1,4 @@
-import { Outlet, Link, useLocation, useNavigate } from "react-router-dom"
+import { Outlet, Link, useLocation, useNavigate, useNavigationType } from "react-router-dom"
 import { ScanTrayProvider, ScanCountBadge } from "@/components/manuals/ScanTray"
 import { scanCount, useScanTray } from "@/components/manuals/scanStatus"
 import { useCurrentHome } from "@/modules/home"
@@ -15,6 +15,7 @@ import { settingsPane } from "@/lib/settingsPaths"
 import { nav, inItems, inTasks, inSettings } from "@/components/appNav"
 import { useDuoPose } from "@/duo/useDuoPose"
 import { DuoTabColumn } from "@/duo/DuoTabColumn"
+import { LIST_PATH, detailOf, leftSectionFor } from "@/duo/pairSection"
 
 // Desktop navigation GROWS with the user's level (spec: the desktop nav grows
 // rather than gating in-screen). Advanced (power) adds Providers. Clean and
@@ -48,6 +49,11 @@ function AppShell() {
   // render as before.
   const duoPose = useDuoPose()
   const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
+  // Open, with a detail page on the right: the lit tab is the LEFT page's
+  // section (O9) — Home stays lit for a task opened from Home.
+  const navType = useNavigationType()
+  const leftSection = duoPose === "open" && detailOf(location.pathname) ? leftSectionFor(location, navType) : null
+  const columnPath = leftSection ? LIST_PATH[leftSection] : location.pathname
 
   // Mobile tabs are fixed; desktop grows with level.
   const visibleNav = nav
@@ -232,7 +238,7 @@ function AppShell() {
       {/* iPhone Duo, compact and open poses: the side column INSTEAD OF the
           bottom bar (never both). Keyed by pose so a side swap starts it fresh. */}
       {sideColumn && (
-        <DuoTabColumn key={duoPose} side={duoPose === "compactL" ? "left" : "right"} pathname={location.pathname} scanCount={scan.count} />
+        <DuoTabColumn key={duoPose} side={duoPose === "compactL" ? "left" : "right"} pathname={columnPath} scanCount={scan.count} />
       )}
 
       {/* Mobile bottom nav — translucent, iOS-native (redesign shell).
