@@ -2,7 +2,7 @@ import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, type ComponentT
 import { Outlet, useLocation, useNavigationType } from "react-router-dom"
 import { useDuoPose } from "./useDuoPose"
 import { duoPosedThisSession } from "./duoPose"
-import { LIST_PATH, leftSectionFor, setLastShown, type PairSection } from "./pairSection"
+import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection } from "./pairSection"
 
 /**
  * The open iPhone Duo's two pages (docs/duo/iphone-duo-spec-r2r3.md 2.5).
@@ -37,9 +37,10 @@ export function DuoPairLayout({ lists, preload }: {
   const showList = !!section && (isList || open)
   const List = section ? lists[section] : null
 
+  const view = leftViewFor(location)
   useEffect(() => {
-    setLastShown(showList ? section : null)
-  }, [showList, section])
+    setLastShown(showList ? section : null, view)
+  }, [showList, section, view])
   useEffect(() => () => setLastShown(null), [])
 
   // On the Duo (any pose), fetch the three list chunks ahead of need, so an

@@ -1303,6 +1303,103 @@ for (const setup of SETUPS) {
       })
     }
 
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, setup.pose, `${setup.name} ${path}`)
+      }
+      const taskReady = (p: Page) => rightPage(p).getByRole("button", { name: /Tune this task/ }).filter(visible).first()
+      const box = async (l: Locator) => (await l.boundingBox())!
+      /** Opens TASK_TITLE from the Tasks list on the left. */
+      const openFromTasks = async (p: Page) => {
+        await leftPage(p).getByText(TASK_TITLE).filter(visible).first().click()
+        await leftPage(p).getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
+        await p.waitForURL(/\/tasks\/[^/?]+$/, { timeout: 15_000 })
+        await expect(taskReady(p)).toBeVisible({ timeout: 20_000 })
+      }
+
+      test(`${setup.name}: Tasks pair (O5, O6, O7, O9; the action bar at the right page's foot)`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await expect(rightPage(page).getByText("Choose a task to see it here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+        await expect(marked(page)).toHaveCount(0)
+        await leftPage(page).evaluate((el) => { el.scrollTop = 80 })
+        const before = await leftPage(page).evaluate((el) => el.scrollTop)
+        await openFromTasks(page)
+        // O6: the list keeps its scroll; O7: the opened task's row is marked; O9.
+        expect(await leftPage(page).evaluate((el) => el.scrollTop), "O6: the left page's scroll position").toBe(before)
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toContainText(TASK_TITLE)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+        // The action bar: one, inside the right page, at its foot.
+        const bar = page.getByTestId("task-action-bar").filter(visible)
+        await expect(bar).toHaveCount(1)
+        const [b, r] = [await box(bar), await box(rightPage(page))]
+        expect(b.x, "the bar starts at the right page").toBeGreaterThanOrEqual(r.x - 0.5)
+        expect(b.x + b.width, "the bar ends at the right page").toBeLessThanOrEqual(r.x + r.width + 0.5)
+        expect(Math.abs(b.y + b.height - (r.y + r.height)), "the bar sits at the right page's foot").toBeLessThanOrEqual(1)
+        // Back: the empty state, nothing marked.
+        await page.goBack()
+        await expect(rightPage(page).getByText("Choose a task to see it here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+      })
+
+      test(`${setup.name}: Tasks pair — Undo bar after Mark done; Cleaning view with a task open`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await openFromTasks(page)
+        await taskReady(page).evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // Mark done on a list row: the Undo bar, inside the left page. Undo
+        // before its window runs out, so nothing is written.
+        const row = leftPage(page).getByRole("button", { name: "Mark done" }).filter(visible).first()
+        await row.click()
+        const undoBar = page.getByRole("status").filter({ hasText: /^Done/ }).filter(visible)
+        await expect(undoBar).toBeVisible({ timeout: 10_000 })
+        const [u, l] = [await box(undoBar), await box(leftPage(page))]
+        expect(u.x, "the Undo bar starts at the left page").toBeGreaterThanOrEqual(l.x - 0.5)
+        expect(u.x + u.width, "the Undo bar ends at the left page").toBeLessThanOrEqual(l.x + l.width + 0.5)
+        await undoBar.getByRole("button", { name: /Undo/ }).click()
+        await expect(undoBar).toHaveCount(0)
+        // Cleaning on the left with the task open: ?view= on the task's URL,
+        // the same task page.
+        await leftPage(page).getByRole("tab", { name: "Cleaning" }).filter(visible).first().click()
+        await page.waitForURL(/\/tasks\/[^/?]+\?view=cleaning$/, { timeout: 10_000 })
+        await expect(leftPage(page).getByRole("button", { name: /Start cleaning|Resume session/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        expect(await taskReady(page).evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the task page is not remounted").toBe(true)
+      })
+
+      test(`${setup.name}: Tasks pair — a Deep Clean session is not interrupted by opening a task`, async ({ page }) => {
+        await start(page, "/home")
+        const href = (await page.getByTestId("next-up-card").filter(visible).first().getByRole("link").first().getAttribute("href"))!
+        await gotoStable(page, "/maintenance?view=cleaning")
+        await leftPage(page).getByRole("button", { name: /Start cleaning/ }).filter(visible).first().click()
+        await leftPage(page).getByRole("button", { name: "Whole Home" }).filter(visible).first().click()
+        await leftPage(page).getByRole("button", { name: /Let's clean/ }).filter(visible).first().click()
+        const finish = leftPage(page).getByRole("button", { name: /Finish session/ }).filter(visible).first()
+        await expect(finish).toBeVisible({ timeout: 20_000 })
+        await finish.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // A task opened mid-session the way a reminder's tap opens it
+        // (the push deep link: an in-app navigation).
+        await page.evaluate((path) => {
+          sessionStorage.setItem("homehub:pending-deeplink", path)
+          window.dispatchEvent(new CustomEvent("homehub:deeplink", { detail: path }))
+        }, href)
+        await page.waitForURL(new RegExp(`${href}$`), { timeout: 15_000 })
+        await expect(taskReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(finish, "the session is still on the left").toBeVisible()
+        expect(await finish.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the same session, not a new one").toBe(true)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+      })
+    }
+
     // U1: one full page — the bottom tab bar IS VISIBLE, the side column is
     // NOT RENDERED, the document is the only page scroller.
     if (setup.pose === "upright") test(`${setup.name}: one full page (U1)`, async ({ page }) => {

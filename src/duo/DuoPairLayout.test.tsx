@@ -144,3 +144,29 @@ describe("a pose change never remounts a page (X1)", () => {
     expect(container.querySelector('[data-page="Item"]')).toBe(item)
   })
 })
+
+describe("the left list's view is carried onto a detail entry (pairSection)", () => {
+  it("a detail opened with no ?view= keeps the view the list showed; its own ?view= wins; a switch to the first view carries none", async () => {
+    const { leftSectionFor, leftViewFor, setLastShown, clearPairView } = await import("./pairSection")
+    setLastShown("tasks", "cleaning")
+    const a = { pathname: "/tasks/t1", key: "a", search: "" }
+    expect(leftSectionFor(a, "PUSH")).toBe("tasks")
+    expect(leftViewFor(a)).toBe("cleaning")
+    // POP back to it later: the same.
+    setLastShown("home", null)
+    expect(leftSectionFor(a, "POP")).toBe("tasks")
+    expect(leftViewFor(a)).toBe("cleaning")
+    // The URL's own view wins.
+    setLastShown("tasks", "cleaning")
+    const b = { pathname: "/tasks/t1", key: "b", search: "?view=upkeep" }
+    leftSectionFor(b, "REPLACE")
+    expect(leftViewFor(b)).toBe("upkeep")
+    // A switch back to the first view (no ?view=) carries nothing.
+    clearPairView()
+    const c = { pathname: "/tasks/t1", key: "c", search: "" }
+    leftSectionFor(c, "REPLACE")
+    expect(leftViewFor(c)).toBeNull()
+    // A list route is the URL alone.
+    expect(leftViewFor({ pathname: "/maintenance", key: "d", search: "" })).toBeNull()
+  })
+})

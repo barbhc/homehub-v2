@@ -35,30 +35,64 @@ export function detailOf(pathname: string): { section: PairSection; kind: "item"
 }
 
 const remembered = new Map<string, PairSection>()
+/**
+ * The left list's view (`?view=`, usePageView.ts) per detail entry. The view
+ * lives in the URL, and a detail opened from elsewhere (a reminder's tap, a
+ * warranty row) carries none, which would switch the list beside it back to
+ * its first view and unmount what it showed (a Deep Clean session). So the
+ * view the list showed is carried onto the new entry, as the section is.
+ */
+const views = new Map<string, string | null>()
 /** The left section the pair layout showed last (null when it is not mounted). */
 let lastShown: PairSection | null = null
+/** The view the left list showed last. */
+let lastView: string | null = null
 
 /** Called by the pair layout after each render, and with null on unmount. */
-export function setLastShown(section: PairSection | null) {
+export function setLastShown(section: PairSection | null, view: string | null = null) {
   lastShown = section
+  lastView = section ? view : null
 }
+
+/** A view switch to the list's first view: nothing is carried onto the next entry. */
+export function clearPairView() {
+  lastView = null
+}
+
+/** The view carried onto this detail entry, or null. */
+export function pairViewFor(key: string): string | null {
+  return views.get(key) ?? null
+}
+
+const viewOf = (search: string | undefined) => (search ? new URLSearchParams(search).get("view") : null)
 
 /**
  * The left page's section for a location, or null on a route the pair layout
  * does not own. On a PUSH or REPLACE to a detail route, records the section
  * that was on the left when it was opened.
  */
-export function leftSectionFor(loc: { pathname: string; key: string }, navType: "POP" | "PUSH" | "REPLACE"): PairSection | null {
+export function leftSectionFor(loc: { pathname: string; key: string; search?: string }, navType: "POP" | "PUSH" | "REPLACE"): PairSection | null {
   const list = listSectionOf(loc.pathname)
   if (list) return list
   const detail = detailOf(loc.pathname)
   if (!detail) return null
-  if (navType !== "POP" && !remembered.has(loc.key)) remembered.set(loc.key, lastShown ?? detail.section)
+  if (navType !== "POP" && !remembered.has(loc.key)) {
+    const section = lastShown ?? detail.section
+    remembered.set(loc.key, section)
+    views.set(loc.key, viewOf(loc.search) ?? (lastShown === section ? lastView : null))
+  }
   return remembered.get(loc.key) ?? detail.section
+}
+
+/** The view the left list shows at this location: the URL's, else the one carried. */
+export function leftViewFor(loc: { pathname: string; key: string; search?: string }): string | null {
+  return viewOf(loc.search) ?? (detailOf(loc.pathname) ? pairViewFor(loc.key) : null)
 }
 
 /** Tests only. */
 export function resetPairSections() {
   remembered.clear()
+  views.clear()
   lastShown = null
+  lastView = null
 }
