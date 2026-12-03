@@ -1559,7 +1559,9 @@ async function expectUnchanged(page: Page, width: number) {
       const walk = (rules: CSSRuleList) => {
         for (const rule of Array.from(rules)) {
           if (rule instanceof CSSStyleRule) {
-            try { if (document.querySelector(rule.selectorText)) out.push(rule.selectorText) } catch { /* pseudo-only selectors */ }
+            // A ::before / ::after rule matches when its element does.
+            const sel = rule.selectorText.replace(/::?(before|after)\b/g, "")
+            try { if (document.querySelector(sel)) out.push(rule.selectorText) } catch { /* pseudo-only selectors */ }
           }
           if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules)
         }
@@ -1569,6 +1571,11 @@ async function expectUnchanged(page: Page, width: number) {
     return out
   })
   expect(matched, "a src/duo/ rule matches an element off the Duo").toEqual([])
+  // Release 3 (r2r3 spec 2.10): the pair layout's two wrappers are boxless
+  // (display: contents) and the open phone's header is not rendered.
+  const wrappers = await page.locator("[data-duo-page]").evaluateAll((els) => els.map((e) => getComputedStyle(e).display))
+  expect(wrappers, "the pair layout's two wrappers").toEqual(["contents", "contents"])
+  await expect(page.locator("[data-duo-header]")).toHaveCount(0)
 }
 
 for (const native of [false, true]) {
