@@ -274,7 +274,7 @@ export function RefinedTaskDetail({
   if (loading) return <div className="flex min-h-full items-center justify-center text-[0.875rem]" style={{ background: BG, color: SUB }}>Loading…</div>
   if (!detail && loadFailed) return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
-      <div className="flex items-center px-3 pt-1 pb-2">
+      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
@@ -429,7 +429,7 @@ export function RefinedTaskDetail({
       }}
     >
       {/* Nav */}
-      <div className="flex items-center px-3 pt-1 pb-2">
+      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
@@ -620,7 +620,7 @@ export function RefinedTaskDetail({
           is what keeps the last row clear of it. Its height is published
           (usePageBar) so the tray pill stands above it, not on it. */}
       {!done && (
-        <div ref={pageBarRef} data-testid="task-action-bar" className="hh-frost fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t border-[var(--hh-line)] pb-3 pt-3 backdrop-blur-xl md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "color-mix(in srgb, var(--hh-surface) 95%, transparent)" }}>
+        <div ref={pageBarRef} data-testid="task-action-bar" data-duo-span="" data-duo-bar="" className="hh-frost fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t border-[var(--hh-line)] pb-3 pt-3 backdrop-blur-xl md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "color-mix(in srgb, var(--hh-surface) 95%, transparent)" }}>
           <div className="mx-auto w-full max-w-[460px]" style={{ paddingInline: d.pad }}>
             {doneErrorNote && <div className="mb-2">{doneErrorNote}</div>}
             {actionButtons(true)}
@@ -630,7 +630,7 @@ export function RefinedTaskDetail({
 
       {/* Done bar (below lg) — same footing as Mark done, which it replaces. */}
       {done && (
-        <div ref={pageBarRef} data-testid="task-action-bar" className="fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t pb-3 pt-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "var(--hh-teal-wash)", borderColor: "rgba(27,107,90,0.2)" }}>
+        <div ref={pageBarRef} data-testid="task-action-bar" data-duo-span="" data-duo-bar="" className="fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t pb-3 pt-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "var(--hh-teal-wash)", borderColor: "rgba(27,107,90,0.2)" }}>
           <div className="mx-auto flex w-full max-w-[460px] items-center gap-2.5" style={{ paddingInline: d.pad }}>
             <CheckCircle2Icon className="size-5 shrink-0" style={{ color: TEAL }} />
             <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
@@ -756,7 +756,7 @@ function ConfirmDoneSheet({
   return createPortal(
     <RemoveScroll allowPinchZoom>
       <div onClick={onClose} className="fixed inset-0 z-[60]" style={{ background: "rgba(8,12,11,0.4)" }} />
-      <div className="fixed inset-x-0 bottom-0 z-[70] mx-auto w-full max-w-[460px] rounded-t-[20px] px-5 pb-[calc(18px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:max-w-[960px]" style={{ paddingInline: d.pad, background: "var(--hh-surface)" }}>
+      <div data-duo-span="" className="fixed inset-x-0 bottom-0 z-[70] mx-auto w-full max-w-[460px] rounded-t-[20px] px-5 pb-[calc(18px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:max-w-[960px]" style={{ paddingInline: d.pad, background: "var(--hh-surface)" }}>
         <div className="mx-auto mb-4 h-1 w-9 rounded-full" style={{ background: "var(--hh-grab)" }} />
         {/* One decision, already made. The sheet used to open with six things
             to press — two when-buttons, two bump-buttons, Confirm, dismiss —

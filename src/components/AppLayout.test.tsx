@@ -92,3 +92,30 @@ describe("AppLayout — which tab is lit", () => {
     expect(screen.getByRole("link", { name: "Account" })).toHaveAttribute("href", "/settings/account")
   })
 })
+
+// docs/duo/iphone-duo-spec.md 2.4: the Duo side column replaces the bottom bar
+// only in the Duo's compact poses. Everywhere else (pose null) the desktop
+// header and the bottom bar are byte-for-byte what main rendered before the
+// Duo work — captured from main into the two files below, never regenerated
+// to make this pass.
+describe("AppLayout — off the Duo, the header and bottom bar are main's", () => {
+  for (const width of [390, 1440]) {
+    it(`pose null at ${width}px: header and bottom-bar markup unchanged`, async () => {
+      Object.defineProperty(window, "innerWidth", { value: width, configurable: true })
+      const { container } = render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/home" element={<div />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+      expect(container.querySelector("[data-duo-column]")).toBeNull()
+      const header = container.querySelector("header")!.outerHTML
+      const bottom = [...container.querySelectorAll("nav")].find((n) => !n.closest("header"))!.outerHTML
+      await expect(header).toMatchFileSnapshot("./__snapshots__/AppLayout.main.header.html")
+      await expect(bottom).toMatchFileSnapshot("./__snapshots__/AppLayout.main.bottom-bar.html")
+    })
+  }
+})

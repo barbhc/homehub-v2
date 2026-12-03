@@ -25,15 +25,22 @@ import "@fontsource/plus-jakarta-sans/latin-600.css"
 import "@fontsource/plus-jakarta-sans/latin-700.css"
 import "@fontsource/plus-jakarta-sans/latin-800.css"
 import "./index.css"
+// iPhone Duo layout (docs/duo/iphone-duo-spec.md 2.3): every rule needs the
+// pose attribute, so it matches nothing on any other device.
+import "./duo/duo.css"
 import App from "./App.tsx"
 import { markNativePlatform } from "@/lib/native"
 import { markBoot } from "@/lib/bootTiming"
 import { registerDeepLinkListener } from "@/lib/nativePush"
+import { installDuoPose } from "@/duo/duoPose"
 
 // Stays synchronous: stamps data-native/data-platform on <html> so CSS can apply
 // the status-bar inset before anything paints.
 markBoot("js")
 markNativePlatform()
+// iPhone Duo pose (docs/duo/iphone-duo-spec.md 2.2). Reads data-native, so it
+// runs after markNativePlatform(); off the native iPhone shell it does nothing.
+installDuoPose()
 
 // Before React, before auth: iOS hands a notification tap to the plugin at
 // launch, and an unregistered listener means the deep link is dropped and the

@@ -116,6 +116,7 @@ export function TaskEditSheet({
       <div
         role="dialog"
         aria-label="Edit task"
+        data-duo-span=""
         className="fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto overscroll-contain rounded-t-[20px] px-5 pb-[calc(20px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:inset-x-auto lg:right-6 lg:top-6 lg:bottom-6 lg:w-[440px] lg:rounded-[20px]"
         style={{ background: "var(--hh-surface)" }}
       >

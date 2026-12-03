@@ -643,6 +643,13 @@ code {
   --dur-move: 280ms;
   --ease-enter: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* The iPhone Duo side column's highlight (docs/duo/iphone-duo-spec.md 2.4
+     Motion): the leading edge, the trailing edge, the settle after a slide,
+     and a small overshoot (about 1.3% of the distance, never out of the capsule). */
+  --dur-glide-lead: 300ms;
+  --dur-glide-trail: 480ms;
+  --dur-settle: 260ms;
+  --ease-glide: cubic-bezier(0.3, 1, 0.4, 1.05);
 }
 
 @media (prefers-reduced-motion: reduce) {
