@@ -14,7 +14,6 @@ export type GuideIneligibleReason =
   | "no_manual"
   | "no_source_page"
   | "not_diy"
-  | "safety_risk"
   | "escalated_appliance"
   | "schedule"
   | "too_small"
@@ -26,6 +25,11 @@ const CONTROL_SEQUENCE_RE =
   /\b(press and hold|hold (?:down )?(?:the|both|for)|at the same time|simultaneously|until the (?:light|indicator|led)|blinks?|flashes|flashing)\b/i
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null)
+
+/** A safety-level task's guide must carry the maker's warning, first. */
+export function requiresCaution(tmpl: Record<string, unknown>): boolean {
+  return tmpl.riskLevel === "safety"
+}
 
 export function guideEligibility(
   tmpl: Record<string, unknown>,
@@ -46,8 +50,11 @@ export function guideEligibility(
   })
   if (actor !== "diy") return { ok: false, reason: "not_diy" }
 
-  if (tmpl.riskLevel === "safety") return { ok: false, reason: "safety_risk" }
-
+  // A safety-level task is a candidate (owner, 2026-12-03): gas, combustion
+  // and live electrical work are already refused above (not_diy), and gas or
+  // safety appliances just below. What remains are home jobs whose manual
+  // warns about heat, water or power, such as descaling; their guide must
+  // open with the maker's warning (requireCaution, buildDraft), or it fails.
   const escalated =
     pickParseModel({
       item_category: str(item?.itemCategory),

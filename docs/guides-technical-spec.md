@@ -32,7 +32,7 @@ The guide is one screen with three sheets that slide over it. Everything a perso
 2. If no guide exists, the card's button is "Prepare the guide". Tapping it requests generation and the card shows "Preparing your guide, about a minute". The person can leave; the card is ready when they come back.
 3. If a guide is ready, the button is "Open the guide" and goes to `/tasks/:instanceId/guide`. Closing returns to the task.
 4. If the generator finds the job is simple, the card is replaced by one line, "The steps below cover this job", and is not offered again for that task.
-5. Hazardous or pro-only tasks (`actor !== "diy"`), and tasks whose `risk_level` is `safety`, never show the card. The pro notice stays as it is.
+5. Hazardous or pro-only tasks (`actor !== "diy"`) never show the card. The pro notice stays as it is. A task whose `risk_level` is `safety` does show it (owner, 2026-12-03, superseding the first rule): its guide must carry the maker's warning in `cautions`, shown before the steps, or the build fails.
 
 ### The guide screen
 
@@ -79,7 +79,8 @@ A pure function, `shared/guides/eligibility.ts`, decides candidates from data th
 
 - It came from a manual and has a `source_page`.
 - Its actor is DIY (`classifyTaskFields`). That classifier is a text heuristic, so it is not the only gate: the next two rules also apply.
-- Its `risk_level` is not `safety`, and its item is not one the parse escalates (`pickParseModel` returns the escalated model for gas and safety appliances). These get no generated guide in this build.
+- Its item is not one the parse escalates (`pickParseModel` returns the escalated model for gas and safety appliances). These get no generated guide in this build.
+- A `risk_level` of `safety` no longer excludes a task (owner, 2026-12-03: her Nespresso's descale carries the tag only because the manual warns about hot liquid and unplugging). Such a guide must quote at least one of the maker's warnings in `cautions` (`requiresCaution`, checked in `buildDraft` with the other checks, so a draft without one is redrafted once and then fails, refunded). The guide screen shows cautions first.
 - Its schedule is not `after_each_use` or `setup`.
 - Its `estimated_minutes` is 10 or more, or its instructions name a control sequence (hold, press and hold, at the same time, until the light).
 
@@ -382,7 +383,7 @@ Steps 1 to 3 already deliver the approved prototype's experience from the manual
 
 | Risk | How the design answers it |
 | --- | --- |
-| A generated step is wrong, on a job involving water, heat or electricity | Quote and number check in code; maker cautions carried over; a second model checks that each step means what the page says; hazardous, safety and gas-appliance tasks excluded; guide hidden once 2 people report it; nothing shown if either check fails. |
+| A generated step is wrong, on a job involving water, heat or electricity | Quote and number check in code; maker cautions carried over; a second model checks that each step means what the page says; hazardous and gas-appliance tasks excluded; a safety-level task's guide must quote the maker's warning, shown first; guide hidden once 2 people report it; nothing shown if either check fails. |
 | The cited page is not the page shown | `page` is the PDF page number end to end, and the e2e asserts the page number in the sheet. |
 | Wrong or unofficial video | Channel allow-list checked through YouTube itself, not by the model. No allow-listed brand means no video. |
 | Scanned manuals with no text layer | The worker finds no readable text, stops with a refund, and the card says so calmly. Counted in a log line so the size of the gap is known. |
@@ -414,7 +415,7 @@ OpenAI's Codex read the first draft against the codebase on 2026-12-02 and said 
 | Preparing guides automatically after a manual is read had no one paying for it and no safe way to queue it | Guides are prepared only when someone taps "Prepare the guide" |
 | A task edited while its guide was being built could end up with a guide for the old wording | Each guide carries a fingerprint of the task it was built from, checked before it is published and every time it is shown |
 | Homehub does not keep a manual's page text after reading it | The guide worker reads the page text itself, and a scanned manual fails calmly with a refund |
-| The rule for which tasks get a guide leaned on a wording guess | Safety-level tasks and gas or safety appliances are excluded outright |
+| The rule for which tasks get a guide leaned on a wording guess | Gas or safety appliances and hazardous work are excluded outright; safety-level home jobs are allowed only with the maker's warning quoted and shown first (2026-12-03) |
 | A job that stalls would leave a guide "preparing" for ever | Jobs are leased, swept every 5 minutes, and failed with a refund after 3 attempts |
 | "This isn't right" was described as reusing the task feedback path, which cannot carry a guide step | A new, small report function and sheet, one report per person per step |
 | The spec read as if Ask's step context, the security rules and the cost entry already existed | Each is now named as new work, with its tests |

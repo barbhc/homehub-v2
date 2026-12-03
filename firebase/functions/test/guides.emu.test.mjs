@@ -200,11 +200,13 @@ test("requestGuide charges once, queues the job with its ledger entry, and a sec
 })
 
 test("requestGuide refuses a task that is not a candidate, a closed home and a non-member, before any charge", async () => {
-  const safety = await seedHome({ tmplOver: { riskLevel: "safety" } })
+  // Not a candidate: no manual page to build from. (A safety-level home job IS
+  // a candidate since 2026-12-03; gas and live electrical work are not.)
+  const notOne = await seedHome({ tmplOver: { sourcePage: null } })
   const r = requestDeps()
-  await assert.rejects(runRequestGuide(db, r.deps, { uid: safety.uid, homeId: safety.homeId, templateId: "t1" }), /doesn't get a step-by-step guide/)
-  assert.equal(await units(safety.uid), 0)
-  assert.equal((await safety.guide.get()).exists, false)
+  await assert.rejects(runRequestGuide(db, r.deps, { uid: notOne.uid, homeId: notOne.homeId, templateId: "t1" }), /doesn't get a step-by-step guide/)
+  assert.equal(await units(notOne.uid), 0)
+  assert.equal((await notOne.guide.get()).exists, false)
 
   const closed = await seedHome({ access: false })
   await assert.rejects(runRequestGuide(db, r.deps, { uid: closed.uid, homeId: closed.homeId, templateId: "t1" }), /aren't available in this home/)
@@ -253,6 +255,35 @@ test("a draft the meaning check rejects is redrafted; two failures end it failed
   assert.match(g.get("statusDetail"), /step:start: meaning check: contradicted/)
   assert.equal(await ledger(h.res.jobId), "refunded")
   assert.equal(await units(h.uid), 0)
+})
+
+test("a safety-level job's guide must carry the maker's warning: none after the redraft ends it failed, refunded (owner, 2026-12-03)", async () => {
+  const h = await requested({ tmplOver: { riskLevel: "safety" } })
+  assert.equal(h.res.status, "queued", "a safety-level home job may be prepared")
+  const bare = () => ({ ...goodDraft(), cautions: [] })
+  const model = fakeModel([bare(), bare()])
+  const out = await runGuide(db, workerDeps(model).deps, { homeId: h.homeId, templateId: "t1", jobId: h.res.jobId })
+  assert.deepEqual(out, { status: "failed", reason: "failed_checks" })
+  assert.match(model.calls[0].text, /This job carries a safety warning in the manual/)
+  assert.match(model.calls[1].text, /FIRST DRAFT FAILED[\s\S]*cautions: This job carries a safety warning/)
+  assert.deepEqual(model.calls.map((c) => c.tool), ["record_guide", "record_guide"], "no meaning check is spent on a draft missing its warning")
+  assert.equal((await h.guide.get()).get("status"), "failed")
+  assert.equal(await ledger(h.res.jobId), "refunded")
+})
+
+test("a safety-level job's guide with the maker's warning is published like any other", async () => {
+  const h = await requested({ tmplOver: { riskLevel: "safety" } })
+  const model = fakeModel([goodDraft(), allSupported(goodDraft())])
+  const out = await runGuide(db, workerDeps(model).deps, { homeId: h.homeId, templateId: "t1", jobId: h.res.jobId })
+  assert.equal(out.status, "ready")
+  assert.equal((await h.guide.get()).get("cautions").length, 1)
+})
+
+test("an ordinary job's prompt does not carry the safety rule", async () => {
+  const h = await requested()
+  const model = fakeModel([goodDraft(), allSupported(goodDraft())])
+  await runGuide(db, workerDeps(model).deps, { homeId: h.homeId, templateId: "t1", jobId: h.res.jobId })
+  assert.doesNotMatch(model.calls[0].text, /This job carries a safety warning/)
 })
 
 test("a manual with no text on the task's page fails calmly, refunded, with no model call", async () => {

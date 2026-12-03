@@ -116,8 +116,11 @@ describe("guideCardState", () => {
     ["a hidden guide", task, g({ status: "hidden" }), true],
     ["work for a pro", { ...task, actor: "pro" }, nespresso, true],
     ["hazardous work", { ...task, actor: "hazardous" }, nespresso, true],
-    ["safety-critical work", { ...task, isSafetyCritical: true }, nespresso, true],
   ] as const)("offers nothing for %s", (_what, t, guide, open) => {
     expect(guideCardState(t, guide, open)).toBe("none")
+  })
+  it("offers a guide for safety-level home work (owner, 2026-12-03)", () => {
+    expect(guideCardState({ ...task, isSafetyCritical: true }, nespresso, true)).toBe("ready")
+    expect(guideCardState({ ...task, isSafetyCritical: true }, null, true)).toBe("prepare")
   })
 })

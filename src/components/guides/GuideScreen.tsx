@@ -115,6 +115,10 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
                 </p>
               )}
             </div>
+            {/* The maker's warnings come first, before the steps and the
+                supplies (owner, 2026-12-03: a safety job's guide shows its
+                warning first). */}
+            {guide.cautions.map((c) => <Caution key={c.text} text={c.text} />)}
             <button type="button" onClick={() => setSheet("steps")} className="flex min-h-12 items-center gap-3 rounded-2xl px-4 text-left" style={{ background: SURFACE }} data-testid="guide-preview-steps">
               <ListIcon className="size-5 shrink-0" style={{ color: TEAL }} aria-hidden />
               <span className="min-w-0 flex-1">
@@ -129,7 +133,6 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
                 <div className="mt-2.5"><Supplies /></div>
               </div>
             )}
-            {guide.cautions.map((c) => <Caution key={c.text} text={c.text} />)}
             {video && (
               <div className="rounded-2xl p-4" style={{ background: SURFACE }}>
                 <MicroLabel>About the video</MicroLabel>

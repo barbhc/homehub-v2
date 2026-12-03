@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { guideEligibility } from "./eligibility"
+import { guideEligibility, requiresCaution } from "./eligibility"
 
 const tmpl = {
   title: "Descale the machine",
@@ -24,8 +24,10 @@ describe("guideEligibility", () => {
   it("refuses work that is not DIY", () => {
     expect(guideEligibility({ ...tmpl, title: "Have a technician check the gas valve", steps: [] }, item).ok).toBe(false)
   })
-  it("refuses a safety task", () => {
-    expect(guideEligibility({ ...tmpl, riskLevel: "safety" }, item)).toEqual({ ok: false, reason: "safety_risk" })
+  it("accepts a safety-level home job, whose guide must then carry the warning (owner, 2026-12-03)", () => {
+    expect(guideEligibility({ ...tmpl, riskLevel: "safety" }, item)).toEqual({ ok: true })
+    expect(requiresCaution({ ...tmpl, riskLevel: "safety" })).toBe(true)
+    expect(requiresCaution(tmpl)).toBe(false)
   })
   it("refuses an appliance the parse escalates (gas, furnace, system)", () => {
     expect(guideEligibility(tmpl, { ...item, itemCategory: "system" })).toEqual({ ok: false, reason: "escalated_appliance" })

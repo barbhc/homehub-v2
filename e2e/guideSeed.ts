@@ -45,7 +45,7 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
   stale?: boolean
   /** The guide's status (ready unless a spec is checking another one). */
   status?: string
-  /** Mark the occurrence safety-critical. */
+  /** A safety-level task: the template's riskLevel and the occurrence's flag. */
   safety?: boolean
   /** Store no guide at all. */
   noGuide?: boolean
@@ -83,7 +83,7 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
     scopeType: "item_unit", itemUnitId: ids.itemId, roomId: null, title, description: null,
     careType: "maintenance", careTypeOverriddenAt: null,
     justification: "Scale builds up inside and slows heating, and can eventually stop the machine.",
-    symptomTags: [], reCheckTriggers: [], priorityTier: "essential", remindEnabled: null, riskLevel: "prevent_damage",
+    symptomTags: [], reCheckTriggers: [], priorityTier: "essential", remindEnabled: null, riskLevel: opts.safety ? "safety" : "prevent_damage",
     estimatedMinutes: 30, defaultAssignee: null, instructionsChunkId: null, instructionsOverride: null,
     steps, sourcePage: opts.ineligible ? null : sourcePage, suppliesMode: "none", supplies: [], source: "manual_parse", isUserEditable: true,
     userModifiedAt: null, isActive: true, metadata: {}, manualId: ids.manualId, externalKey: null,

@@ -19,7 +19,11 @@ export type GuideCardState = "none" | "prepare" | "preparing" | "ready" | "not_n
 export type GuideTaskFacts = {
   /** classifyTaskDetail: only work the person does themselves gets a guide. */
   actor: "diy" | "pro" | "hazard" | string
-  /** The instance's safety flag. Safety work never gets a generated guide. */
+  /**
+   * The instance's safety flag. No longer a bar (owner, 2026-12-03): a
+   * safety-level home job may get a guide, which opens with the maker's
+   * warning. Hazardous work is still refused by `actor`.
+   */
   isSafetyCritical?: boolean
   /** shared/guides/fingerprint of the task as it stands. */
   guideFingerprint: string
@@ -29,7 +33,7 @@ export type GuideTaskFacts = {
 
 /** `open`: this home may prepare guides (guides/_access). Missing means no. */
 export function guideCardState(task: GuideTaskFacts, guide: Guide | null, open = false): GuideCardState {
-  if (task.actor !== "diy" || task.isSafetyCritical === true) return "none"
+  if (task.actor !== "diy") return "none"
   const current = guide != null && !!guide.template_fingerprint && guide.template_fingerprint === task.guideFingerprint
   if (guide && current && guide.status === "ready" && guide.phases.length > 0) return "ready"
   if (guide?.status === "hidden") return "none"

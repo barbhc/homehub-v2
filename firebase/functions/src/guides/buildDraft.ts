@@ -24,6 +24,8 @@ export interface BuildDraftInput {
   pages: ManualPageText[]
   /** The pages as one PDF, base64. */
   pdf: string
+  /** A safety-level task: a draft with no caution fails (owner, 2026-12-03). */
+  requireCaution?: boolean
   logFields?: Record<string, unknown>
 }
 
@@ -50,6 +52,7 @@ export async function buildDraft(input: BuildDraftInput): Promise<BuildDraftResu
       sourcePage: input.sourcePage,
       pages: input.pages,
       failures: round > 1 ? failures : undefined,
+      requireCaution: input.requireCaution,
     })
     let candidate: GuideDraft
     try {
@@ -76,6 +79,11 @@ export async function buildDraft(input: BuildDraftInput): Promise<BuildDraftResu
     if (candidate.notNeeded) return { kind: "not_needed", draft: candidate, rounds: round, usage, firstFailures }
 
     failures = checkDraft(candidate, input.pages, { minTokenOverlap: input.minTokenOverlap })
+    // Never a safety job's guide without its warning: silence beats a guide
+    // that skips the one thing the manual said first.
+    if (input.requireCaution && candidate.cautions.length === 0) {
+      failures.push({ where: "cautions", why: "This job carries a safety warning: cautions must quote the maker's warning for it from these pages." })
+    }
     if (failures.length === 0) {
       const r = await input.callTool({
         model: input.checkerModel,

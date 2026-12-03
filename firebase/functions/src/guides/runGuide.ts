@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore"
 import type { GuideDraft, ManualPageText } from "../../../../shared/guides/draft.js"
-import { guideEligibility } from "../../../../shared/guides/eligibility.js"
+import { guideEligibility, requiresCaution } from "../../../../shared/guides/eligibility.js"
 import { templateGuideFingerprint } from "../../../../shared/guides/fingerprint.js"
 import { GUIDE_PROMPT_VERSION, GUIDE_TOOL, MEANING_TOOL, MIN_TEXT_ON_CITED_PAGE, pagesToRead } from "../../../../shared/guides/guidePrompt.js"
 import { storedGuideFields } from "../../../../shared/guides/storedGuide.js"
@@ -124,6 +124,7 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
       sourcePage,
       pages,
       pdf,
+      requireCaution: requiresCaution(tmpl),
       logFields,
     })
     console.info("[guides] draft usage", { ...logFields, kind: built.kind, rounds: built.rounds, usage: built.usage })

@@ -206,7 +206,6 @@ test.describe("step-by-step guide (phone, 390px)", () => {
     ["built from an older version of the task", { stale: true }],
     ["still being prepared", { status: "generating" }],
     ["hidden after reports", { status: "hidden" }],
-    ["on safety-critical work", { safety: true }],
   ] as const) {
     test(`a guide ${what} is never shown, and its address goes back to the task`, async ({ page }) => {
       ids = await seedGuideTask(db, HOME, { prefix: `e2e-guide-${what.split(" ")[0]}`, manualUrl, ...opts })
@@ -331,7 +330,6 @@ test.describe("step-by-step guide where guides are open (phone, 390px)", () => {
 
   for (const [what, opts] of [
     ["a hidden guide", { status: "hidden" }],
-    ["safety-critical work", { safety: true, noGuide: true }],
     ["a task that is not a candidate", { ineligible: true, noGuide: true }],
   ] as const) {
     test(`${what} shows nothing at all`, async ({ page }) => {
@@ -343,6 +341,26 @@ test.describe("step-by-step guide where guides are open (phone, 390px)", () => {
       await expect(page.getByTestId("guide-entry-line")).toHaveCount(0)
     })
   }
+
+  // Owner, 2026-12-03: a safety-level home job (descaling) may get a guide;
+  // its guide opens with the maker's warning. Gas and live electrical work
+  // stay out (the hazardous cases above).
+  test("safety-level home work offers Prepare, and a ready guide shows the maker's warning before the steps", async ({ page }) => {
+    await serveManual(page)
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-safety-prep", manualUrl, safety: true, noGuide: true })
+    await page.goto(`/tasks/${ids.instanceId}`)
+    await expect(page.getByTestId("guide-entry-prepare")).toBeVisible({ timeout: 20_000 })
+    await clearGuideTask(db, ids)
+
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-safety-ready", manualUrl, safety: true })
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    await expect(page.getByTestId("guide-screen")).toBeVisible({ timeout: 20_000 })
+    const caution = page.getByTestId("guide-caution").first()
+    await expect(caution).toBeVisible()
+    const cBox = (await caution.boundingBox())!
+    const sBox = (await page.getByTestId("guide-preview-steps").boundingBox())!
+    expect(cBox.y).toBeLessThan(sBox.y)
+  })
 
   test("'This isn't right' on a step is one tap away and sends that step", async ({ page }) => {
     await serveManual(page)

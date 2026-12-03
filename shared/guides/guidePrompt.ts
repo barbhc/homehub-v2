@@ -156,7 +156,13 @@ export interface GuidePromptInput {
   pages: readonly ManualPageText[]
   /** On the redraft: what the checks found wrong with the first draft. */
   failures?: readonly CheckFailure[]
+  /** A safety-level task: its guide must carry the maker's warning. */
+  requireCaution?: boolean
 }
+
+/** Added to rule 8 for a safety-level task; the check that enforces it is in buildDraft. */
+export const SAFETY_CAUTION_RULE =
+  " This job carries a safety warning in the manual: cautions must hold at least one of the maker's warnings for it from these pages (for example unplugging, hot water or steam), each with its quote. The guide shows them before the first step."
 
 /** The text of the pages, each under its PDF page label. */
 export function labelledPages(pages: readonly ManualPageText[]): string {
@@ -190,7 +196,7 @@ RULES
 5. One action per step, in the manual's order. When the text leaves a button's name blank, the attached PDF page shows its icon: name it by the icon and the page's own label for it ("the minus button, Fan Speed Decrease"), never by a name the manual does not use. When a button or lever is used, add "control": kind, action, the label the person would use ("Button", "Lever down"), holdSeconds when held, times when pressed more than once, together=true on each control pressed at the same time.
 6. When the appliance shows a light once the step has worked, add "indicator" with the light's colour and whether it is steady or blinking. Red is allowed only because it is the appliance's own light.
 7. Group steps into ${L.phasesMin} to ${L.phasesMax} stages ("phases") with a short title and a one-sentence summary. ${L.stepsMin} to ${L.stepsMax} steps in all.
-8. supplies: what to have ready, at most ${L.supplies}. cautions: the maker's warnings for the whole job, at most ${L.cautions}, each with its quote.
+8. supplies: what to have ready, at most ${L.supplies}. cautions: the maker's warnings for the whole job, at most ${L.cautions}, each with its quote.${input.requireCaution ? SAFETY_CAUTION_RULE : ""}
 9. indicators: the appliance's light key from these pages, if there is one, each with what it means. At most ${L.indicators}.
 10. Decide this before writing any step. Count the actions as the manual itself lists them for this task (its numbered steps, or its sentences when they are not numbered), before any splitting under rule 5. A button press or hold, a lever, or a light that belongs to this job counts as a sequence wherever it is on these pages, including resetting a reminder light such as a clean-filter light when the job is done. If that count is under 6 and there is no such sequence, set notNeeded true and leave phases empty: the task's short steps already cover it. Do not split the manual's actions to get past 6.
 11. Never add a step the pages do not support, even a sensible one. Leave a gap rather than guess. Do not include steps for a different task on the same pages.
