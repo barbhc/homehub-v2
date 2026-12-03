@@ -18,7 +18,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { AlertTriangle, BellRingIcon, CheckCircle2, ChevronDownIcon, ChevronUpIcon, Circle, GitBranchIcon, RotateCcw, SlidersHorizontalIcon, Check, BellOff, Pencil, ArrowUpRight } from "lucide-react"
+import { AlertTriangle, BellRingIcon, CheckCircle2, ChevronDownIcon, ChevronUpIcon, Circle, GitBranchIcon, RotateCcw, SlidersHorizontalIcon, Check, BookOpen, Wrench } from "lucide-react"
 import type { ItemUnit, KnowledgeChunk, Json } from "@/integrations/types"
 import { getTaskInstances, type TaskInstanceWithDetails, type TaskSupplyEmbed, type TaskTemplateWithSchedule } from "@/modules/care"
 import { addLibraryTask, dismissLibrarySuggestion, applyLibraryBackstop, archiveTaskTemplate, libraryKeyOf } from "@/modules/care"
@@ -34,9 +34,8 @@ import { reviewBucketFor, isScheduledTask, notifiesPhone, type ReviewBucket } fr
 import { cadenceLabel } from "../../../shared/tasks/cadenceLabel"
 import { getTaskGuidance } from "@/pages/item-detail/utils"
 import { classifyTaskActor } from "@/lib/taskActor"
-import { StepList, InfoBlurb, ManualBlurb } from "@/components/tasks/TaskHowTo"
+import { StepList } from "@/components/tasks/TaskHowTo"
 import { StepsOrProNotice } from "@/components/tasks/StepsOrProNotice"
-import { CautionCallout } from "@/components/tasks/CautionCallout"
 import { useSetupCompletion } from "@/pages/item-detail/useSetupCompletion"
 import { SYMPTOM_TAGS, type ReCheckTrigger } from "@/lib/symptomTaxonomy"
 import { USAGE_TIP_TAG } from "../../../shared/tasks/taxonomy"
@@ -48,6 +47,7 @@ import { WHAT_IS_IT_CHIPS, KIND_CATEGORY } from "@/components/smart-add/identify
 import { ScanningLine } from "@/components/manuals/ScanningLine"
 import type { ManualReading } from "@/lib/manualReviewState"
 import { SupplyRows } from "./SupplyRows"
+import { RowGroup, RowButton } from "./RowGroup"
 import { TemplateGuideCard } from "@/components/guides/TemplateGuideCard"
 import type { TemplateSupply } from "@/integrations/types"
 
@@ -55,6 +55,8 @@ const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)", T
 const TEALD = "var(--hh-teal-deep)", TEAL_WASH = "var(--hh-teal-wash)", CLAY = "var(--hh-clay)"
 const CLAY_SOFT = "var(--hh-clay-soft)", SLATE = "var(--hh-slate)", SLATE_SOFT = "var(--hh-slate-soft)"
 const LINE = "var(--hh-line)"
+/** Snooze · Edit · Open task under Mark done: plain teal text, 44pt tall (HIG). */
+const PLAIN_BTN = "inline-flex min-h-11 items-center px-3.5 text-[0.9375rem] font-medium disabled:opacity-60"
 
 function scheduleTypeOf(t: TaskTemplateWithSchedule): string {
   return t.schedule_rule?.[0]?.schedule_type ?? "as_needed"
@@ -300,6 +302,8 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
     if (kind === "done") setJustDone(res.undone ? null : "saved")
   }
   const [open, setOpen] = useState(!!focused)
+  const [partsOpen, setPartsOpen] = useState(false)
+  const [supplyCount, setSupplyCount] = useState(() => templateSuppliesOf(t).length)
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focused) rowRef.current?.scrollIntoView({ block: "center" })
@@ -414,56 +418,78 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
         <span className="flex w-[14px] shrink-0 justify-center">
           {reminds && <BellRingIcon className="size-[14px]" style={{ color: TEAL }} aria-label="Notifies you" />}
         </span>
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="hit-44 inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[0.78125rem] font-bold" style={{ color: TEAL }}>
-          {open ? "Hide" : "See how"}{open ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+        {/* Open, the arrow alone closes the row: "Hide" beside it said what the
+            arrow already says (owner-approved HIG redesign, 2026-12-02). */}
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={open ? "Hide how-to" : undefined} className="hit-44 inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[0.78125rem] font-bold" style={{ color: TEAL }}>
+          {open ? <ChevronUpIcon className="size-4" /> : <>See how<ChevronDownIcon className="size-4" /></>}
         </button>
       </div>
       {open && (
-        <div className="px-4 pb-4 pt-1.5" style={{ background: SLATE_SOFT }}>
-          <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start">
-            <div className="flex min-w-0 flex-col gap-3">
-              {safetyNote && (
-                <div className="flex items-start gap-2.5 rounded-[12px] border p-3" style={{ background: CLAY_SOFT, borderColor: "color-mix(in srgb, var(--hh-clay) 25%, transparent)" }}>
-                  <AlertTriangle className="mt-px size-4 shrink-0" style={{ color: CLAY }} />
-                  <div className="min-w-0">
-                    <div className="mb-0.5 text-[0.6875rem] font-extrabold uppercase tracking-[0.5px]" style={{ color: CLAY }}>Safety</div>
-                    <div className="text-[0.8125rem] leading-snug" style={{ color: "var(--hh-clay-ink)" }}>{safetyNote}</div>
-                  </div>
-                </div>
+        /* The open row, redesigned with Apple's Human Interface Guidelines
+           (owner, 2026-12-02: "very busy with different colors and fonts …
+           this task looks overwhelming"; mock: guide-lab/hig-row). One font,
+           teal only on what you can tap, no tinted boxes or uppercase labels.
+           Reading order: safety, why, steps, cautions; then the places this
+           task leads (guide, manual, parts) as one grouped list; then the one
+           filled button, Mark done, with Snooze · Edit · Open task as text.
+           One column at every width, capped so lines stay readable. */
+        <div className="px-4 pb-3 pt-0.5" data-testid="row-body">
+          <div className="flex max-w-[640px] flex-col gap-3.5">
+            {safetyNote && (
+              <div className="flex items-start gap-2.5" data-testid="row-safety">
+                <AlertTriangle className="mt-0.5 size-[18px] shrink-0" style={{ color: CLAY }} aria-label="Safety" />
+                <p className="text-[0.9375rem] leading-5" style={{ color: INK }}>{safetyNote}</p>
+              </div>
+            )}
+            {t.justification && <p className="text-[0.9375rem] leading-5" style={{ color: SUB }} data-testid="row-why">{t.justification}</p>}
+            <StepsOrProNotice actor={actor}>
+              {steps.length > 0 ? (
+                <StepList key={instanceId ?? "none"} steps={steps} label="" collapseAfter={4} textClass="text-[0.9375rem] leading-5" />
+              ) : actor === "diy" && !hasManual ? (
+                <p className="text-[0.8125rem] leading-[18px]" style={{ color: SUB }}>Add this item's manual to unlock steps.</p>
+              ) : null}
+            </StepsOrProNotice>
+            {cautions.map((c, i) => (
+              <div key={i} className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 size-[18px] shrink-0" style={{ color: "var(--hh-caution-icon)" }} aria-label="Caution" />
+                <p className="text-[0.9375rem] leading-5" style={{ color: INK }}>{c}</p>
+              </div>
+            ))}
+            <RowGroup testId="row-links">
+              {actor === "diy" && <TemplateGuideCard homeId={homeId} templateId={t.task_template_id} asRow />}
+              {page != null && onOpenManualPage && (
+                <RowButton icon={BookOpen} label="Manual" value={`Page ${page}`} chevron="right" onClick={() => onOpenManualPage(page)} ariaLabel={`Open the manual at page ${page}`} testId="row-manual" />
               )}
-              <StepsOrProNotice
-                actor={actor}
-                /* Item Option B: the part lives with the task that uses it. */
-                between={<SupplyRows homeId={homeId} taskTemplateId={t.task_template_id} supplies={templateSuppliesOf(t)} nextInstanceId={instanceId} />}
-              >
-                {steps.length > 0 ? (
-                  <StepList key={instanceId ?? "none"} steps={steps} />
-                ) : actor === "diy" ? (
-                  <div className="text-[0.84375rem]" style={{ color: SUB }}>
-                    {hasManual ? "Open the manual for step-by-step instructions." : "Add this item's manual to unlock steps."}
-                  </div>
-                ) : null}
-              </StepsOrProNotice>
-              <CautionCallout cautions={cautions} />
-            </div>
-            <div className="flex flex-col gap-3">
-              {t.justification && <InfoBlurb text={t.justification} />}
-              {/* The guide door, beside "From your manual" in the same small
-                  teal form (owner, 2026-12-02: the full card was too big here).
-                  Renders nothing unless this home may have guides and this
-                  task may get one. */}
-              {actor === "diy" && <TemplateGuideCard homeId={homeId} templateId={t.task_template_id} />}
-              {page != null && onOpenManualPage && <ManualBlurb page={page} onOpen={() => onOpenManualPage(page)} />}
-            </div>
+              <RowButton
+                icon={Wrench}
+                label="Parts"
+                value={supplyCount > 0 ? `${supplyCount} saved` : "Add"}
+                chevron={partsOpen ? "down" : "right"}
+                onClick={() => setPartsOpen((v) => !v)}
+                ariaExpanded={partsOpen}
+                testId="row-parts"
+              />
+            </RowGroup>
+            {/* Item Option B: the part lives with the task that uses it — now
+                one tap in, behind the Parts row, rather than always open. */}
+            {partsOpen && (
+              <SupplyRows
+                homeId={homeId}
+                taskTemplateId={t.task_template_id}
+                supplies={templateSuppliesOf(t)}
+                nextInstanceId={instanceId}
+                onChange={(next) => setSupplyCount(next.length)}
+              />
+            )}
           </div>
-          {/* HH-157 (E2): the task's verbs, where the task lives. Mark done owns
-              a line; Snooze · Edit · Open task share the next. A task with no
-              open instance (nothing scheduled) keeps only Edit. */}
+          {/* HH-157 (E2): the task's verbs, where the task lives. Mark done is
+              the one filled button; Snooze · Edit · Open task are text. A task
+              with no open instance (nothing scheduled) keeps only Edit. */}
           {(instanceId || onEditTask) && (
-            <div className="mt-3 flex flex-col gap-2" data-testid="row-actions">
+            <div className="mt-4 flex max-w-[640px] flex-col gap-1" data-testid="row-actions">
               {instanceId && onMarkDone && (
                 justDone ? (
-                  <div className="flex items-center gap-2 rounded-[12px] border px-3 py-2.5 text-[0.8125rem]" style={{ background: TEAL_WASH, borderColor: "color-mix(in srgb, var(--hh-teal) 25%, transparent)", color: "var(--hh-teal-deep)" }} data-testid="row-done">
+                  <div className="flex items-center gap-2 rounded-[12px] border px-3 py-2.5 text-[0.9375rem]" style={{ background: TEAL_WASH, borderColor: "color-mix(in srgb, var(--hh-teal) 25%, transparent)", color: "var(--hh-teal-deep)" }} data-testid="row-done">
                     <CheckCircle2 className="size-4 shrink-0" style={{ color: TEAL }} />
                     <span><b>Done today.</b>{justDone === "saved" && due ? ` Next one lands ${landsPhrase(duePhraseOf(t, due))}.` : ""}</span>
                   </div>
@@ -472,31 +498,27 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
                     type="button"
                     onClick={() => void runAction("done")}
                     disabled={actBusy !== null}
-                    className="flex w-full items-center justify-center gap-2 rounded-[11px] py-2.5 text-[0.84375rem] font-bold text-white disabled:opacity-60"
-                    style={{ background: "var(--hh-teal-fill)" }}
+                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] text-[1.0625rem] font-semibold disabled:opacity-60"
+                    style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
                   >
-                    <Check className="size-4" strokeWidth={2.6} />{actBusy === "done" ? "Marking done…" : "Mark done"}
+                    <Check className="size-[18px]" strokeWidth={2.6} />{actBusy === "done" ? "Marking done…" : "Mark done"}
                   </button>
                 )
               )}
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap justify-center gap-x-1">
                 {instanceId && onSnooze && (
-                  <button type="button" onClick={() => void runAction("snooze")} disabled={actBusy !== null} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold disabled:opacity-60" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <BellOff className="size-3.5" />{actBusy === "snooze" ? "Snoozing…" : "Snooze"}
+                  <button type="button" onClick={() => void runAction("snooze")} disabled={actBusy !== null} className={PLAIN_BTN} style={{ color: TEAL }}>
+                    {actBusy === "snooze" ? "Snoozing…" : "Snooze"}
                   </button>
                 )}
                 {onEditTask && (
-                  <button type="button" onClick={onEditTask} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <Pencil className="size-3.5" />Edit
-                  </button>
+                  <button type="button" onClick={onEditTask} className={PLAIN_BTN} style={{ color: TEAL }}>Edit</button>
                 )}
                 {instanceId && onOpenTask && (
-                  <button type="button" onClick={() => onOpenTask(instanceId)} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <ArrowUpRight className="size-3.5" />Open task
-                  </button>
+                  <button type="button" onClick={() => onOpenTask(instanceId)} className={PLAIN_BTN} style={{ color: TEAL }}>Open task</button>
                 )}
               </div>
-              {actError && <div role="alert" className="text-[0.78125rem] font-medium" style={{ color: CLAY }}>{actError}</div>}
+              {actError && <div role="alert" className="text-[0.8125rem] font-medium" style={{ color: CLAY }}>{actError}</div>}
             </div>
           )}
         </div>

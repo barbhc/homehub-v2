@@ -28,15 +28,25 @@ const TEAL = "var(--hh-teal)", TEALD = "var(--hh-teal-deep)", SUB = "var(--hh-su
  * and a circle you can tick means exactly one thing too. Order is carried by
  * vertical position, which is what a list is for.
  */
-export function StepList({ steps, label = "Steps" }: { steps: string[]; label?: string }) {
+export function StepList({ steps, label = "Steps", collapseAfter, textClass = "text-[0.875rem] leading-relaxed" }: {
+  steps: string[]
+  label?: string
+  /** Show only the first N steps, then "Show M more steps" (the appliance page's open row). */
+  collapseAfter?: number
+  textClass?: string
+}) {
   const [done, setDone] = useState<number[]>([])
+  const [all, setAll] = useState(false)
   if (steps.length === 0) return null
   const flip = (i: number) => setDone((x) => (x.includes(i) ? x.filter((n) => n !== i) : [...x, i]))
+  // A list one step longer than the cut shows whole: "Show 1 more step" saves nothing.
+  const cut = collapseAfter != null && !all && steps.length > collapseAfter + 1 ? collapseAfter : steps.length
+  const hidden = steps.length - cut
   return (
     <div>
       {label && <div className="mb-2.5 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: SUB }}>{label}</div>}
       <ol className="flex flex-col gap-2.5">
-        {steps.map((s, i) => {
+        {steps.slice(0, cut).map((s, i) => {
           const on = done.includes(i)
           return (
             <li key={i}>
@@ -55,7 +65,7 @@ export function StepList({ steps, label = "Steps" }: { steps: string[]; label?: 
                   />
                 </span>
                 <span
-                  className="flex-1 pt-0.5 text-[0.875rem] leading-relaxed text-pretty"
+                  className={`flex-1 pt-0.5 text-pretty ${textClass}`}
                   style={{ color: on ? FAINT : INK, textDecoration: on ? "line-through" : "none" }}
                 >
                   {s}
@@ -65,6 +75,11 @@ export function StepList({ steps, label = "Steps" }: { steps: string[]; label?: 
           )
         })}
       </ol>
+      {hidden > 0 && (
+        <button type="button" onClick={() => setAll(true)} className="hit-44 mt-1 text-[0.9375rem] font-medium" style={{ color: TEAL }} data-testid="steps-more">
+          Show {hidden} more {hidden === 1 ? "step" : "steps"}
+        </button>
+      )}
     </div>
   )
 }

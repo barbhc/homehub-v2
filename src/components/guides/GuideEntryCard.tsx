@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom"
 import { ArrowRightIcon, InfoIcon, ListChecksIcon, LoaderCircleIcon } from "lucide-react"
 import type { Guide } from "@/integrations/types"
-import { guideBlurb, type GuideCardState } from "@/modules/guides"
+import { flatSteps, guideBlurb, type GuideCardState } from "@/modules/guides"
+import { RowButton, RowLink, RowStatic } from "@/components/item-care/RowGroup"
 import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
 
 /**
@@ -141,4 +142,78 @@ export function GuideEntryCard({
       )}
     </div>
   )
+}
+
+/**
+ * The guide as one row of the appliance page's grouped list (owner,
+ * 2026-12-02: "design it again using the apple-human-interface skill"). The
+ * same states and promises as the card above: nothing is built until the tap,
+ * and the guide opens only from "N steps". A job that doesn't need a guide, or
+ * a manual Homehub can't read, shows no row at all: the list holds only places
+ * that lead somewhere.
+ */
+export function GuideRow({
+  state,
+  guide,
+  guidePath,
+  onPrepare,
+  sending = false,
+  error = null,
+}: {
+  state: GuideCardState
+  guide: Guide | null
+  guidePath: string
+  onPrepare?: () => void
+  sending?: boolean
+  error?: string | null
+}) {
+  if (state === "none" || state === "not_needed" || state === "unreadable") return null
+
+  const note =
+    error && (state === "prepare" || state === "failed")
+      ? error
+      : state === "preparing"
+        ? "About a minute. You can leave this page."
+        : state === "failed"
+          ? "Homehub couldn't build one it trusts. The steps here still apply."
+          : null
+  const label = (
+    <>
+      Step-by-step guide
+      {note && (
+        <span className="mt-0.5 block text-[0.8125rem] leading-[18px]" style={{ color: SUB }} role="status" data-testid={error ? "guide-entry-error" : "guide-entry-blurb"}>
+          {note}
+        </span>
+      )}
+    </>
+  )
+
+  let row
+  if (state === "ready" && guide) {
+    const n = flatSteps(guide).length
+    row = <RowLink icon={ListChecksIcon} to={guidePath} state={{ fromTask: true }} label={label} value={`${n} steps`} chevron="right" testId="guide-entry-open" ariaLabel={`Open the guide, ${n} steps`} />
+  } else if (state === "preparing" || sending) {
+    row = (
+      <RowStatic
+        icon={ListChecksIcon}
+        label={label}
+        value="Preparing"
+        trailing={<LoaderCircleIcon className="size-4 shrink-0 animate-spin motion-reduce:animate-none" style={{ color: TEAL }} aria-hidden />}
+        testId="guide-entry-preparing"
+      />
+    )
+  } else {
+    row = (
+      <RowButton
+        icon={ListChecksIcon}
+        label={label}
+        value={state === "failed" ? "Try again" : "Prepare"}
+        valueTone="action"
+        onClick={() => onPrepare?.()}
+        testId="guide-entry-prepare"
+        ariaLabel={state === "failed" ? "Try again: prepare the guide" : "Prepare the guide"}
+      />
+    )
+  }
+  return <div data-testid="guide-entry" data-state={state}>{row}</div>
 }

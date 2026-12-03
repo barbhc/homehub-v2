@@ -404,9 +404,20 @@ test.describe("step-by-step guide on the appliance page", () => {
       await expect(card(page)).toHaveCount(0)
       await openRow(page)
       await expect(card(page)).toHaveAttribute("data-state", "prepare", { timeout: 20_000 })
-      await expect(page.getByTestId("guide-entry-prepare")).toHaveText("Prepare the guide")
+      // The guide is one row of the grouped list (HIG redesign, mock
+      // guide-lab/hig-row): label left, the one action word right.
+      const prepare = page.getByTestId("guide-entry-prepare")
+      await expect(prepare).toHaveAccessibleName("Prepare the guide")
+      await expect(prepare).toContainText("Step-by-step guide")
+      await expect(prepare).toContainText("Prepare")
+      await expect(page.getByTestId("row-links").getByTestId("guide-entry")).toHaveCount(1)
       expect(asked).toHaveLength(0)
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/appliance-prepare-${label}.png`, fullPage: false })
+      // The tap asks once and the row says it is preparing, without opening anything.
+      await prepare.click()
+      await expect(page.getByTestId("guide-entry-preparing")).toBeVisible({ timeout: 10_000 })
+      expect(asked).toHaveLength(1)
+      await expect(page.getByTestId("guide-entry-open")).toHaveCount(0)
     })
   }
 
@@ -417,6 +428,7 @@ test.describe("step-by-step guide on the appliance page", () => {
     await page.goto(`/items/${ids.itemId}`)
     await openRow(page)
     await expect(page.getByTestId("guide-entry-open")).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId("guide-entry-open")).toContainText(/\d+ steps/)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/appliance-ready-phone.png` })
     await page.getByTestId("guide-entry-open").click()
     await expect(page).toHaveURL(new RegExp(`/guides/${ids.templateId}$`))
