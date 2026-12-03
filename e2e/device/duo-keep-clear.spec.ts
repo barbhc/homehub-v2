@@ -1199,6 +1199,110 @@ for (const setup of SETUPS) {
       })
     }
 
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, setup.pose, `${setup.name} ${path}`)
+      }
+      const itemReady = (p: Page) => rightPage(p).getByRole("button", { name: /^Rename Carrier Infinity Furnace/ }).filter(visible).first()
+
+      test(`${setup.name}: Items pair (O5, O6, O7, O9; search and sort survive)`, async ({ page }) => {
+        await start(page, "/inventory")
+        await expect(PAGE_READY.items(page)).toBeVisible({ timeout: 20_000 })
+        // O5 /inventory: Items on the left, the empty state on the right, Items lit.
+        await expect(rightPage(page).getByText("Choose an item to see it here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Items")
+        await expect(marked(page)).toHaveCount(0)
+        // O6: search text and sort survive opening an item, in the same list.
+        const search = leftPage(page).getByPlaceholder(/^Search \d+ items/).filter(visible).first()
+        await search.fill("furnace")
+        await leftPage(page).getByRole("button", { name: "Type", exact: true }).filter(visible).first().click()
+        await search.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        await leftPage(page).getByRole("link", { name: /Carrier Infinity Furnace/ }).filter(visible).first().click()
+        await page.waitForURL(/\/items\/furnace$/, { timeout: 15_000 })
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(search, "O6: the search text").toHaveValue("furnace")
+        expect(await search.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "O6: the same list, not a new one").toBe(true)
+        const typeOn = await leftPage(page).getByRole("button", { name: "Type", exact: true }).filter(visible).first()
+          .evaluate((el) => (el as HTMLElement).style.background)
+        expect(typeOn, "O6: the sort").toContain("--hh-teal-wash")
+        // O7 / O9.
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toHaveAttribute("href", "/items/furnace")
+        await expect(lit(page)).toHaveAccessibleName("Items")
+        // Back: the empty state, nothing marked; the search is still there.
+        await page.goBack()
+        await expect(rightPage(page).getByText("Choose an item to see it here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+        await expect(search).toHaveValue("furnace")
+      })
+
+      test(`${setup.name}: Items pair — ?view= beside an open item; review sheet opens once`, async ({ page }) => {
+        await start(page, "/items/furnace")
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(PAGE_READY.items(page)).toBeVisible({ timeout: 20_000 })
+        await itemReady(page).evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // Warranties on the left with the item open: ?view= is written onto the
+        // item's URL (a replace), the item stays, the same node.
+        const tabs = leftPage(page).getByRole("tablist", { name: "Items view" }).filter(visible).first()
+        await tabs.getByRole("tab", { name: "Warranties" }).click()
+        await page.waitForURL(/\/items\/furnace\?view=warranties$/, { timeout: 10_000 })
+        await expect(tabs.getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-selected", "true")
+        expect(await itemReady(page).evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the item page is not remounted").toBe(true)
+        // The item page's own parameter shares the query string: both hold.
+        await gotoStable(page, "/items/furnace?view=warranties&task=none")
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(tabs.getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-selected", "true")
+        await tabs.getByRole("tab", { name: "Items" }).click()
+        await page.waitForURL((u) => u.pathname === "/items/furnace" && u.searchParams.get("task") === "none" && !u.searchParams.has("view"), { timeout: 10_000 })
+        await expect(itemReady(page)).toBeVisible()
+        // The item page's add-manual dialog opens once.
+        const section = rightPage(page).getByRole("button", { name: /^Manuals & References/ }).filter(visible).first()
+        if ((await section.getAttribute("aria-expanded").catch(() => null)) === "false") await section.click()
+        await rightPage(page).getByRole("button", { name: "Add another manual" }).filter(visible).first().click()
+        await expect(page.getByRole("dialog", { name: "Add the manual" }).filter(visible)).toHaveCount(1, { timeout: 10_000 })
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(1)
+        await page.keyboard.press("Escape")
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(0)
+        // The item page's review sheet opens once.
+        await gotoStable(page, "/items/microwave")
+        await rightPage(page).getByRole("button", { name: /Review/ }).filter(visible).first().click()
+        await expect(page.getByRole("button", { name: /Go through them one by one/ }).filter(visible)).toHaveCount(1, { timeout: 20_000 })
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(1)
+      })
+
+      test(`${setup.name}: Items pair — the manual dock opens on the right page`, async ({ page }) => {
+        await putFurnacePdf()
+        try {
+          await start(page, "/items/furnace")
+          await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+          await page.goto("/items/furnace?manualPage=12")
+          await dockSettled(page)
+          const close = page.getByRole("button", { name: "Close manual" }).filter(visible)
+          await expect(close).toHaveCount(1)
+          const r = (await rightPage(page).boundingBox())!
+          const dock = (await close.evaluate((el) => {
+            let n: HTMLElement | null = el as HTMLElement
+            while (n && getComputedStyle(n).position !== "fixed") n = n.parentElement
+            const b = (n ?? (el as HTMLElement)).getBoundingClientRect()
+            return { x: b.left, w: b.width }
+          }))
+          expect(dock.x, "the dock starts at the right page").toBeGreaterThanOrEqual(r.x - 0.5)
+          expect(dock.x + dock.w, "the dock ends at the right page").toBeLessThanOrEqual(r.x + r.width + 0.5)
+          await expect(PAGE_READY.items(page)).toBeVisible()
+        } finally {
+          await removeFurnacePdf()
+        }
+      })
+    }
+
     // U1: one full page — the bottom tab bar IS VISIBLE, the side column is
     // NOT RENDERED, the document is the only page scroller.
     if (setup.pose === "upright") test(`${setup.name}: one full page (U1)`, async ({ page }) => {
