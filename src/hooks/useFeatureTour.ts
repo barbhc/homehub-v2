@@ -14,13 +14,15 @@ import { getDuoPose } from "@/duo/duoPose"
  * don't cover the icon they're pointing to.
  */
 function adaptStepsForViewport(steps: TourStep[]): TourStep[] {
-  const isMobile = typeof window !== "undefined"
-    && window.matchMedia("(max-width: 767px)").matches
-  if (!isMobile) return steps
-  // iPhone Duo, closed or Split View: the anchors are in the side column, so
-  // the popover floats beside it, toward the content (docs/duo/iphone-duo-spec.md 2.3).
+  // iPhone Duo, closed, Split View or open: the anchors are in the side
+  // column, so the popover floats beside it, toward the content
+  // (docs/duo/iphone-duo-spec.md 2.3). The open phone is 951 wide but two
+  // phone pages, so it answers "phone" here too (r2r3 spec 2.3).
   const pose = getDuoPose()
-  const side = pose === "compactR" ? "left" : pose === "compactL" ? "right" : "top"
+  const isMobile = pose === "open" || (typeof window !== "undefined"
+    && window.matchMedia("(max-width: 767px)").matches)
+  if (!isMobile) return steps
+  const side = pose === "compactR" || pose === "open" ? "left" : pose === "compactL" ? "right" : "top"
   return steps.map((s) => ({
     ...s,
     popover: s.popover ? { ...s.popover, side, align: "center" } : s.popover,

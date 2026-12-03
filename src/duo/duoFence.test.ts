@@ -135,3 +135,33 @@ describe("Duo fence — no Duo style can reach another device", () => {
   })
 })
 
+/**
+ * Page-width media (docs/duo/iphone-duo-spec-r2r3.md 2.3). The open phone
+ * switches off CSS min-width rules; JavaScript width queries are separate, so
+ * each one is classified by name, and nothing may ask the opposite question
+ * (a max-width rule this module would never turn on).
+ */
+describe("Duo fence — width queries are classified for the open phone", () => {
+  const src = walk(join(ROOT, "src")).filter((p) => /\.(tsx?|css)$/.test(p) && !/\.test\.tsx?$/.test(p))
+  /** Every matchMedia call with a width condition. The open phone answers
+   *  "phone" for the first (useFeatureTour reads the pose); the second is
+   *  64rem, never matched in the open pose's width range (≤ 1000). */
+  const CLASSIFIED = ["src/hooks/useFeatureTour.ts", "src/hooks/useIsDesktop.ts"]
+
+  it("every width matchMedia call is on the named list", () => {
+    const callers = src
+      .filter((p) => {
+        const text = read(p)
+        if (!/matchMedia\(/.test(text)) return false
+        // A width condition in the call itself, or a named constant it uses.
+        return /matchMedia\(\s*["'`]\([^"'`]*width/.test(text) || /matchMedia\(\s*[A-Z_]+\s*\)/.test(text) && /\((min|max)-width/.test(text)
+      })
+      .map((p) => relative(ROOT, p))
+    expect(callers.sort()).toEqual(CLASSIFIED)
+  })
+
+  it("no max-sm: / max-md: class and no max-width media rule in src", () => {
+    const offenders = src.filter((p) => /\bmax-(sm|md):|@media[^{]*(max-width|width\s*<)/.test(read(p))).map((p) => relative(ROOT, p))
+    expect(offenders).toEqual([])
+  })
+})

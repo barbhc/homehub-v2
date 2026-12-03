@@ -44,7 +44,7 @@ export function DuoPairLayout({ lists, preload }: {
   // On the Duo (any pose), fetch the three list chunks ahead of need, so an
   // unfold at a detail URL does not wait on the left list (spec 2.5).
   useEffect(() => {
-    if (pose) for (const p of preload) void p().catch(() => {})
+    if (pose) for (const p of preload) void p().catch((e: unknown) => console.warn("duo: a list chunk did not preload; it loads when shown", e))
   }, [pose, preload])
 
   // The window does not scroll in `open`: a non-POP navigation to a new

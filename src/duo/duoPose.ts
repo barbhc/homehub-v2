@@ -16,6 +16,8 @@
  * React; `installDuoPose` wires it to the page.
  */
 
+import { setPageMedia } from "./pageMedia"
+
 export type DuoPose = "compactR" | "compactL" | "open" | "upright"
 
 export interface DuoReading {
@@ -199,6 +201,9 @@ export function installDuoPose(): () => void {
       installedPose = pose
       if (pose) root.setAttribute("data-duo", pose)
       else root.removeAttribute("data-duo")
+      // The open phone is two phone pages: its sm:/md: width rules go off in
+      // this same task, before anyone is told (r2r3 spec 2.3).
+      setPageMedia(pose === "open")
       for (const cb of listeners) cb()
     },
     isFieldFocused: () => {
@@ -244,6 +249,7 @@ export function installDuoPose(): () => void {
     tracker.dispose()
     container.remove()
     root.removeAttribute("data-duo")
+    setPageMedia(false)
     installedPose = null
   }
 }
