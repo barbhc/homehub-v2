@@ -421,3 +421,9 @@ html[data-duo] [data-slot="select-content"] [data-radix-select-viewport] {
 html[data-duo] [data-slot="dropdown-menu-content"] {
   max-width: var(--radix-dropdown-menu-content-available-width);
 }
+/* A modal Radix menu or select turns the page's pointer events off (an
+   inline style on <body>) so a tap outside only closes it. The column turns
+   its own back on (above), so follow the page while one is open. */
+html[data-duo] body[style*="pointer-events: none"] [data-duo-column] > * {
+  pointer-events: none;
+}

@@ -127,7 +127,7 @@ const SETUPS: DuoSetup[] = [
       { name: "page gutter", x: 443.5, y: 0, w: 64, h: 669 },
     ],
     column: { x: 867, w: 84 },
-    skipCeiling: 60, // provisional (R3-1); measured and named on the row that turns the setup green
+    skipCeiling: 41, // measured on R3-4: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock
     zones: {
       left: { x: 0, y: 58, w: 443.5, h: 611 },
       right: { x: 507.5, y: 58, w: 359.5, h: 611 },
@@ -389,6 +389,9 @@ const EXTRA_STATES: GateState[] = [
     name: "ui dropdown open",
     open: async (p) => {
       await page("item page").open(p)
+      // The Manuals section can open collapsed (it remembers); open it first.
+      const section = p.getByRole("button", { name: /^Manuals & References/ }).filter(visible).first()
+      if ((await section.getAttribute("aria-expanded").catch(() => null)) === "false") await section.click()
       await p.getByRole("button", { name: "Manual actions" }).filter(visible).first().click()
     },
     mustShow: (p) => p.getByRole("menu").filter(visible).first(),
@@ -577,6 +580,9 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
 
       const judgeOne = (el: Element) => {
         if (hidden(el)) return
+        // A full-window backdrop that is itself a button (a hand-rolled
+        // sheet's "tap outside to close") is a scrim: full-bleed on purpose.
+        if (scrimOf(el) === el) return
         const s = seen.get(el) ?? { judged: false }
         seen.set(el, s)
         const box = clipped(el)

@@ -16,8 +16,10 @@ const M = 8 // breathing room inside the bound
 
 export function duoCollisionPadding(pose: DuoPose | null): CollisionPadding | undefined {
   if (!pose) return undefined
-  if (pose === "compactR") return { top: M, right: 84 + M, bottom: M, left: M } // the camera column (spec section 1)
-  if (pose === "compactL") return { top: M, right: M, bottom: M, left: 84 + M } // the left column strip
+  // Compact: the column (84) on one side, the 13.5 fold sliver on the other
+  // in Split View (release 1 spec section 1; on the closed phone it is margin).
+  if (pose === "compactR") return { top: M, right: 84 + M, bottom: M, left: 13.5 + M }
+  if (pose === "compactL") return { top: M, right: 13.5 + M, bottom: M, left: 84 + M }
   if (pose === "upright") return { top: 82 + M, right: M, bottom: M, left: M } // the camera block's height (section 1)
   const rightOpen =
     typeof document !== "undefined" && !!document.querySelector('[data-duo-page="right"] > :not([data-duo-empty])')
