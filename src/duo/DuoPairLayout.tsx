@@ -24,8 +24,7 @@ import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection 
  */
 export function DuoPairLayout({ lists, importers }: {
   lists: Record<PairSection, ComponentType>
-  /** Each list chunk's importer: fetched ahead of need on the Duo, and what
-   *  the list's boundary waits on everywhere else (SuspendUp). */
+  /** Each list chunk's importer, fetched ahead of need on the Duo. */
   importers: Record<PairSection, () => Promise<unknown>>
 }) {
   const location = useLocation()
@@ -62,14 +61,14 @@ export function DuoPairLayout({ lists, importers }: {
   // first pose was written remounted the list: a Deep Clean setup started in
   // Split View left reset itself). On the Duo the boundary's fallback is
   // nothing, so a list chunk still loading blanks the left page, never the
-  // whole app. Everywhere else its fallback suspends on the same chunk, which
-  // hands the wait to the app-level fallback exactly as on main.
+  // whole app. Everywhere else its fallback is the app's own full-window
+  // "Loading…", as on main (ListLoading).
   const duo = pose !== null
   return (
     <>
       <div className="contents" data-duo-page="left">
         {showList && List && (
-          <Suspense fallback={duo ? null : <SuspendUp load={importers[section!]} />}>
+          <Suspense fallback={duo ? null : <ListLoading />}>
             <List key={section} />
           </Suspense>
         )}
@@ -81,17 +80,12 @@ export function DuoPairLayout({ lists, importers }: {
   )
 }
 
-const waits = new WeakMap<() => Promise<unknown>, { done: boolean; p: Promise<void> }>()
-/** A fallback that itself suspends, so the wait goes to the boundary above. A
- *  failed load resolves here and is left to the list's own lazy loader. */
-function SuspendUp({ load }: { load: () => Promise<unknown> }) {
-  let w = waits.get(load)
-  if (!w) {
-    const entry = { done: false, p: load().catch(() => undefined).then(() => { entry.done = true }) }
-    w = entry
-    waits.set(load, w)
-  }
-  // A thrown thenable is how a fallback suspends to the boundary above.
-  if (!w.done) throw w.p
-  return null
+/**
+ * Off the Duo, a list chunk still loading shows what main shows: the app's
+ * full-window "Loading…" (App.tsx's route fallback). Main shows it in place of
+ * the whole tree; here the tree stays and the same screen covers it, in the
+ * page colour, so nothing around it shows through.
+ */
+function ListLoading() {
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background">Loading…</div>
 }
