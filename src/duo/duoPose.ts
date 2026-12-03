@@ -146,6 +146,14 @@ export function getDuoPose(): DuoPose | null {
   return installedPose
 }
 
+/** True when the installer runs: the native iPhone shell, the only place a
+ *  pose can ever be written. Known before the first render (main.tsx calls
+ *  the installer first), so a tree may key on it without ever changing. */
+let candidate = false
+export function duoCandidate(): boolean {
+  return candidate
+}
+
 /** For `useSyncExternalStore`. A no-op anywhere the installer did not install. */
 export function subscribeDuoPose(cb: () => void): () => void {
   listeners.add(cb)
@@ -168,6 +176,7 @@ export function installDuoPose(): () => void {
   ) {
     return () => {}
   }
+  candidate = true
   const root = document.documentElement
 
   // Two hidden probes whose WIDTH is the inset: a ResizeObserver fires on a
@@ -251,5 +260,6 @@ export function installDuoPose(): () => void {
     root.removeAttribute("data-duo")
     setPageMedia(false)
     installedPose = null
+    candidate = false
   }
 }

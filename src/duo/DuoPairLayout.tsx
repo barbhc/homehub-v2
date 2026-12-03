@@ -1,6 +1,7 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from "react"
+import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from "react"
 import { Outlet, useLocation, useNavigationType } from "react-router-dom"
 import { useDuoPose } from "./useDuoPose"
+import { duoCandidate } from "./duoPose"
 import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection } from "./pairSection"
 
 /**
@@ -56,21 +57,24 @@ export function DuoPairLayout({ lists, importers }: {
     if (open && navType !== "POP" && !isList) right.current?.scrollTo?.(0, 0)
   }, [open, navType, isList, location.pathname])
 
-  // The list sits in its own Suspense boundary on EVERY device, so the tree
-  // is the same before and after a pose arrives (a boundary added when the
-  // first pose was written remounted the list: a Deep Clean setup started in
-  // Split View left reset itself). On the Duo the boundary's fallback is
-  // nothing, so a list chunk still loading blanks the left page, never the
-  // whole app. Everywhere else its fallback is the app's own full-window
-  // "Loading…", as on main (ListLoading).
+  // In the native iPhone shell (the only place a pose can be written) the
+  // list sits in its own Suspense boundary from the first render, so the tree
+  // is the same before and after a pose arrives: a boundary added when the
+  // first pose was written remounted the list (a Deep Clean setup started in
+  // Split View left reset itself; the --duo identity proof found it). With a
+  // pose its fallback is nothing, so a list chunk still loading blanks the
+  // left page, never the whole app; without one it is the app's own
+  // full-window "Loading…". Everywhere else there is no boundary: main's tree.
+  const boundary = duoCandidate()
+  const Wrap = boundary ? Suspense : Fragment
   const duo = pose !== null
   return (
     <>
       <div className="contents" data-duo-page="left">
         {showList && List && (
-          <Suspense fallback={duo ? null : <ListLoading />}>
+          <Wrap {...(boundary ? { fallback: duo ? null : <ListLoading /> } : {})}>
             <List key={section} />
-          </Suspense>
+          </Wrap>
         )}
       </div>
       <div className="contents" data-duo-page="right" ref={right}>
@@ -81,9 +85,9 @@ export function DuoPairLayout({ lists, importers }: {
 }
 
 /**
- * Off the Duo, a list chunk still loading shows what main shows: the app's
- * full-window "Loading…" (App.tsx's route fallback). Main shows it in place of
- * the whole tree; here the tree stays and the same screen covers it, in the
+ * In the native shell with no pose (an ordinary iPhone, or a Duo before its
+ * first pose), a list chunk still loading shows what main shows: the app's
+ * full-window "Loading…" (App.tsx's route fallback), over the tree, in the
  * page colour, so nothing around it shows through.
  */
 function ListLoading() {
