@@ -19,6 +19,32 @@ html[data-duo="compactL"] {
   --duo-col-r: 0px;
   --duo-col-l: 84px; /* the side column moves to the left edge (spec section 1) */
 }
+/* The open phone (r2r3 spec 2.6): the same two properties, one value per
+   page. A layer in the React tree inherits its page's; a portalled layer
+   inherits <html>'s — the right page when something is open there, else
+   the left (RULING: a sheet opened from the left list while a task is open
+   shows over the task; following the opener is L4). */
+html[data-duo="open"] {
+  --duo-col-l: 0px; /* the left page starts at the window's edge */
+  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
+  --duo-layer-top: 58px; /* the header row: under it, clear of the inner camera */
+}
+html[data-duo="open"]:has([data-duo-page="right"] > :not([data-duo-empty])),
+html[data-duo="open"] [data-duo-page="right"] {
+  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-r: 84px; /* the column strip */
+}
+/* In the tree, the left page's layers keep the left page's values whatever
+   <html> says (<main> is the left page on a screen with no pair). */
+html[data-duo="open"] [data-duo-main],
+html[data-duo="open"] [data-duo-page="left"] {
+  --duo-col-l: 0px;
+  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
+  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-r: 84px; /* the column strip */
+}
 
 html[data-duo^="compact"] {
   /* Rule 3: the bottom tab bar is not rendered, so it takes no height. The
@@ -39,7 +65,8 @@ html[data-duo^="compact"] #root {
    A fixed surface that spans the width (`fixed inset-x-0 …`) carries the
    `data-duo-span` hook and ends at the column. Full-window scrims carry no
    hook and stay full-bleed on purpose. */
-html[data-duo^="compact"] [data-duo-span] {
+html[data-duo^="compact"] [data-duo-span],
+html[data-duo="open"] [data-duo-span] {
   left: var(--duo-col-l, 0px);
   right: var(--duo-col-r, 0px);
   /* A panel that is also `w-full max-w-[460px] mx-auto` would otherwise keep
@@ -50,27 +77,36 @@ html[data-duo^="compact"] [data-duo-span] {
    sheet spans the clear area; a side sheet is offset by the column on its
    own side. */
 html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="top"],
-html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="bottom"] {
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="bottom"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="bottom"] {
   left: var(--duo-col-l, 0px);
   right: var(--duo-col-r, 0px);
 }
-html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="right"] {
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"] {
   right: var(--duo-col-r, 0px);
 }
-html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="left"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
   left: var(--duo-col-l, 0px);
 }
 /* Centred layers (the shared ui/dialog, Ask's "Answer saved" toast): centre
    on the clear area and cap the width so a full-width one ends at the column.
-   32px is the dialog's own margin (max-w-[calc(100%-32px)]); 84 is the column. */
+   32px is the dialog's own margin (max-w-[calc(100%-32px)]); the two column
+   properties sum to the column's 84 in the compact poses, and to everything
+   outside the page in the open one (r2r3 spec 2.6). */
 html[data-duo^="compact"] [data-slot="dialog-content"],
-html[data-duo^="compact"] [data-duo-centre] {
+html[data-duo="open"] [data-slot="dialog-content"],
+html[data-duo^="compact"] [data-duo-centre],
+html[data-duo="open"] [data-duo-centre] {
   left: calc(50% + (var(--duo-col-l, 0px) - var(--duo-col-r, 0px)) / 2);
-  max-width: calc(100% - 32px - 84px);
+  max-width: calc(100% - 32px - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
 }
 /* The manual dock (ManualDockPanel) positions itself with an INLINE style
    (left: 0; right: 0 on phones), which only !important can override. */
-html[data-duo^="compact"] [data-duo-dock] {
+html[data-duo^="compact"] [data-duo-dock],
+html[data-duo="open"] [data-duo-dock] {
   left: var(--duo-col-l, 0px) !important;
   right: var(--duo-col-r, 0px) !important;
 }
@@ -113,14 +149,16 @@ html[data-duo="compactL"] [data-duo-sheet-close] {
    Clean session footer) come down flush with the bottom of the screen and
    paint their own background through the home-bar inset, controls above it.
    Their height (usePageBar) then includes the inset. */
-html[data-duo^="compact"] [data-duo-bar] {
+html[data-duo^="compact"] [data-duo-bar],
+html[data-duo="open"] [data-duo-bar] {
   bottom: 0;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 /* The UndoBar floats; it sat 11.5px above the tab bar. With no tab bar it
    stands 12px above the home-bar inset, or above a page's own bar (whose
    height already includes the inset). Its bottom is an INLINE style. */
-html[data-duo^="compact"] [data-duo-undo] {
+html[data-duo^="compact"] [data-duo-undo],
+html[data-duo="open"] [data-duo-undo] {
   bottom: calc(12px + max(env(safe-area-inset-bottom), var(--hh-page-bar-h, 0px))) !important;
 }
 
@@ -340,4 +378,46 @@ html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
 /* Ask fills its page instead of the window (ChatPage's 100dvh − 48). */
 html[data-duo="open"] [data-duo-fill] {
   height: 100%;
+}
+
+
+/* ── The open phone: layers stay on one page (r2r3 spec 2.6) ────────────────
+   The release 1 rules above, widened to `open`, move every spanning and
+   centred layer onto its page. What only the open phone needs: nothing
+   reaches into the 58 header row (the inner camera hangs over the right
+   page's top), and a side sheet is no wider than its page. */
+html[data-duo="open"] [data-duo-span],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="bottom"],
+html[data-duo="open"] [data-slot="dialog-content"] {
+  max-height: calc(100dvh - var(--duo-layer-top, 0px));
+}
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  top: var(--duo-layer-top, 0px);
+}
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  height: auto;
+  bottom: 0;
+  max-width: calc(100vw - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
+}
+html[data-duo="open"] [data-duo-dock] {
+  max-height: calc(100dvh - var(--duo-layer-top, 0px)) !important;
+}
+
+/* Radix menus and selects on the Duo (every pose): they place themselves
+   beside their trigger, bounded by the column strip and the page through
+   collisionPadding (src/duo/layerBounds.ts); here they are no wider than the
+   room that leaves. Release 1 never opened one; R3-1's "ui select open"
+   state found the select's list under the camera column. */
+html[data-duo] [data-slot="select-content"] {
+  max-width: var(--radix-select-content-available-width);
+}
+html[data-duo] [data-slot="select-content"] [data-radix-select-viewport] {
+  height: auto;
+  min-width: 0 !important; /* drops the popper viewport's trigger-width floor, so the cap above holds */
+}
+html[data-duo] [data-slot="dropdown-menu-content"] {
+  max-width: var(--radix-dropdown-menu-content-available-width);
 }

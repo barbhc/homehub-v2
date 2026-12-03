@@ -3,6 +3,8 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { duoCollisionPadding } from "@/duo/layerBounds"
 
 function Select({
   ...props
@@ -51,10 +53,17 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
+  position: positionProp = "item-aligned",
   align = "center",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+  // iPhone Duo only (pose is null on every other device): an item-aligned
+  // list is laid over its trigger at the trigger's width and knows only the
+  // window, so it ran under the camera column. On the Duo it floats as a
+  // popper bounded by the column and the page (docs/duo/iphone-duo-spec-r2r3.md 2.6).
+  const duoPose = useDuoPose()
+  const position = duoPose && positionProp === "item-aligned" ? "popper" : positionProp
+  const duoBounds = position === "popper" ? duoCollisionPadding(duoPose) : undefined
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
@@ -67,6 +76,7 @@ function SelectContent({
         )}
         position={position}
         align={align}
+        {...(duoBounds ? { collisionPadding: duoBounds } : {})}
         {...props}
       >
         <SelectScrollUpButton />
