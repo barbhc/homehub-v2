@@ -1,7 +1,6 @@
-import { Fragment, Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from "react"
+import { Suspense, useEffect, useLayoutEffect, useRef, type ComponentType } from "react"
 import { Outlet, useLocation, useNavigationType } from "react-router-dom"
 import { useDuoPose } from "./useDuoPose"
-import { duoPosedThisSession } from "./duoPose"
 import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection } from "./pairSection"
 
 /**
@@ -23,10 +22,11 @@ import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection 
  * on the right, so opening a row keeps the list's scroll, search and sort
  * (O6). The duo.css frame turns the wrappers into the two page boxes.
  */
-export function DuoPairLayout({ lists, preload }: {
+export function DuoPairLayout({ lists, importers }: {
   lists: Record<PairSection, ComponentType>
-  /** The three list chunks' importers, fetched ahead of need on the Duo. */
-  preload: (() => Promise<unknown>)[]
+  /** Each list chunk's importer: fetched ahead of need on the Duo, and what
+   *  the list's boundary waits on everywhere else (SuspendUp). */
+  importers: Record<PairSection, () => Promise<unknown>>
 }) {
   const location = useLocation()
   const navType = useNavigationType()
@@ -46,8 +46,8 @@ export function DuoPairLayout({ lists, preload }: {
   // On the Duo (any pose), fetch the three list chunks ahead of need, so an
   // unfold at a detail URL does not wait on the left list (spec 2.5).
   useEffect(() => {
-    if (pose) for (const p of preload) void p().catch((e: unknown) => console.warn("duo: a list chunk did not preload; it loads when shown", e))
-  }, [pose, preload])
+    if (pose) for (const p of Object.values(importers)) void p().catch((e: unknown) => console.warn("duo: a list chunk did not preload; it loads when shown", e))
+  }, [pose, importers])
 
   // The window does not scroll in `open`: a non-POP navigation to a new
   // detail page starts the RIGHT page at its top. The left page is never
@@ -57,22 +57,21 @@ export function DuoPairLayout({ lists, preload }: {
     if (open && navType !== "POP" && !isList) right.current?.scrollTo?.(0, 0)
   }, [open, navType, isList, location.pathname])
 
-  // Only on the Duo is the list wrapped in its own Suspense, so a list chunk
-  // that is still loading blanks the left page, never the whole app. The
-  // pose is null on every other device for the whole session, so their tree
-  // never changes. On the Duo the wrapper is latched on the first pose and
-  // kept: a pose change passes through null for a moment (the window resizes
-  // before the insets arrive), and dropping the wrapper then would remount
-  // the list (X1).
-  const duo = pose !== null || duoPosedThisSession()
-  const Wrap = duo ? Suspense : Fragment
+  // The list sits in its own Suspense boundary on EVERY device, so the tree
+  // is the same before and after a pose arrives (a boundary added when the
+  // first pose was written remounted the list: a Deep Clean setup started in
+  // Split View left reset itself). On the Duo the boundary's fallback is
+  // nothing, so a list chunk still loading blanks the left page, never the
+  // whole app. Everywhere else its fallback suspends on the same chunk, which
+  // hands the wait to the app-level fallback exactly as on main.
+  const duo = pose !== null
   return (
     <>
       <div className="contents" data-duo-page="left">
         {showList && List && (
-          <Wrap {...(duo ? { fallback: null } : {})}>
+          <Suspense fallback={duo ? null : <SuspendUp load={importers[section!]} />}>
             <List key={section} />
-          </Wrap>
+          </Suspense>
         )}
       </div>
       <div className="contents" data-duo-page="right" ref={right}>
@@ -80,4 +79,19 @@ export function DuoPairLayout({ lists, preload }: {
       </div>
     </>
   )
+}
+
+const waits = new WeakMap<() => Promise<unknown>, { done: boolean; p: Promise<void> }>()
+/** A fallback that itself suspends, so the wait goes to the boundary above. A
+ *  failed load resolves here and is left to the list's own lazy loader. */
+function SuspendUp({ load }: { load: () => Promise<unknown> }) {
+  let w = waits.get(load)
+  if (!w) {
+    const entry = { done: false, p: load().catch(() => undefined).then(() => { entry.done = true }) }
+    w = entry
+    waits.set(load, w)
+  }
+  // A thrown thenable is how a fallback suspends to the boundary above.
+  if (!w.done) throw w.p
+  return null
 }

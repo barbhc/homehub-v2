@@ -139,19 +139,11 @@ export function createDuoPoseTracker(opts: {
 // ── The DOM half ────────────────────────────────────────────────────────────
 
 let installedPose: DuoPose | null = null
-let posedOnce = false
 const listeners = new Set<() => void>()
 
 /** The pose written on <html> right now (null off the Duo). */
 export function getDuoPose(): DuoPose | null {
   return installedPose
-}
-
-/** True once any pose has been written this session (the Duo only; never
- *  anywhere else). A pose change passes through null for a moment, so a
- *  tree that must not remount keys on this, not on the pose. */
-export function duoPosedThisSession(): boolean {
-  return posedOnce
 }
 
 /** For `useSyncExternalStore`. A no-op anywhere the installer did not install. */
@@ -207,7 +199,6 @@ export function installDuoPose(): () => void {
     read,
     write: (pose) => {
       installedPose = pose
-      if (pose) posedOnce = true
       if (pose) root.setAttribute("data-duo", pose)
       else root.removeAttribute("data-duo")
       // The open phone is two phone pages: its sm:/md: width rules go off in

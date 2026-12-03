@@ -103,7 +103,7 @@ const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
 const Maintenance = lazyWithRetry(importMaintenance)
 const PAIR_LISTS = { home: Home, tasks: Maintenance, items: Inventory }
-const PAIR_PRELOAD = [importHome, importMaintenance, importInventory]
+const PAIR_IMPORTERS = { home: importHome, tasks: importMaintenance, items: importInventory }
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
 const YourHome = lazyWithRetry(() => import("@/pages/YourHome"))
@@ -199,7 +199,7 @@ function App() {
                     while the opened page is on the right. Off the open phone
                     it renders what each route rendered before, inside two
                     boxless (display: contents) wrappers. No path changes. */}
-                <Route element={<DuoPairLayout lists={PAIR_LISTS} preload={PAIR_PRELOAD} />}>
+                <Route element={<DuoPairLayout lists={PAIR_LISTS} importers={PAIR_IMPORTERS} />}>
                   <Route path="/home" element={<DuoRightEmpty section="home" />} />
                   <Route path="/maintenance" element={<DuoRightEmpty section="tasks" />} />
                   <Route path="/inventory" element={<DuoRightEmpty section="items" />} />
