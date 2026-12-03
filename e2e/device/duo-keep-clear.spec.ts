@@ -513,8 +513,10 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
             const ar = a.getBoundingClientRect()
             const ax1 = ar.left + a.clientLeft
             const ay1 = ar.top + a.clientTop
-            if (s.overflowX !== "visible") { x1 = Math.max(x1, ax1); x2 = Math.min(x2, ax1 + a.clientWidth) }
-            if (s.overflowY !== "visible") { y1 = Math.max(y1, ay1); y2 = Math.min(y2, ay1 + a.clientHeight) }
+            // clientWidth is rounded (a 443.5 page reports 444): the box's own
+            // edge bounds it too.
+            if (s.overflowX !== "visible") { x1 = Math.max(x1, ax1); x2 = Math.min(x2, ax1 + a.clientWidth, ar.right) }
+            if (s.overflowY !== "visible") { y1 = Math.max(y1, ay1); y2 = Math.min(y2, ay1 + a.clientHeight, ar.bottom) }
           }
           if (s.position === "fixed") fixed = true
         }
@@ -564,8 +566,8 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           const s = getComputedStyle(a)
           if (s.overflowX !== "visible" || s.overflowY !== "visible") {
             const ar = a.getBoundingClientRect()
-            if (s.overflowX !== "visible") { x1 = Math.max(x1, ar.left + a.clientLeft); x2 = Math.min(x2, ar.left + a.clientLeft + a.clientWidth) }
-            if (s.overflowY !== "visible") { y1 = Math.max(y1, ar.top + a.clientTop); y2 = Math.min(y2, ar.top + a.clientTop + a.clientHeight) }
+            if (s.overflowX !== "visible") { x1 = Math.max(x1, ar.left + a.clientLeft); x2 = Math.min(x2, ar.left + a.clientLeft + a.clientWidth, ar.right) }
+            if (s.overflowY !== "visible") { y1 = Math.max(y1, ar.top + a.clientTop); y2 = Math.min(y2, ar.top + a.clientTop + a.clientHeight, ar.bottom) }
           }
           if (s.position === "fixed") fixed = true
         }
@@ -1072,9 +1074,9 @@ for (const setup of SETUPS) {
           }
           const shown = (el: Element | null) => !!el && getComputedStyle(el).display !== "contents" ? el : null
           const main = document.querySelector("[data-duo-main]")
-          // The left page: the pair layout's left box, or the single page
-          // that is <main>'s child on a screen with no pair (spec 2.4).
-          const left = shown(document.querySelector('[data-duo-page="left"]')) ?? main?.firstElementChild ?? null
+          // The left page: the pair layout's left box, or <main> itself on a
+          // screen with no pair (spec 2.4).
+          const left = shown(document.querySelector('[data-duo-page="left"]')) ?? main
           const right = shown(document.querySelector('[data-duo-page="right"]'))
           const de = document.documentElement
           return {

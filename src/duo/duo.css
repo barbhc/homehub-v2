@@ -299,33 +299,40 @@ html[data-duo="open"] [data-duo-header] {
   padding-left: 20px;
   background: var(--hh-bg);
 }
-/* <main>: three columns, the left page, the empty gutter, the right page.
-   The header gives the top clearance and each page pads its own foot, so
-   main's tab-bar padding and .pt-safe-top are 0 here. [data-native] outranks
-   index.css's `:root[data-native="true"] .pt-safe-top`. */
+/* <main>. On a screen with no pair (Ask, Settings, Add item, every route
+   outside the five), <main> itself is the LEFT page (owner ruling, question
+   2): 443.5 wide, scrolling on its own, the right page blank. With the pair
+   layout's two boxes it is a grid of three columns: the left page, the
+   empty gutter, the right page. The header gives the top clearance and each
+   page pads its own foot, so main's tab-bar padding and .pt-safe-top are
+   replaced here. [data-native] outranks index.css's
+   `:root[data-native="true"] .pt-safe-top`. */
 html[data-duo="open"][data-native="true"] [data-duo-main] {
   grid-row: 2;
+  width: 443.5px; /* the left page (spec section 1) */
+  min-height: 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-page]) {
+  width: auto;
   display: grid;
   grid-template-columns: 443.5px 64px 359.5px; /* left page, gutter, right page */
   grid-template-rows: minmax(0, 1fr);
-  min-height: 0;
   padding: 0;
   overflow: hidden;
 }
-/* A page: the pair layout's left and right boxes, or a screen with no pair,
-   which is <main>'s direct child and takes the LEFT page (owner ruling,
-   question 2). */
-html[data-duo="open"] [data-duo-main] > * {
-  grid-column: 1;
+html[data-duo="open"] [data-duo-main] > [data-duo-page] {
+  display: block;
   grid-row: 1;
+  grid-column: 1;
   min-height: 0;
   overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: env(safe-area-inset-bottom);
-}
-html[data-duo="open"] [data-duo-main] > [data-duo-page] {
-  display: block;
 }
 html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
   grid-column: 3;
