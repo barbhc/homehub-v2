@@ -59,13 +59,24 @@ const EXTRA_STATES = [
   "manual dock: item",
   "ask saved toast",
   "first minute",
+  "ui dropdown open",
+  "ui select open",
 ]
+
+/** The open phone's paired screens, judged in the `open` setup only
+ *  (docs/duo/iphone-duo-spec-r2r3.md 2.9). */
+const OPEN_STATES = ["home → task", "items: search then open", "tasks: cleaning view + task"]
 
 describe("Duo fence — the gate's state list", () => {
   const gate = existsSync(GATE) ? read(GATE) : ""
 
-  it.each(EXTRA_STATES)("judges “%s”", (name) => {
+  it.each([...EXTRA_STATES, ...OPEN_STATES])("judges “%s”", (name) => {
     expect(gate).toContain(`name: ${JSON.stringify(name)},`)
+  })
+
+  it("judges the open phone's paired screens in the open setup", () => {
+    expect(gate).toMatch(/const statesFor = \(s: DuoSetup\): GateState\[\] => \(s\.pose === "open" \? \[\.\.\.STATES, \.\.\.OPEN_STATES\] : STATES\)/)
+    expect(gate).toMatch(/for \(const state of statesFor\(setup\)\)/)
   })
 
   it("judges every device-suite page (PAGES), each with a must-show selector", () => {
@@ -81,8 +92,8 @@ describe("Duo fence — the gate's state list", () => {
     expect(gate).toMatch(/expect\(judged, "every tour step was judged"\)\.toBe\(tourSteps\.length\)/)
   })
 
-  it("judges all four setups and the side swap", () => {
-    for (const s of ["closed", "splitR", "splitL", "closedIsland"]) expect(gate).toContain(`name: "${s}",`)
+  it("judges all six setups and the side swap", () => {
+    for (const s of ["closed", "splitR", "splitL", "closedIsland", "open", "upright"]) expect(gate).toContain(`name: "${s}",`)
     expect(gate).toContain('"splitSwap: right → left after the settle, left → right at once"')
   })
 })
@@ -123,3 +134,4 @@ describe("Duo fence — no Duo style can reach another device", () => {
     expect(importers).toEqual(["src/main.tsx"])
   })
 })
+
