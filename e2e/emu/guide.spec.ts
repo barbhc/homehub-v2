@@ -109,22 +109,115 @@ test.describe("step-by-step guide (phone, 390px)", () => {
     await expect(position(page)).toHaveText("Step 6 of 14", { timeout: 20_000 })
   })
 
-  test("a manual citation shows that page inside the guide, with no new tab and no navigation", async ({ page, context }) => {
+  // Owner, 2026-12-03: "The manual is unreadable. Is there a way to let the
+  // user zoom in? ... I wanted this manual view to appear within the guide, so
+  // you could reference it while going through the steps." She chose the page
+  // UNDER the step, tapping it opens full screen (mock:
+  // guide-lab/manual-in-guide-mock.png). Each check below is one of the mock's.
+  test("a step from the manual shows its page under it; full screen it zooms and the steps go on without closing it", async ({ page, context }) => {
     ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-manual", manualUrl })
     await serveManual(page)
     await page.goto(`/tasks/${ids.instanceId}/guide`)
     await page.getByTestId("guide-start").click()
     await expect(position(page)).toHaveText("Step 1 of 14", { timeout: 20_000 })
     const before = page.url()
-    await page.getByTestId("guide-source-chip").click()
-    const sheet = page.getByTestId("guide-source-sheet")
-    await expect(sheet).toBeVisible()
-    await expect(sheet.getByRole("img", { name: "Manual, page 21" })).toBeVisible({ timeout: 20_000 })
-    await expect(sheet.getByTestId("guide-manual-pageno")).toHaveText(/^Page 21 of \d+$/)
+
+    // 1. The page sits under the step, in place of the citation line.
+    const card = page.getByTestId("guide-step-manual")
+    await expect(card).toBeVisible()
+    await expect(card).toContainText("Page 21")
+    await expect(card.getByRole("img", { name: "Manual, page 21" })).toBeVisible({ timeout: 20_000 })
+    await expect(card).toContainText("Tap to read and zoom")
+    await expect(page.getByTestId("guide-source-chip")).toHaveCount(0)
+    const stepBox = await page.getByTestId("guide-step").locator("h1").boundingBox()
+    const cardBox = await card.boundingBox()
+    expect(cardBox!.y).toBeGreaterThan(stepBox!.y)
+
+    // 2. Tapping it opens the manual full screen, at that page, with the step bar.
+    await page.getByTestId("guide-step-manual-open").click()
+    const viewer = page.getByTestId("guide-manual-viewer")
+    await expect(viewer).toBeVisible()
+    await expect(viewer.getByTestId("guide-manual-viewer-pageno")).toHaveText(/^Page 21 of \d+$/, { timeout: 20_000 })
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("100%")
+    const vbox = await viewer.boundingBox()
+    expect(vbox!.width).toBe(PHONE.width)
+    expect(vbox!.height).toBe(PHONE.height)
+    await expect(viewer.getByTestId("guide-manual-step-title")).toHaveText("Turn the machine on")
+
+    // Zoom: + makes the page wider than the screen, so the small print gets bigger.
+    const img = viewer.getByTestId("guide-manual-viewer-img")
+    const w1 = (await img.boundingBox())!.width
+    await viewer.getByTestId("guide-manual-zoom-in").click()
+    await viewer.getByTestId("guide-manual-zoom-in").click()
+    await viewer.getByTestId("guide-manual-zoom-in").click()
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("250%")
+    const w2 = (await img.boundingBox())!.width
+    expect(w2).toBeGreaterThan(w1 * 2.3)
+    for (let i = 0; i < 3; i++) await viewer.getByTestId("guide-manual-zoom-in").click()
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("400%")
+    await expect(viewer.getByTestId("guide-manual-zoom-in")).toBeDisabled()
+
+    // Every control in the viewer is at least 44pt.
+    for (const b of await viewer.getByRole("button").all()) {
+      const bb = await b.boundingBox()
+      expect(bb!.height, await b.getAttribute("aria-label") ?? await b.innerText()).toBeGreaterThanOrEqual(44)
+    }
+
+    // The step bar moves through the guide without closing the manual; the
+    // page follows the step (step 7 is on page 22) and starts fit to width.
+    await page.getByTestId("guide-manual-prev-step").isDisabled().then((d) => expect(d).toBe(true))
+    for (let i = 0; i < 6; i++) await viewer.getByTestId("guide-manual-next-step").click()
+    await expect(viewer).toBeVisible()
+    await expect(viewer.getByTestId("guide-manual-step-title")).toHaveText("Choose descaling")
+    await expect(viewer.getByTestId("guide-manual-viewer-pageno")).toHaveText(/^Page 22 of \d+$/)
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("100%")
+
+    // Done goes back to the step you reached.
+    await viewer.getByTestId("guide-manual-done").click()
+    await expect(viewer).toHaveCount(0)
+    await expect(position(page)).toHaveText("Step 7 of 14")
+    await expect(page.getByTestId("guide-step-manual")).toContainText("Page 22")
+
+    // Escape closes it too, and nothing ever left the app.
+    await page.getByTestId("guide-step-manual-open").click()
+    await expect(viewer).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(viewer).toHaveCount(0)
     expect(context.pages()).toHaveLength(1)
     expect(page.url()).toBe(before)
-    await page.keyboard.press("Escape")
-    await expect(position(page)).toHaveText("Step 1 of 14")
+  })
+
+  test("the manual in the list of sources opens inside the guide and zooms full screen", async ({ page, context }) => {
+    ids = await seedGuideTask(db, HOME, { prefix: "e2e-guide-manual-src", manualUrl })
+    await serveManual(page)
+    await page.goto(`/tasks/${ids.instanceId}/guide`)
+    const before = page.url()
+    await page.getByTestId("guide-source-manual").click()
+    const sheet = page.getByTestId("guide-source-sheet")
+    await expect(sheet.getByRole("img", { name: "Manual, page 21" })).toBeVisible({ timeout: 20_000 })
+    await expect(sheet.getByTestId("guide-manual-pageno")).toHaveText(/^Page 21 of \d+$/)
+    await sheet.getByTestId("guide-manual-page-zoom").click()
+    const viewer = page.getByTestId("guide-manual-viewer")
+    await expect(viewer).toBeVisible()
+    await expect(viewer.getByTestId("guide-manual-viewer-pageno")).toHaveText(/^Page 21 of \d+$/, { timeout: 20_000 })
+    await expect(viewer.getByTestId("guide-manual-stepbar")).toHaveCount(0)
+    await viewer.getByTestId("guide-manual-zoom-in").click()
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("150%")
+
+    // Pinch: two fingers moving apart zoom in (pointer events, as a phone sends them).
+    await expect(viewer.getByTestId("guide-manual-stage")).toHaveCSS("touch-action", "pan-x pan-y")
+    await viewer.getByTestId("guide-manual-stage").evaluate((el) => {
+      const ev = (type: string, id: number, x: number) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: 300, pointerType: "touch", bubbles: true }))
+      ev("pointerdown", 1, 150); ev("pointerdown", 2, 200)
+      ev("pointermove", 1, 100); ev("pointermove", 2, 250)
+      ev("pointerup", 1, 100); ev("pointerup", 2, 250)
+    })
+    await expect(viewer.getByTestId("guide-manual-zoom")).toHaveText("400%")
+    await viewer.getByTestId("guide-manual-done").click()
+    await expect(viewer).toHaveCount(0)
+    await expect(sheet).toBeVisible()
+    expect(context.pages()).toHaveLength(1)
+    expect(page.url()).toBe(before)
   })
 
   test("a website source opens inside the guide; the only way out is the small original link", async ({ page, context }) => {

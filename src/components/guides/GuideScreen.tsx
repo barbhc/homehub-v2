@@ -6,6 +6,7 @@ import { AskSheet } from "./AskSheet"
 import { ReportSheet } from "./ReportSheet"
 import { StepsSheet } from "./StepsSheet"
 import { Sources, StepExtras, Supplies } from "./parts/Blocks"
+import { ManualViewer } from "./parts/ManualViewer"
 import { MicroLabel } from "./parts/MicroLabel"
 import { Caution } from "./parts/Notes"
 import { VideoBar } from "./parts/Video"
@@ -56,6 +57,20 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
   const stageChapter = video?.chapters.find((c) => c.start === stageStart)
   const playFrom = (from: number) => { setVideoStart(from); setVideoOn(true) }
   const videoSource = guide.sources.find((s) => s.kind === "video")
+  // The manual, full screen: the page shown, or null when closed. Moving to a
+  // step from the manual turns to that step's page.
+  const [manualAt, setManualAt] = useState<number | null>(null)
+  const manualPageOf = (i: number): number | null => {
+    const s = steps[i]?.step
+    if (!s || s.from.page == null) return null
+    return guide.sources.find((x) => x.id === s.from.source_id)?.kind === "manual" ? s.from.page : null
+  }
+  const goKeepingManual = (n: number) => {
+    go(n)
+    if (n < 0 || n >= steps.length) { setManualAt(null); return }
+    const p = manualPageOf(n)
+    if (p != null) setManualAt(p)
+  }
 
   return (
     <div className="flex min-h-full flex-1 flex-col" style={{ background: BG }} data-testid="guide-screen">
@@ -157,7 +172,7 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
               <h1 className="mt-1.5 text-[1.625rem] font-extrabold leading-tight tracking-[-0.4px] text-balance" style={{ color: INK }}>{cur.step.title}</h1>
               {cur.step.detail && <p className="mt-2.5 text-[1.0625rem] leading-relaxed text-pretty" style={{ color: "var(--hh-ink-soft)" }}>{cur.step.detail}</p>}
             </div>
-            <StepExtras step={cur.step} />
+            <StepExtras step={cur.step} onOpenManual={setManualAt} />
             <button
               type="button"
               onClick={() => setSheet("report")}
@@ -205,6 +220,21 @@ export function GuideScreen({ onExit }: { onExit: () => void }) {
           </div>
         )}
       </div>
+      {manualAt != null && cur && (
+        <ManualViewer
+          page={manualAt}
+          onPage={setManualAt}
+          onClose={() => setManualAt(null)}
+          step={{
+            n: cur.n,
+            count: steps.length,
+            title: cur.step.title,
+            onPrev: at > 0 ? () => goKeepingManual(at - 1) : null,
+            onNext: () => goKeepingManual(at + 1),
+            nextLabel: at === steps.length - 1 ? "Finish" : "Next step",
+          }}
+        />
+      )}
       <StepsSheet open={sheet === "steps"} at={finished ? steps.length : at} onClose={() => setSheet(null)} onPick={(i) => { setSheet(null); go(i) }} />
       <ReportSheet open={sheet === "report"} onClose={() => setSheet(null)} step={cur?.step ?? null} stepNumber={cur?.n ?? null} onHidden={() => { go(-1); onExit() }} />
       <AskSheet open={sheet === "ask"} onClose={() => setSheet(null)} step={cur?.step ?? null} stepNumber={cur?.n ?? null} stepCount={steps.length} />

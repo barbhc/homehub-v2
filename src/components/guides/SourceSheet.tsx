@@ -6,6 +6,7 @@ import { renderManualPage, type RenderedPage } from "@/components/care/renderMan
 import { flatSteps, getGuideReader } from "@/modules/guides"
 import { GuideSheet } from "./GuideSheet"
 import { useGuideEnv } from "./guideEnv"
+import { ManualViewer } from "./parts/ManualViewer"
 import { MicroLabel } from "./parts/MicroLabel"
 import { INK, SUB, SURFACE, TEAL } from "./parts/tokens"
 
@@ -112,6 +113,7 @@ function WebReader({ sourceId }: { sourceId: string }) {
 function ManualPage({ cited }: { cited: number }) {
   const { manual, itemName } = useGuideEnv()
   const [page, setPage] = useState(cited)
+  const [full, setFull] = useState(false)
   const [shown, setShown] = useState<{ key: string; page: RenderedPage | null } | null>(null)
   const url = manual.url
   const key = `${url}::${page}`
@@ -139,11 +141,16 @@ function ManualPage({ cited }: { cited: number }) {
   const total = current?.totalPages ?? shown?.page?.totalPages
   return (
     <div data-testid="guide-manual-page">
+      {full && <ManualViewer page={page} onPage={setPage} onClose={() => setFull(false)} />}
       <div className="overflow-hidden rounded-2xl border" style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface2)" }}>
         {current === undefined && <div className="aspect-[3/4] w-full animate-pulse" aria-label="Opening the page" />}
         {current === null && <p className="p-4 text-[0.875rem]" style={{ color: SUB }}>This page could not be shown. Try the next one, or close and open it again.</p>}
-        {/* design-rules: allow white-surface (a manual page is printed on white; it is the page, not a surface) */}
-        {current && <img src={current.blobUrl} alt={`Manual, page ${current.page}`} className="block w-full bg-white" />}
+        {current && (
+          <button type="button" onClick={() => setFull(true)} aria-label={`Read page ${current.page} full screen, with zoom`} className="block w-full" data-testid="guide-manual-page-zoom">
+            {/* design-rules: allow white-surface (a manual page is printed on white; it is the page, not a surface) */}
+            <img src={current.blobUrl} alt={`Manual, page ${current.page}`} className="block w-full bg-white" />
+          </button>
+        )}
       </div>
       <div className="mt-2 flex items-center justify-between gap-3">
         <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} aria-label="Previous page" className="flex size-11 items-center justify-center rounded-full border disabled:opacity-40" style={{ borderColor: "var(--hh-line2)", background: SURFACE, color: INK }}>

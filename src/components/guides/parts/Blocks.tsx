@@ -6,6 +6,7 @@ import { useGuideEnv } from "../guideEnv"
 import { SourceSheet, type SourceRef } from "../SourceSheet"
 import { ControlDiagram } from "./Controls"
 import { LightRow } from "./Light"
+import { StepManual } from "./ManualViewer"
 import { MicroLabel } from "./MicroLabel"
 import { Caution, HomehubTip, MakerNote, Trouble } from "./Notes"
 import { StepTimer } from "./StepTimer"
@@ -72,7 +73,11 @@ export function SourceChip({ from }: { from: SourceRef }) {
 }
 
 /** Everything a step has beyond its title and sentence, in one order. */
-export function StepExtras({ step }: { step: GuideStep }) {
+export function StepExtras({ step, onOpenManual }: { step: GuideStep; onOpenManual?: (page: number) => void }) {
+  const { guide } = useGuideEnv()
+  // A step from the manual shows its page under it, in place of the citation
+  // line (owner, 2026-12-03; see ManualViewer).
+  const manualPage = onOpenManual && step.from.page != null && guide.sources.find((s) => s.id === step.from.source_id)?.kind === "manual" ? step.from.page : null
   return (
     <div className="flex flex-col gap-2.5">
       <ControlDiagram controls={step.controls} />
@@ -82,7 +87,9 @@ export function StepExtras({ step }: { step: GuideStep }) {
       {step.note && <MakerNote text={step.note.text} />}
       {step.tip && <HomehubTip text={step.tip} />}
       {step.trouble && <Trouble symptom={step.trouble.symptom} fix={step.trouble.fix} />}
-      <SourceChip from={step.from} />
+      {manualPage != null && onOpenManual
+        ? <StepManual page={manualPage} onOpen={() => onOpenManual(manualPage)} />
+        : <SourceChip from={step.from} />}
     </div>
   )
 }

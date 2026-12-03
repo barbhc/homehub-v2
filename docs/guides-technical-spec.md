@@ -48,7 +48,7 @@ Progress (the step you are on) is kept per person, per task instance, on the dev
 
 ### Sources inside the app
 
-- **Manual citation** ("Manual, page 21"): a sheet shows that page of the saved manual as an image, with previous and next page and "Back to page 21". Under it, the steps that came from that page.
+- **Manual citation** (superseded for steps by the owner, 2026-12-03: "The manual is unreadable. Is there a way to let the user zoom in? ... I wanted this manual view to appear within the guide, so you could reference it while going through the steps"; she chose the page under the step over a page pinned at the top). A step from the manual shows its cited page **under the step**, in place of the "Manual, page 21" line: a "Your manual · Page 21" row and the top of the page, fit to width, with "Tap to read and zoom". Tapping opens the manual **full screen** inside the guide: Done, page arrows, zoom by pinch, double-tap or − / + (100–400%), and a bar at the bottom with the step you are on whose arrows move through the guide without closing the manual; the page turns to each step's cited page and starts fit to width. The "Where this comes from" list still opens the sheet (the page, previous and next, "Back to page 21", the steps from that page), and tapping the page there opens the same full-screen reader without the step bar. Mock: `guide-lab/manual-in-guide-mock.png`.
 - **Website citation**: a sheet shows a reader view of the page, which is the page's own text cleaned up by the server, with the publisher named. A small "See the original" link is the only control that leaves the app.
 - **Video citation**: the sheet says the step follows the video and points back to the pinned player.
 
@@ -347,7 +347,8 @@ The seed gains one item with a real text-layer PDF in Storage, one task template
 | A task that is not a candidate shows no card | card `toHaveCount(0)` (not rendered, not merely hidden) |
 | A hazardous or safety task shows no card | card `toHaveCount(0)`; pro notice visible |
 | The guide never opens by itself | landing on the task leaves the URL on the task |
-| Tapping a manual citation shows that page inside the guide | sheet visible; image present; "Page N of T" matches the step's page; `context.pages()` still 1; URL unchanged |
+| A step from the manual shows its page under it, and full screen it zooms while the steps go on | page card below the step heading, no citation line; full-screen reader is the whole viewport at "Page 21 of T"; + reaches 250% then 400% (then disabled); every control ≥ 44pt; the step bar's arrow moves to step 7 and the page to 22 at 100% without closing; Done returns to step 7; `context.pages()` still 1; URL unchanged |
+| The manual in the list of sources opens inside the guide and zooms | sheet image at page 21; tapping it opens the reader with no step bar; + and a two-finger pinch zoom; Done returns to the sheet |
 | Tapping a website citation stays in the app | reader text visible; no navigation; the only external link is "See the original" |
 | Ask is filtered to the appliance and knows the step | request body has `filter.type = "item"`, the task's `itemUnitId`; from build step 4, also `guide_context` with the current step id |
 | Ask takes no page space | the Ask control's box is inside the header; no element added to the step body |
