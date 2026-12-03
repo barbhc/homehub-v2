@@ -504,7 +504,8 @@ export function RefinedTaskDetail({
               callout) + supplies, instead of a raw instructions textarea.
               Hazardous work shows the pro notice instead of the steps. */}
           {/* A task's guide sits above today's short steps, which stay (owner,
-              2026-12-02). useGuide decides the state, the same call the guide
+              2026-12-02). Compact, the same block as the appliance page: the
+              full card's filled bar was "huge" next to the page (owner, 2026-12-02). useGuide decides the state, the same call the guide
               route makes, so the card and the route never disagree. */}
           <GuideEntryCard
             state={guideOffer.state}
@@ -513,6 +514,7 @@ export function RefinedTaskDetail({
             onPrepare={() => void guideOffer.prepare()}
             sending={guideOffer.sending}
             error={guideOffer.error}
+            compact
           />
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
 
