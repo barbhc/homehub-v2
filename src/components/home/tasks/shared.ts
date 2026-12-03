@@ -150,6 +150,22 @@ type PendingDone = {
   nextDue: string | null
 }
 
+/**
+ * A task a list just wrote (Done landed, snoozed, unsnoozed). A screen that
+ * shows that same task at the same time — the task page beside Home on the
+ * open iPhone Duo (docs/duo/iphone-duo-spec-r2r3.md 2.6, Home: "Mark done on
+ * the left updates the right page if it is that task") — listens and reads it
+ * again. Nothing else listens, so a phone with one screen is unchanged.
+ */
+const written = new Set<(id: string) => void>()
+export function onTaskWritten(fn: (id: string) => void): () => void {
+  written.add(fn)
+  return () => { written.delete(fn) }
+}
+function taskWritten(id: string) {
+  for (const fn of written) fn(id)
+}
+
 type BarState = { message: string; onUndo?: () => void; doneId?: string; ms: number }
 
 /** Run a surface's catch-up after a write that already landed: a failure only
@@ -258,6 +274,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       console.warn(`[${opts.current.where}] task ${id} is done, but the list did not refresh (home ${p.homeId}):`, e instanceof Error ? e.message : e)
     }
     unhide(id)
+    taskWritten(id)
     p.settle({ status: "saved", nextDue: p.nextDue })
   }, [unhide])
 
@@ -350,6 +367,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       void unsnoozeTaskInstance(home, id, prior).then((r) => {
         if (r.success) {
           unhide(id)
+          taskWritten(id)
           follow(opts.current.where, id, () => opts.current.onUnsnoozed?.(id))
           return
         }
@@ -400,6 +418,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       return { error: SNOOZE_FAILED }
     }
     hide(id)
+    taskWritten(id)
     follow(opts.current.where, id, () => opts.current.onSnoozed?.(id))
     // Say what happened and offer the way back. Without this the row simply
     // disappeared, which a tester read as having deleted the task.

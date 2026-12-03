@@ -36,6 +36,13 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   here; `/inventory/:id/setup` was a second wizard and is deleted. — HH-81
 - Pinned by `src/lib/retiredDesigns.test.ts`, which fails if a second creator
   appears.
+- **Route shape only, no flow change (iPhone Duo release 3, 2026-12-03).**
+  `/inventory/add` is now a sibling route with its full path instead of a
+  child of a `/inventory` parent, so `/inventory` itself can sit in the open
+  Duo's pair layout. Same path, same `AddItem` → `SmartAddItem`, same query
+  (`?lane=`), same screens. On the open Duo it is a single page on the left
+  with the right page blank (owner ruling, spec 2.6); every other device is
+  unchanged. No rule in this file is superseded.
 - **An unfinished session resumes into the wizard only if the wizard still has
   that screen.** The prompt ("Pick up where you left off") appears for any
   saved session of this home, and Continue goes to one of two places, decided

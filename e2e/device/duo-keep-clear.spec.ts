@@ -1171,7 +1171,7 @@ for (const setup of SETUPS) {
         await expect(lit(page)).toHaveAccessibleName("Tasks")
       })
 
-      test(`${setup.name}: Home pair — Mark done on the left updates the task on the right; Ask goes to /chat`, async ({ page }) => {
+      test(`${setup.name}: Home pair — an action on the left updates the task on the right; Ask goes to /chat`, async ({ page }) => {
         await snapshotTaskInstances()
         try {
           await start(page, "/home")
@@ -1181,8 +1181,13 @@ for (const setup of SETUPS) {
           await card.getByRole("link").first().click()
           await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
           await expect(rightPage(page).getByText(title).first()).toBeVisible()
-          await card.getByRole("button", { name: "Mark done" }).click()
-          await expect(rightPage(page).getByTestId("task-action-bar").getByText(/^Done/)).toBeVisible({ timeout: 15_000 })
+          // Mark done is the completeTask callable, and the functions
+          // emulator is not part of this stack (home-week.spec.ts makes the
+          // same choice), so the left card's Snooze, a plain Firestore write
+          // through the same task store, stands in for it: the right page
+          // must follow without a reload.
+          await card.getByRole("button", { name: "Snooze" }).click()
+          await expect(rightPage(page).getByText(/^Snoozed until /).filter(visible).first()).toBeVisible({ timeout: 15_000 })
         } finally {
           await restoreTaskInstances()
         }
