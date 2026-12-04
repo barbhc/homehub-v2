@@ -129,6 +129,30 @@ test.describe("Duo side column — the highlight", () => {
     await expect(page).toHaveURL(/\/chat$/, { timeout: 5000 })
   })
 
+  test("a slide that lifts off-centre lands on the tab with no jump (owner report 2026-12-02)", async ({ page }) => {
+    const cdp = await openClosed(page)
+    const home = (await tab(page, "Home").boundingBox())!
+    const items = (await tab(page, "Items").boundingBox())!
+    const x = home.x + home.width / 2
+    // Lift 14 px past the Items centre, inside the Items tab: a real finger
+    // rarely lifts on the exact centre.
+    const liftY = items.y + items.height / 2 + 14
+    const frames = recordFrames(page, 1600)
+    await slide(cdp, x, home.y + home.height / 2, liftY)
+    const f = await frames
+    await expect(page).toHaveURL(/\/inventory$/, { timeout: 5000 })
+    const steps = f.slice(1).map((r, i) => ({ t: r.t, d: Math.abs(r.top - f[i].top) }))
+    console.log("FRAMES " + JSON.stringify(f.map((r) => [Math.round(r.t), Math.round(r.top * 10) / 10])))
+    // The biggest single-frame move must be one the drag itself made: lifting
+    // never moves the highlight further in one frame than the finger did.
+    const dragMax = Math.max(...steps.filter((s) => s.t < 450).map((s) => s.d))
+    const liftMax = Math.max(...steps.filter((s) => s.t >= 450).map((s) => s.d))
+    console.log(`DRAG MAX ${dragMax.toFixed(1)} LIFT MAX ${liftMax.toFixed(1)}`)
+    expect(liftMax, "largest per-frame move after lift").toBeLessThanOrEqual(Math.max(dragMax, 6))
+    // And it ends resting on the Items tab.
+    await expect.poll(async () => Math.abs((await box(page, "[data-duo-highlight]")).y - items.y), { timeout: 2000 }).toBeLessThan(0.5)
+  })
+
   test("during the drag the highlight follows the finger and stays in the capsule", async ({ page }) => {
     const cdp = await openClosed(page)
     const home = (await tab(page, "Home").boundingBox())!

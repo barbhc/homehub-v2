@@ -10,6 +10,7 @@ import { LoadErrorState, StaleDataNote } from "@/components/layout"
 import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
 import { itemMinutesLine, whenTone } from "@/lib/taskCard"
 import { prepLine, prepPlace } from "@/lib/homeWeek"
@@ -63,7 +64,7 @@ function ExpandedDetail({
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -76,6 +77,8 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
+  /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
+  duoRow?: ReturnType<typeof duoRowMark>
 }) {
   const tier = (t.priorityTier as Tier) ?? "optional"
   const [dx, setDx] = useState(0)
@@ -180,6 +183,7 @@ function TaskRow({
           type="button"
           aria-expanded={expanded}
           onClick={activate}
+          {...duoRow}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
         >
           <span className="block min-w-0 flex-1">
@@ -380,6 +384,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
   const total = all.length
   const dayTasks = selDay == null ? [] : tasksDueOnDay(all, selDay)
 
+  const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
@@ -394,6 +399,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
+      duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )
 
@@ -473,6 +479,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               way to look at the same list, so it joins the lens tabs.
           What's left is one lens and one priority menu, side by side. */}
       <div
+        data-duo-sticky=""
         className="sticky top-0 z-20"
         style={{ background: BG, boxShadow: "0 8px 14px -10px rgba(15,23,42,0.18)" }}
       >

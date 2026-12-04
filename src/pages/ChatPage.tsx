@@ -441,6 +441,7 @@ function AskForHome() {
   return (
     <div
       ref={pageRef}
+      data-duo-fill
       className="flex flex-col h-[calc(100dvh-48px)] overflow-hidden pb-[calc(max(70px,var(--hh-tabbar-h)+7.5px)+env(safe-area-inset-bottom))] md:pb-0 bg-[var(--hh-bg)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-5"
       // With the keyboard up, the bottom padding puts the composer's bottom at
       // the keyboard's top edge (useKeyboardPadding measures where this box

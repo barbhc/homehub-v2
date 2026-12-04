@@ -29,6 +29,7 @@ import { getHomeNotes } from "@/modules/care"
 import { useServiceProviders } from "@/hooks/useServiceProviders"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
 import { WARRANTIES_PATH } from "@/hooks/usePageView"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)", TEAL = "var(--hh-teal)", CLAY = "var(--hh-clay)"
 const SURFACE = "var(--hh-surface)", LINE = "var(--hh-line)"
@@ -140,6 +141,7 @@ function NextUpCard({ row, homeId, completing, error, onComplete, onSnooze }: {
   onSnooze: () => void
 }) {
   const [attempt, setAttempt] = useState(0)
+  const duoOpen = useDuoOpenOnRight()
   const { detail, loading, error: loadError } = useTaskDetail(homeId, row.id, true, attempt)
   const when = row.safetyNote ?? row.duePhrase
   const tone = whenTone(when, { trulyOverdue: row.trulyOverdue, safetyNote: row.safetyNote })
@@ -148,7 +150,7 @@ function NextUpCard({ row, homeId, completing, error, onComplete, onSnooze }: {
   const meta = itemMinutesLine(row.itemName ?? "Whole home", detail?.estimatedMinutes)
   return (
     <div className={`${CARD} flex flex-col gap-3 p-4`} style={{ background: SURFACE, borderColor: LINE }} data-testid="next-up-card">
-      <Link to={`/tasks/${row.id}`} aria-label={`Open ${row.title}`} className="flex items-start gap-3">
+      <Link to={`/tasks/${row.id}`} aria-label={`Open ${row.title}`} {...duoRowMark(duoOpen, "task", row.id)} className="flex items-start gap-3">
         <span className="min-w-0 flex-1">
           <TaskStatusLine tier={row.tier} when={when} tone={tone} />
           <span className="mt-1 block text-[1.25rem] font-semibold leading-[1.25] tracking-[-0.2px]" style={{ color: INK }} data-testid="next-up-title">{row.title}</span>
@@ -187,6 +189,7 @@ export function HeadsUp({ recalls, ready, warranties, extras = READY }: {
   // Recalls and warranties wait for this home's data; a manual ready to
   // review comes from its own live listener and can show at once.
   const rows = headsUpRows({ recalls: extras.ready ? recalls : [], ready, warranties: extras.ready ? warranties : [] })
+  const duoOpen = useDuoOpenOnRight()
   if (rows.length === 0) return null
   return (
     <Section label="Heads up" testId="heads-up">
@@ -203,6 +206,7 @@ export function HeadsUp({ recalls, ready, warranties, extras = READY }: {
             to={r.kind === "warranty" ? WARRANTIES_PATH : `/items/${r.itemId}`}
             onClick={r.kind === "review" ? () => requestReview(r.manualId) : undefined}
             testId="heads-up-row"
+            duoRow={r.kind === "warranty" ? undefined : duoRowMark(duoOpen, "item", r.itemId)}
           />
         ))}
       </div>

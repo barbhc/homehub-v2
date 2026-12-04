@@ -26,6 +26,12 @@
  * the emulator before each run (`npm run emu:clear && npm run seed:emu`):
  * a state like Ask writes to it.
  *
+ * `--duo` (release 3, docs/duo/iphone-duo-spec-r2r3.md 2.10 proof 3) renders
+ * the same states as the closed phone and Split View right and left instead,
+ * the way the Duo presents itself: native marker, iPhone user agent, CDP
+ * safe-area insets, the pose awaited. `before` on the branch at R3-0, `after`
+ * at the last row; expected `differ 0`.
+ *
  * `--only <substring>` limits the states (for a quick determinism check).
  * `--resume` keeps the shots already in the folder and takes only the missing
  * ones (a long run that was stopped). Do not reseed before resuming.
@@ -126,30 +132,52 @@ const killMotion = () => {
   else document.addEventListener("DOMContentLoaded", apply)
 }
 
-const variants = [
-  ...SIZES.map(([w, h]) => ({ w, h, native: false })),
-  ...DUO_SIZES_PLAIN.map(([w, h]) => ({ w, h, native: false })),
+const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+/** The compact setups of e2e/device/duo-keep-clear.spec.ts (device constants, spec section 1). */
+const DUO_COMPACT = [
+  { name: "closed", w: 466, h: 678, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "compactR" },
+  { name: "splitR", w: 469, h: 669, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "compactR" },
+  { name: "splitL", w: 469, h: 669, insets: { top: 0, right: 0, bottom: 34, left: 0 }, pose: "compactL" },
 ]
+const duoMode = process.argv.includes("--duo")
+const variants = duoMode
+  ? DUO_COMPACT.map((d) => ({ ...d, native: true }))
+  : [
+      ...SIZES.map(([w, h]) => ({ w, h, native: false })),
+      ...DUO_SIZES_PLAIN.map(([w, h]) => ({ w, h, native: false })),
+    ]
+const markNative = () => {
+  const s = () => { document.documentElement.setAttribute("data-native", "true"); document.documentElement.setAttribute("data-platform", "ios") }
+  if (document.documentElement) s()
+  else new MutationObserver((_, o) => { if (document.documentElement) { s(); o.disconnect() } }).observe(document, { childList: true })
+}
 
 let shots = 0
 const failures = []
 for (const v of variants) {
   for (const p of PAGES) {
     if (only && !p.name.includes(only)) continue
-    const file = `${p.name.replace(/[^a-z0-9]+/gi, "-")}--${v.w}x${v.h}--plain.png`
+    const file = `${p.name.replace(/[^a-z0-9]+/gi, "-")}--${v.w}x${v.h}--${v.native ? v.name : "plain"}.png`
     if (resume && existsSync(join(OUT, file))) continue
     const ctx = await browser.newContext({
       baseURL: BASE,
       viewport: { width: v.w, height: v.h },
       deviceScaleFactor: 1,
       hasTouch: v.w < 1024,
+      ...(v.native ? { userAgent: IPHONE_UA, isMobile: true } : {}),
       ...(p.signedOut ? {} : { storageState: authFile }),
     })
     const page = await ctx.newPage()
     await page.clock.setFixedTime(new Date(`${SEED_TODAY}T10:00:00`))
     await page.addInitScript(killMotion)
+    if (v.native) {
+      await page.addInitScript(markNative)
+      const cdp = await ctx.newCDPSession(page)
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: v.insets })
+    }
     try {
       await p.open(page)
+      if (v.native) await page.waitForFunction((want) => document.documentElement.getAttribute("data-duo") === want, v.pose, { timeout: 5000 })
       await page.evaluate(() => document.fonts.ready)
       await page.waitForTimeout(300)
       await page.screenshot({ path: join(OUT, file), fullPage: true, animations: "disabled", caret: "hide" })

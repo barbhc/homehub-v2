@@ -21,6 +21,8 @@ import { hideBootSplash } from "@/lib/bootSplash"
 import { viewRedirectRoutes } from "@/lib/viewRedirects"
 import Index from "@/pages/Index"
 import NotFound from "@/pages/NotFound"
+import { DuoPairLayout } from "@/duo/DuoPairLayout"
+import { DuoRightEmpty } from "@/duo/DuoRightEmpty"
 
 /**
  * Dismisses the instant boot splash (painted by index.html) the moment auth
@@ -86,15 +88,22 @@ const Terms = lazyWithRetry(() => import("@/pages/legal/Terms"))
 const FirstMinute = lazyWithRetry(() => import("@/pages/FirstMinute"))
 // Home's "Add your zip" row: the same screens for an existing home (seventeen fixes, mock m5).
 const ZipForHome = lazyWithRetry(() => import("@/pages/FirstMinute").then((m) => ({ default: m.ZipForHome })))
-const Home = lazyWithRetry(() => import("@/pages/Home"))
-const Inventory = lazyWithRetry(() => import("@/pages/Inventory"))
+// The three list pages' importers are named so the iPhone Duo's pair layout
+// can fetch them ahead of need (docs/duo/iphone-duo-spec-r2r3.md 2.5).
+const importHome = () => import("@/pages/Home")
+const importInventory = () => import("@/pages/Inventory")
+const importMaintenance = () => import("@/pages/Maintenance")
+const Home = lazyWithRetry(importHome)
+const Inventory = lazyWithRetry(importInventory)
 // The add-item flow's one door (docs/add-item-flow.md) — the only page that
 // creates items, which retiredDesigns.test.ts pins.
 const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
-const Maintenance = lazyWithRetry(() => import("@/pages/Maintenance"))
+const Maintenance = lazyWithRetry(importMaintenance)
+const PAIR_LISTS = { home: Home, tasks: Maintenance, items: Inventory }
+const PAIR_IMPORTERS = { home: importHome, tasks: importMaintenance, items: importInventory }
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
 const YourHome = lazyWithRetry(() => import("@/pages/YourHome"))
@@ -184,26 +193,36 @@ function App() {
                   </AuthGate>
                 }
               >
-                <Route path="/home" element={<Home />} />
-                <Route path="/items/:id" element={<ItemDetailPage />} />
+                {/* Home, Tasks, Items and their two detail pages share one
+                    pathless layout (iPhone Duo, docs/duo/iphone-duo-spec-r2r3.md
+                    2.5): on the open phone the list stays on the left page
+                    while the opened page is on the right. Off the open phone
+                    it renders what each route rendered before, inside two
+                    boxless (display: contents) wrappers. No path changes. */}
+                <Route element={<DuoPairLayout lists={PAIR_LISTS} importers={PAIR_IMPORTERS} />}>
+                  <Route path="/home" element={<DuoRightEmpty section="home" />} />
+                  <Route path="/maintenance" element={<DuoRightEmpty section="tasks" />} />
+                  <Route path="/inventory" element={<DuoRightEmpty section="items" />} />
+                  <Route path="/items/:id" element={<ItemDetailPage />} />
+                  <Route path="/tasks/:taskInstanceId" element={<TaskDetail />} />
+                </Route>
                 <Route path="/troubleshoot" element={<TroubleshootRedirect />} />
                 <Route path="/dashboard" element={<Navigate to="/home" replace />} />
-                <Route path="/maintenance" element={<Maintenance />} />
                 {/* Tasks → "Add your own task" (design/settings-your-home.md). */}
                 <Route path="/maintenance/custom" element={<OwnTasksPage />} />
                 <Route path="/your-home" element={<YourHome />} />
                 {/* The old address of the setup questions, now one section of Your home. */}
                 <Route path="/home-setup" element={<Navigate to="/your-home" replace />} />
-                <Route path="/inventory">
-                  <Route index element={<Inventory />} />
-                  <Route path="add" element={<AddItem />} />
-                  <Route path="notes" element={<NotesPage />} />
-                  {/* Items → "Edit rooms". Named before :id so it is not read as an item. */}
-                  <Route path="rooms" element={<RoomsPage />} />
-                  <Route path="rooms/:roomId/notes" element={<NotesPage />} />
-                  <Route path=":id" element={<InventoryDetail />} />
-                </Route>
-                <Route path="/tasks/:taskInstanceId" element={<TaskDetail />} />
+                {/* /inventory's other pages, as siblings with full paths, so
+                    /inventory itself matches exactly one route (the pair
+                    layout's). Same paths and pages as when they were its
+                    children. */}
+                <Route path="/inventory/add" element={<AddItem />} />
+                <Route path="/inventory/notes" element={<NotesPage />} />
+                {/* Items → "Edit rooms". Ranked above :id by React Router, as before. */}
+                <Route path="/inventory/rooms" element={<RoomsPage />} />
+                <Route path="/inventory/rooms/:roomId/notes" element={<NotesPage />} />
+                <Route path="/inventory/:id" element={<InventoryDetail />} />
                 <Route path="/chat" element={<ChatPage />} />
                 {/* /clean and /warranties: views of Tasks and Items now
                     (design/tasks-items-views.md), redirected there. An

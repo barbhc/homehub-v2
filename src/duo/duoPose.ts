@@ -16,6 +16,8 @@
  * React; `installDuoPose` wires it to the page.
  */
 
+import { setPageMedia } from "./pageMedia"
+
 export type DuoPose = "compactR" | "compactL" | "open" | "upright"
 
 export interface DuoReading {
@@ -144,6 +146,14 @@ export function getDuoPose(): DuoPose | null {
   return installedPose
 }
 
+/** True when the installer runs: the native iPhone shell, the only place a
+ *  pose can ever be written. Known before the first render (main.tsx calls
+ *  the installer first), so a tree may key on it without ever changing. */
+let candidate = false
+export function duoCandidate(): boolean {
+  return candidate
+}
+
 /** For `useSyncExternalStore`. A no-op anywhere the installer did not install. */
 export function subscribeDuoPose(cb: () => void): () => void {
   listeners.add(cb)
@@ -166,6 +176,7 @@ export function installDuoPose(): () => void {
   ) {
     return () => {}
   }
+  candidate = true
   const root = document.documentElement
 
   // Two hidden probes whose WIDTH is the inset: a ResizeObserver fires on a
@@ -199,6 +210,9 @@ export function installDuoPose(): () => void {
       installedPose = pose
       if (pose) root.setAttribute("data-duo", pose)
       else root.removeAttribute("data-duo")
+      // The open phone is two phone pages: its sm:/md: width rules go off in
+      // this same task, before anyone is told (r2r3 spec 2.3).
+      setPageMedia(pose === "open")
       for (const cb of listeners) cb()
     },
     isFieldFocused: () => {
@@ -244,6 +258,8 @@ export function installDuoPose(): () => void {
     tracker.dispose()
     container.remove()
     root.removeAttribute("data-duo")
+    setPageMedia(false)
     installedPose = null
+    candidate = false
   }
 }

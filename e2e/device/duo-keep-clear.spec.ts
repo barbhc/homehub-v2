@@ -43,18 +43,38 @@ const IPAD_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15"
 
 type Insets = { top: number; right: number; bottom: number; left: number }
-type Hazard = { name: string; x: number; y: number; w: number; h: number; columnMayUse?: boolean }
+type Box = { x: number; y: number; w: number; h: number }
+type Hazard = Box & {
+  name: string
+  columnMayUse?: boolean
+  /** Upright's fold guard band (r2r3 spec U3): only a control that STAYS PUT
+   *  counts — its box is the same at two scroll positions of the document, or
+   *  the document cannot scroll. Scrolling content may pass through (U5). */
+  stayPutOnly?: boolean
+  /** Upright's camera block: the top inset is painted over (duo.css), so
+   *  only a control drawn ON TOP in the overlap is in the hazard; the part of
+   *  a scrolled control behind the band is neither seen nor tappable. */
+  coverOk?: boolean
+}
 type DuoSetup = {
-  name: "closed" | "splitR" | "splitL" | "closedIsland"
+  name: "closed" | "splitR" | "splitL" | "closedIsland" | "open" | "upright"
   width: number
   height: number
   insets: Insets
-  pose: "compactR" | "compactL"
+  pose: "compactR" | "compactL" | "open" | "upright"
   hazards: Hazard[]
-  /** The column's strip (x range) for the fixed-layer check. */
-  column: { x: number; w: number }
+  /** The column's strip (x range) for the fixed-layer check. None upright. */
+  column?: { x: number; w: number }
   /** Named ceiling for controls skipped (behind a modal layer, never on screen). */
   skipCeiling: number
+  /** Open (r2r3 spec section 1): the zones a fixed, sticky or portalled
+   *  surface may lie in (O8), and the inner camera keep-out where nothing
+   *  with text or an icon may be drawn (O3). */
+  zones?: { left: Box; right: Box; header: Box; strip: Box }
+  keepOut?: Box
+  /** Upright: the fold guard band (U5's count) and the lower half (U4). */
+  band?: Box
+  lowerTop?: number
 }
 
 // Device constants, docs/duo/iphone-duo-spec.md section 1 (device-facts.md).
@@ -99,7 +119,45 @@ const SETUPS: DuoSetup[] = [
     column: { x: 382, w: 84 },
     skipCeiling: 39, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
   },
+  {
+    // The open phone (docs/duo/iphone-duo-spec-r2r3.md section 1 and 2.9):
+    // two pages either side of the fold, the camera block and its strip at
+    // the right, the inner camera over the right page's top.
+    name: "open", width: 951, height: 669, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "open",
+    hazards: [
+      { name: "camera block", x: 867, y: 0, w: 84, h: 124 },
+      { name: "strip below the camera", x: 867, y: 124, w: 84, h: 545, columnMayUse: true },
+      { name: "inner camera", x: 677.3, y: 21, w: 58, h: 37 },
+      { name: "page gutter", x: 443.5, y: 0, w: 64, h: 669 },
+    ],
+    column: { x: 867, w: 84 },
+    // Measured on R3-9 (was 41 on R3-4): the pair layout keeps the list mounted on the left page, so
+    // its rows now sit behind the task edit and feedback sheets (60 each), the manual dock (5), the
+    // dock task (2) and the tour steps (1 each). Skipped means a modal covers them, not a hit.
+    skipCeiling: 132,
+    zones: {
+      left: { x: 0, y: 58, w: 443.5, h: 611 },
+      right: { x: 507.5, y: 58, w: 359.5, h: 611 },
+      header: { x: 0, y: 0, w: 867, h: 58 },
+      strip: { x: 867, y: 124, w: 84, h: 545 },
+    },
+    keepOut: { x: 665.3, y: 0, w: 82, h: 58 },
+  },
+  {
+    // Propped upright: one full page, the camera block at the top right, the
+    // fold across the middle (section 1). Scrolling content may pass through
+    // the band (owner ruling, question 1); nothing that stays put may.
+    name: "upright", width: 669, height: 951, insets: { top: 82, right: 0, bottom: 34, left: 0 }, pose: "upright",
+    hazards: [
+      { name: "camera block", x: 525, y: 0, w: 144, h: 82, coverOk: true },
+      { name: "fold guard band", x: 0, y: 443.5, w: 669, h: 64, stayPutOnly: true },
+    ],
+    skipCeiling: 46, // measured on R3-8: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock
+    band: { x: 0, y: 443.5, w: 669, h: 64 },
+    lowerTop: 507.5,
+  },
 ]
+const isCompact = (s: DuoSetup) => s.pose === "compactR" || s.pose === "compactL"
 
 const visible = { visible: true } as const
 const TASK_TITLE = "Replace HVAC furnace filter"
@@ -331,10 +389,73 @@ const EXTRA_STATES: GateState[] = [
     // Its footer (the Continue bar) is the thing judged.
     mustShow: (p) => p.getByRole("button", { name: /^Continue$/ }).filter(visible).first(),
   },
+  // Radix poppers place themselves beside their trigger and treat the window
+  // as their boundary (r2r3 spec 2.6, "known gaps"), so one of each is judged
+  // open, in every setup.
+  {
+    name: "ui dropdown open",
+    open: async (p) => {
+      await page("item page").open(p)
+      // The Manuals section can open collapsed (it remembers); open it first.
+      const section = p.getByRole("button", { name: /^Manuals & References/ }).filter(visible).first()
+      if ((await section.getAttribute("aria-expanded").catch(() => null)) === "false") await section.click()
+      await p.getByRole("button", { name: "Manual actions" }).filter(visible).first().click()
+    },
+    mustShow: (p) => p.getByRole("menu").filter(visible).first(),
+    modal: true,
+  },
+  {
+    name: "ui select open",
+    open: async (p) => {
+      await page("ask").open(p)
+      await p.getByRole("button", { name: "Save", exact: true }).filter(visible).first().click()
+      await p.getByRole("dialog").getByRole("combobox").click()
+    },
+    mustShow: (p) => p.getByRole("listbox").filter(visible).first(),
+    modal: true,
+  },
+]
+
+/** The open phone's paired screens, reached the way a person reaches them
+ *  (r2r3 spec 2.9): judged in the `open` setup only. */
+const OPEN_STATES: GateState[] = [
+  {
+    name: "home → task",
+    open: async (p) => {
+      await page("home").open(p)
+      await p.getByTestId("next-up-card").getByRole("link").first().click()
+      await p.waitForURL(/\/tasks\//, { timeout: 15_000 })
+    },
+    mustShow: (p) => p.getByRole("button", { name: /Tune this task/ }).filter(visible).first(),
+  },
+  {
+    name: "items: search then open",
+    open: async (p) => {
+      await page("items").open(p)
+      await p.getByPlaceholder(/^Search \d+ items/).filter(visible).first().fill("furnace")
+      await p.getByRole("link", { name: /Carrier Infinity Furnace/ }).filter(visible).first().click()
+      await p.waitForURL(/\/items\/furnace/, { timeout: 15_000 })
+    },
+    mustShow: (p) => p.getByRole("button", { name: /^Rename Carrier Infinity Furnace/ }).filter(visible).first(),
+  },
+  {
+    name: "tasks: cleaning view + task",
+    open: async (p) => {
+      await page("task page").open(p)
+      // With the list on the left, its view switch writes ?view= onto the
+      // task's URL (spec 2.5, "View switches"). Where no list is beside the
+      // task (today's code), the same URL is loaded.
+      const cleaning = p.locator('[data-duo-page="left"]').getByRole("tab", { name: "Cleaning" }).filter(visible)
+      if (await cleaning.count()) await cleaning.first().click()
+      else await p.goto(`${new URL(p.url()).pathname}?view=cleaning`)
+    },
+    mustShow: (p) => p.getByRole("button", { name: /Tune this task/ }).filter(visible).first(),
+  },
 ]
 
 /** Every state, in order. duoFence.test.ts holds this list's names. */
 const STATES: GateState[] = [...PAGES.map(fromPages), ...EXTRA_STATES]
+const statesFor = (s: DuoSetup): GateState[] => (s.pose === "open" ? [...STATES, ...OPEN_STATES] : STATES)
 
 // ── The audit (runs in the page) ─────────────────────────────────────────────
 type Audit = {
@@ -345,13 +466,21 @@ type Audit = {
   fixedOverlaps: string[]
   scrollWidth: number
   clientWidth: number
+  /** Open, O3: text or an icon drawn in the inner camera keep-out. */
+  inKeepOut: string[]
+  /** Open, O8: fixed / sticky surfaces not wholly inside one zone. */
+  outsideZones: string[]
+  /** Upright, U4: sheets, dialogs and the dock not wholly in the lower half. */
+  notLower: string[]
+  /** Upright, U5: controls resting in the band when the page opens. */
+  rest: number
 }
 
 async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
   return page.evaluate(
-    async ({ hazards, column }) => {
+    async ({ hazards, column, zones, keepOut, band, lowerTop }) => {
       const SEL =
-        'a[href], button, [role=button], [role=tab], [role=link], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+        'a[href], button, [role=button], [role=tab], [role=link], [role=option], [role=menuitem], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
       const MODAL =
         '[role=dialog], [role=alertdialog], [aria-modal=true], [data-slot$="-content"], [data-slot$="-overlay"], .driver-popover, .driver-overlay'
       const W = window.innerWidth
@@ -394,8 +523,10 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
             const ar = a.getBoundingClientRect()
             const ax1 = ar.left + a.clientLeft
             const ay1 = ar.top + a.clientTop
-            if (s.overflowX !== "visible") { x1 = Math.max(x1, ax1); x2 = Math.min(x2, ax1 + a.clientWidth) }
-            if (s.overflowY !== "visible") { y1 = Math.max(y1, ay1); y2 = Math.min(y2, ay1 + a.clientHeight) }
+            // clientWidth is rounded (a 443.5 page reports 444): the box's own
+            // edge bounds it too.
+            if (s.overflowX !== "visible") { x1 = Math.max(x1, ax1); x2 = Math.min(x2, ax1 + a.clientWidth, ar.right) }
+            if (s.overflowY !== "visible") { y1 = Math.max(y1, ay1); y2 = Math.min(y2, ay1 + a.clientHeight, ar.bottom) }
           }
           if (s.position === "fixed") fixed = true
         }
@@ -426,10 +557,40 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
       type Seen = { judged: boolean; behindModal?: string; obscuredBy?: string }
       const seen = new Map<Element, Seen>()
       const hits = new Map<Element, { hazards: Set<string>; box: number[] }>()
+      // Stay-put hazards (U3): a candidate is confirmed after the walk.
+      const candidates = new Map<Element, { hazards: Set<string>; box: number[]; docY: number }>()
       const fixedOverlaps = new Set<string>()
+      const inKeepOut = new Set<string>()
+      const outsideZones = new Set<string>()
+      const notLower = new Set<string>()
+      const doc = document.scrollingElement ?? document.documentElement
+      const overlaps = (a: number[], b: { x: number; y: number; w: number; h: number }) =>
+        a[0] < b.x + b.w - EPS && a[2] > b.x + EPS && a[1] < b.y + b.h - EPS && a[3] > b.y + EPS
+      const inside = (r: DOMRect, b: { x: number; y: number; w: number; h: number }) =>
+        r.left >= b.x - 0.5 && r.top >= b.y - 0.5 && r.right <= b.x + b.w + 0.5 && r.bottom <= b.y + b.h + 0.5
+      /** The part of `rect` the overflow clips of `el`'s ancestors leave drawn. */
+      const clipTo = (el: Element, r: { left: number; top: number; right: number; bottom: number }) => {
+        let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom
+        let fixed = getComputedStyle(el).position === "fixed"
+        for (let a = el.parentElement; a && a !== document.documentElement && !fixed; a = a.parentElement) {
+          const s = getComputedStyle(a)
+          if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+            const ar = a.getBoundingClientRect()
+            if (s.overflowX !== "visible") { x1 = Math.max(x1, ar.left + a.clientLeft); x2 = Math.min(x2, ar.left + a.clientLeft + a.clientWidth, ar.right) }
+            if (s.overflowY !== "visible") { y1 = Math.max(y1, ar.top + a.clientTop); y2 = Math.min(y2, ar.top + a.clientTop + a.clientHeight, ar.bottom) }
+          }
+          if (s.position === "fixed") fixed = true
+        }
+        x1 = Math.max(x1, 0); y1 = Math.max(y1, 0); x2 = Math.min(x2, W); y2 = Math.min(y2, H)
+        return x2 - x1 < 1 || y2 - y1 < 1 ? null : [x1, y1, x2, y2]
+      }
 
+      const coverH = hazards.find((h) => h.coverOk)?.h ?? 0
       const judgeOne = (el: Element) => {
         if (hidden(el)) return
+        // A full-window backdrop that is itself a button (a hand-rolled
+        // sheet's "tap outside to close") is a scrim: full-bleed on purpose.
+        if (scrimOf(el) === el) return
         const s = seen.get(el) ?? { judged: false }
         seen.set(el, s)
         const box = clipped(el)
@@ -444,6 +605,9 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           const dock = top?.closest("[data-duo-dock]")
           if (layer && !layer.contains(el)) s.behindModal = `behind ${describe(layer)}`
           else if (dock && !dock.contains(el)) s.behindModal = "behind the manual dock (as on every phone)"
+          // Scrolled up behind upright's painted top inset: out of view at
+          // this step, as if scrolled off screen, not obscured.
+          else if (coverH && (y1 + y2) / 2 < coverH && (top === document.body || top === document.documentElement)) return
           else s.obscuredBy = describe(top)
           return
         }
@@ -452,25 +616,69 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         for (const hz of hazards) {
           if (hz.columnMayUse && inColumn) continue
           if (x1 < hz.x + hz.w - EPS && x2 > hz.x + EPS && y1 < hz.y + hz.h - EPS && y2 > hz.y + EPS) {
-            const h = hits.get(el) ?? { hazards: new Set<string>(), box: [x1, y1, x2 - x1, y2 - y1].map(Math.round) }
+            if (hz.coverOk) {
+              const ix = (Math.max(x1, hz.x) + Math.min(x2, hz.x + hz.w)) / 2
+              const iy = (Math.max(y1, hz.y) + Math.min(y2, hz.y + hz.h)) / 2
+              if (!owns(el, document.elementFromPoint(ix, iy))) continue
+            }
+            const into = hz.stayPutOnly ? candidates : hits
+            const h = into.get(el) ?? { hazards: new Set<string>(), box: [x1, y1, x2 - x1, y2 - y1].map(Math.round), docY: doc.scrollTop }
             h.hazards.add(hz.name)
-            hits.set(el, h)
+            into.set(el, h as never)
           }
         }
       }
+      const rectStr = (r: DOMRect) => `[${Math.round(r.left)}, ${Math.round(r.top)}, ${Math.round(r.width)}×${Math.round(r.height)}]`
       const judgeAll = () => {
         for (const el of controls()) judgeOne(el)
-        // Fixed layers (bars, toasts, sheets, popovers) keep clear of the
-        // column's strip: only the column itself and full-window scrims may
-        // be there (R4, and spec 2.3 rule 2 for the column on the right).
         for (const el of Array.from(document.body.querySelectorAll("*"))) {
-          if (getComputedStyle(el).position !== "fixed") continue
+          const cs = getComputedStyle(el)
+          // O3: nothing with text or an icon is drawn in the keep-out (the
+          // inner camera is a hole in the screen).
+          if (keepOut && !hidden(el)) {
+            let r: { left: number; top: number; right: number; bottom: number } | null = null
+            if (el.tagName.toLowerCase() === "svg") r = el.getBoundingClientRect()
+            else {
+              for (const n of Array.from(el.childNodes)) {
+                if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue
+                const range = document.createRange()
+                range.selectNodeContents(n)
+                const t = range.getBoundingClientRect()
+                r = r ? { left: Math.min(r.left, t.left), top: Math.min(r.top, t.top), right: Math.max(r.right, t.right), bottom: Math.max(r.bottom, t.bottom) } : t
+              }
+            }
+            const c = r && clipTo(el, r)
+            if (c && overlaps(c, keepOut)) {
+              const top = document.elementFromPoint((Math.max(c[0], keepOut.x) + Math.min(c[2], keepOut.x + keepOut.w)) / 2, (Math.max(c[1], keepOut.y) + Math.min(c[3], keepOut.y + keepOut.h)) / 2)
+              if (top && (top === el || el.contains(top) || top.contains(el))) inKeepOut.add(`${describe(el)} [${c.map(Math.round).join(", ")}]`)
+            }
+          }
+          if (cs.position !== "fixed" && cs.position !== "sticky") continue
           if (el.closest("[data-duo-column]") || hidden(el) || scrimOf(el) === el) continue
           if (el.matches(".driver-overlay") || el.closest('[data-slot$="-overlay"]')) continue
           const r = el.getBoundingClientRect()
           if (r.width < 1 || r.height < 1) continue
-          if (r.left < column.x + column.w - EPS && r.right > column.x + EPS && r.bottom > EPS && r.top < H - EPS) {
-            fixedOverlaps.add(`${describe(el)} [${Math.round(r.left)}, ${Math.round(r.top)}, ${Math.round(r.width)}×${Math.round(r.height)}]`)
+          // Fixed layers (bars, toasts, sheets, popovers) keep clear of the
+          // column's strip: only the column itself and full-window scrims may
+          // be there (R4, and spec 2.3 rule 2 for the column on the right).
+          if (column && cs.position === "fixed" && r.left < column.x + column.w - EPS && r.right > column.x + EPS && r.bottom > EPS && r.top < H - EPS) {
+            fixedOverlaps.add(`${describe(el)} ${rectStr(r)}`)
+          }
+          // O8: every fixed or sticky surface lies wholly inside one page,
+          // the header or the column strip. The frame itself (the open
+          // phone's fixed AppLayout root, which holds them all) is the one
+          // container that may span them.
+          if (zones && !el.querySelector("[data-duo-main]") && !Object.values(zones).some((z) => inside(r, z))) {
+            outsideZones.add(`${describe(el)} ${cs.position} ${rectStr(r)}`)
+          }
+        }
+        // U4: sheets, dialogs and the manual dock sit wholly in the lower half.
+        if (lowerTop !== undefined) {
+          for (const el of Array.from(document.querySelectorAll('[role=dialog], [role=alertdialog], [data-slot="sheet-content"], [data-slot="dialog-content"], [data-duo-dock]'))) {
+            if (hidden(el)) continue
+            const r = el.getBoundingClientRect()
+            if (r.width < 1 || r.height < 1 || scrimOf(el) === el) continue
+            if (r.top < lowerTop - 0.5 || r.bottom > H + 0.5) notLower.add(`${describe(el)} ${rectStr(r)}`)
           }
         }
       }
@@ -482,8 +690,21 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         return [...new Set(out)]
       }
 
+      // U5: the controls resting in the band when the page opens (reported).
+      let rest = 0
+      if (band) {
+        window.scrollTo(0, 0)
+        await frame()
+        for (const el of controls()) {
+          if (hidden(el)) continue
+          const box = clipped(el)
+          if (!box || !overlaps(box, band)) continue
+          const top = document.elementFromPoint((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+          if (owns(el, top)) rest++
+        }
+      }
+
       // The document: top, every window-height step, the bottom.
-      const doc = document.scrollingElement ?? document.documentElement
       for (const y of steps(doc.scrollHeight - H, H)) {
         window.scrollTo(0, y)
         await frame()
@@ -525,6 +746,32 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           if (st.judged) break
         }
       }
+      // U3: a band candidate counts only if it STAYS PUT — its box is the same
+      // at two scroll positions of the document, or the document cannot
+      // scroll. Measured, not judged by CSS.
+      const max = doc.scrollHeight - H
+      for (const [el, c] of candidates) {
+        if (!el.isConnected) continue
+        let stays = max <= 0
+        if (!stays) {
+          const y = Math.min(c.docY, max)
+          // A second position up to 100 away: a page that scrolls less than
+          // 100 still moves its content (it used to compare y with itself).
+          const y2 = y < max ? Math.min(max, y + 100) : Math.max(0, y - 100)
+          window.scrollTo(0, y)
+          await frame()
+          const a = el.getBoundingClientRect()
+          window.scrollTo(0, y2)
+          await frame()
+          const b = el.getBoundingClientRect()
+          stays = Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5
+        }
+        if (stays) {
+          const h = hits.get(el) ?? { hazards: new Set<string>(), box: c.box }
+          for (const n of c.hazards) h.hazards.add(n)
+          hits.set(el, h)
+        }
+      }
       window.scrollTo(0, 0)
       await frame()
 
@@ -546,9 +793,13 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         fixedOverlaps: [...fixedOverlaps],
         scrollWidth: doc.scrollWidth,
         clientWidth: doc.clientWidth,
+        inKeepOut: [...inKeepOut],
+        outsideZones: [...outsideZones],
+        notLower: [...notLower],
+        rest,
       }
     },
-    { hazards: setup.hazards, column: setup.column },
+    { hazards: setup.hazards, column: setup.column ?? null, zones: setup.zones ?? null, keepOut: setup.keepOut ?? null, band: setup.band ?? null, lowerTop: setup.lowerTop },
   )
 }
 
@@ -589,6 +840,8 @@ async function expectPose(page: Page, want: string | null, what: string, timeout
 /** The bottom tab bar (its JSX is not edited by the Duo work, so it carries no hook). */
 const bottomBar = (page: Page) => page.locator('nav:not([data-duo-column]):not(header nav):has(a[data-tour="nav-home"])')
 const duoColumn = (page: Page) => page.locator("nav[data-duo-column]")
+/** The desktop header (AppLayout's first <header>); the open phone's own header carries data-duo-header. */
+const desktopHeader = (page: Page) => page.locator("header:not([data-duo-header]):has(> nav)")
 
 // Per-render results go to disk so the total survives worker restarts.
 const resultsDir = () => join(test.info().project.outputDir, "duo-gate")
@@ -628,15 +881,20 @@ async function judgeState(
   await expect(ready, `INVALID run: ${key} left the screen while it was judged`).toBeVisible({ timeout: 1000 })
   expect(errors, `INVALID run: ${key} threw`).toEqual([])
   if (a.controls === 0) throw new Error(`INVALID run: ${key} has no visible tappable control`)
-  if (opts.record !== false) record(key, { setup: setup.name, hits: a.hits.length, skipped: a.skipped.length })
+  const other = a.inKeepOut.length + a.outsideZones.length + a.notLower.length
+  if (opts.record !== false) record(key, { setup: setup.name, hits: a.hits.length, skipped: a.skipped.length, other, rest: a.rest })
   console.log(
     `[duo:${key}] controls ${a.controls}, hit ${a.hits.length}, obscured ${a.obscured.length}, skipped ${a.skipped.length}, fixed-over-column ${a.fixedOverlaps.length}` +
       (a.hits.length ? "\n  " + a.hits.map((h) => `${h.label} [${h.box.join(", ")}] → ${h.hazards.join(" + ")}`).join("\n  ") : "") +
       (a.obscured.length ? `\n  obscured: ${a.obscured.join(" · ")}` : "") +
       (a.skipped.length ? `\n  skipped: ${a.skipped.join(" · ")}` : "") +
-      (a.fixedOverlaps.length ? `\n  fixed layers over the column: ${a.fixedOverlaps.join(" · ")}` : ""),
+      (a.fixedOverlaps.length ? `\n  fixed layers over the column: ${a.fixedOverlaps.join(" · ")}` : "") +
+      (setup.band ? `\n  UPRIGHT REST ${a.rest} controls in the band at page open` : "") +
+      (a.inKeepOut.length ? `\n  in the inner camera keep-out (O3): ${a.inKeepOut.join(" · ")}` : "") +
+      (a.outsideZones.length ? `\n  outside every zone (O8): ${a.outsideZones.join(" · ")}` : "") +
+      (a.notLower.length ? `\n  not in the lower half (U4): ${a.notLower.join(" · ")}` : ""),
   )
-  if (state.modal) {
+  if (state.modal && setup.column) {
     // The column is inside #root, under the portalled ui/dialog and ui/sheet.
     const topmost = await page.evaluate(() =>
       Array.from(document.querySelectorAll("[data-duo-column] a, [data-duo-column] button"))
@@ -653,13 +911,16 @@ async function judgeState(
   expect.soft(a.fixedOverlaps, `${key}: fixed layers over the column's strip (R4, 2.3 rule 2)`).toEqual([])
   expect.soft(a.obscured, `${key}: controls obscured by something that is not a modal layer`).toEqual([])
   expect.soft(a.scrollWidth, `${key}: the page is wider than its window (R7)`).toBeLessThanOrEqual(a.clientWidth)
+  expect.soft(a.inKeepOut, `${key}: text or an icon under the inner camera (O3)`).toEqual([])
+  expect.soft(a.outsideZones, `${key}: a fixed or sticky surface spans the zones (O8)`).toEqual([])
+  expect.soft(a.notLower, `${key}: a sheet, dialog or the dock reaches above the lower half (U4)`).toEqual([])
 }
 
 for (const setup of SETUPS) {
   test.describe(`duo keep-clear @ ${setup.name} (${setup.width}×${setup.height})`, () => {
     test.use({ viewport: { width: setup.width, height: setup.height }, hasTouch: true, isMobile: true, userAgent: IPHONE_UA })
 
-    for (const state of STATES) {
+    for (const state of statesFor(setup)) {
       test.describe(state.name, () => {
         if (state.signedOut) test.use({ storageState: { cookies: [], origins: [] } })
         test(`${setup.name}: ${state.name} keeps clear`, async ({ page }) => {
@@ -723,21 +984,24 @@ for (const setup of SETUPS) {
       expect(judged, "every tour step was judged").toBe(tourSteps.length)
     })
 
-    test(`${setup.name}: the side column (R3, R5, R6)`, async ({ page }) => {
+    if (setup.column) test(`${setup.name}: the side column (R3, R5, R6${setup.pose === "open" ? ", O1" : ""})`, async ({ page }) => {
+      const column = duoColumn(page)
       await markNative(page)
       await presentAs(page, setup.insets)
       await gotoStable(page, "/home")
       await expect(PAGE_READY.home(page)).toBeVisible({ timeout: 20_000 })
       await expectPose(page, setup.pose, `${setup.name} column`)
 
-      // R3: the bottom tab bar is NOT RENDERED; the column IS VISIBLE.
+      // O1 (open): the desktop layout is not taken. The desktop <header> is
+      // NOT VISIBLE (it stays in the DOM, as on every phone).
+      if (setup.pose === "open") await expect(desktopHeader(page), "O1: the desktop header is hidden").toBeHidden()
+      // R3 / O1: the bottom tab bar is NOT RENDERED; the column IS VISIBLE.
       await expect(bottomBar(page)).toHaveCount(0)
-      const column = duoColumn(page)
       await expect(column).toBeVisible()
       await expect(column).toHaveAttribute("aria-label", "Main")
       const cb = (await column.boundingBox())!
-      expect(cb.x, "the column sits in its strip").toBeGreaterThanOrEqual(setup.column.x - 0.5)
-      expect(cb.x + cb.width).toBeLessThanOrEqual(setup.column.x + setup.column.w + 0.5)
+      expect(cb.x, "the column sits in its strip").toBeGreaterThanOrEqual(setup.column!.x - 0.5)
+      expect(cb.x + cb.width).toBeLessThanOrEqual(setup.column!.x + setup.column!.w + 0.5)
 
       // R5: every destination, its tour id, its active state.
       const TABS = [
@@ -804,6 +1068,9 @@ for (const setup of SETUPS) {
         if (setup.name === "closedIsland") {
           expect(hit.top, `${names[i]}: clear of the grown camera block`).toBeGreaterThanOrEqual(264.3)
         }
+        if (setup.pose === "open") {
+          expect(hit.top, `${names[i]}: under the camera block, never beside it (O1)`).toBeGreaterThanOrEqual(124)
+        }
       }
 
       // Active state follows the route: Items is lit on an item's page.
@@ -811,6 +1078,383 @@ for (const setup of SETUPS) {
       await expect(page.getByText(/Carrier Infinity Furnace/).filter(visible).first()).toBeVisible({ timeout: 20_000 })
       await expect(items).toHaveAttribute("aria-current", "page")
       await expect(column.getByRole("link", { name: "Home", exact: true })).not.toHaveAttribute("aria-current", "page")
+    })
+
+    // O4: two pages with the boxes in section 1, each scrolling on its own,
+    // the document not scrolling, neither page scrolling sideways.
+    if (setup.zones) test(`${setup.name}: two pages that scroll on their own (O4)`, async ({ page }) => {
+      const zones = setup.zones!
+      await markNative(page)
+      await presentAs(page, setup.insets)
+      for (const [path, ready] of [["/home", PAGE_READY.home], ["/inventory", PAGE_READY.items], ["/items/furnace", PAGE_READY["item page"]], ["/chat", (p: Page) => p.getByRole("textbox", { name: "Message" }).filter(visible).first()]] as const) {
+        await gotoStable(page, path)
+        await expect(ready(page)).toBeVisible({ timeout: 20_000 })
+        await expectPose(page, setup.pose, `${setup.name} O4 ${path}`)
+        const m = await page.evaluate(() => {
+          const box = (el: Element | null) => {
+            if (!el) return null
+            const r = el.getBoundingClientRect()
+            return { x: r.left, y: r.top, w: r.width, h: r.height }
+          }
+          const shown = (el: Element | null) => !!el && getComputedStyle(el).display !== "contents" ? el : null
+          const main = document.querySelector("[data-duo-main]")
+          // The left page: the pair layout's left box, or <main> itself on a
+          // screen with no pair (spec 2.4).
+          const left = shown(document.querySelector('[data-duo-page="left"]')) ?? main
+          const right = shown(document.querySelector('[data-duo-page="right"]'))
+          const de = document.documentElement
+          return {
+            left: box(left),
+            right: box(right),
+            docScrolls: de.scrollHeight > de.clientHeight + 1,
+            leftSideways: left ? left.scrollWidth > left.clientWidth + 1 : null,
+            rightSideways: right ? right.scrollWidth > right.clientWidth + 1 : null,
+          }
+        })
+        const near = (a: { x: number; y: number; w: number; h: number } | null, b: Box) =>
+          !!a && Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5 && Math.abs(a.w - b.w) <= 0.5 && Math.abs(a.h - b.h) <= 0.5
+        expect.soft(near(m.left, zones.left), `${path}: the left page's box is ${JSON.stringify(zones.left)} (got ${JSON.stringify(m.left)})`).toBe(true)
+        if (m.right) expect.soft(near(m.right, zones.right), `${path}: the right page's box is ${JSON.stringify(zones.right)} (got ${JSON.stringify(m.right)})`).toBe(true)
+        expect.soft(m.docScrolls, `${path}: the document itself does not scroll`).toBe(false)
+        expect.soft(m.leftSideways, `${path}: the left page does not scroll sideways`).toBe(false)
+        if (m.right) expect.soft(m.rightSideways, `${path}: the right page does not scroll sideways`).toBe(false)
+        // Scrolling one page never moves the other.
+        if (m.right) {
+          const moved = await page.evaluate(() => {
+            const left = document.querySelector('[data-duo-page="left"]') as HTMLElement
+            const right = document.querySelector('[data-duo-page="right"]') as HTMLElement
+            const before = right.scrollTop
+            left.scrollTop = 200
+            const after = right.scrollTop
+            left.scrollTop = 0
+            return after - before
+          })
+          expect.soft(moved, `${path}: scrolling the left page leaves the right page's scrollTop unchanged`).toBe(0)
+        }
+      }
+    })
+
+    // O5, O6, O7, O9 on the open phone's pairs (spec 2.1, 2.5 table, 2.7).
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, "open", `${setup.name} pair ${path}`)
+      }
+
+      test(`${setup.name}: Home pair (O5, O6, O7, O9)`, async ({ page }) => {
+        await start(page, "/home")
+        // O5 /home: Home on the left, the empty state on the right, Home lit.
+        await expect(PAGE_READY.home(page)).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByTestId("next-up-card").filter(visible).first()).toBeVisible()
+        await expect(rightPage(page).getByText("Open a task or an item and it shows here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        await expect(marked(page)).toHaveCount(0)
+        // O6: Home keeps its scroll position and its node when a task opens.
+        const card = leftPage(page).getByTestId("next-up-card").filter(visible).first()
+        await card.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        await leftPage(page).evaluate((el) => { el.scrollTop = 120 })
+        const before = await leftPage(page).evaluate((el) => el.scrollTop)
+        const link = card.getByRole("link").first()
+        const href = (await link.getAttribute("href"))!
+        await link.click()
+        await page.waitForURL(new RegExp(`${href}$`), { timeout: 15_000 })
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        expect(await leftPage(page).evaluate((el) => el.scrollTop), "O6: the left page's scroll position").toBe(before)
+        expect(await card.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "O6: the same Home, not a new one").toBe(true)
+        // O5 / O9: Home stays on the left and stays lit (owner ruling, question 3).
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        // O7: the opened task's row is marked, and no other row is.
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toHaveAttribute("href", href)
+        // Back, then Forward (O5).
+        await page.goBack()
+        await expect(rightPage(page).getByText("Open a task or an item and it shows here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+        await page.goForward()
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByTestId("next-up-card").filter(visible).first()).toBeVisible()
+        await expect(lit(page)).toHaveAccessibleName("Home")
+        // A cold link to the same task: its owner, Tasks, is on the left (O5).
+        await gotoStable(page, href)
+        await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await expect(leftPage(page).getByText(TASK_TITLE).filter(visible).first()).toBeVisible()
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+      })
+
+      test(`${setup.name}: Home pair — an action on the left updates the task on the right; Ask goes to /chat`, async ({ page }) => {
+        await snapshotTaskInstances()
+        try {
+          await start(page, "/home")
+          await expect(PAGE_READY.home(page)).toBeVisible({ timeout: 20_000 })
+          const card = leftPage(page).getByTestId("next-up-card").filter(visible).first()
+          const title = (await card.getByTestId("next-up-title").textContent())!
+          await card.getByRole("link").first().click()
+          await expect(rightPage(page).getByRole("button", { name: /Tune this task/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+          await expect(rightPage(page).getByText(title).first()).toBeVisible()
+          // Mark done is the completeTask callable, and the functions
+          // emulator is not part of this stack (home-week.spec.ts makes the
+          // same choice), so the left card's Snooze, a plain Firestore write
+          // through the same task store, stands in for it: the right page
+          // must follow without a reload.
+          await card.getByRole("button", { name: "Snooze" }).click()
+          await expect(rightPage(page).getByText(/^Snoozed until /).filter(visible).first()).toBeVisible({ timeout: 15_000 })
+        } finally {
+          await restoreTaskInstances()
+        }
+        await gotoStable(page, "/home")
+        const ask = leftPage(page).getByPlaceholder("Ask about your home…")
+        await ask.fill("Where is the water shut-off?")
+        await ask.press("Enter")
+        await page.waitForURL(/\/chat/, { timeout: 15_000 })
+      })
+    }
+
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, setup.pose, `${setup.name} ${path}`)
+      }
+      const itemReady = (p: Page) => rightPage(p).getByRole("button", { name: /^Rename Carrier Infinity Furnace/ }).filter(visible).first()
+
+      test(`${setup.name}: Items pair (O5, O6, O7, O9; search and sort survive)`, async ({ page }) => {
+        await start(page, "/inventory")
+        await expect(PAGE_READY.items(page)).toBeVisible({ timeout: 20_000 })
+        // O5 /inventory: Items on the left, the empty state on the right, Items lit.
+        await expect(rightPage(page).getByText("Choose an item to see it here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Items")
+        await expect(marked(page)).toHaveCount(0)
+        // O6: search text and sort survive opening an item, in the same list.
+        const search = leftPage(page).getByPlaceholder(/^Search \d+ items/).filter(visible).first()
+        await search.fill("furnace")
+        await leftPage(page).getByRole("button", { name: "Type", exact: true }).filter(visible).first().click()
+        await search.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        await leftPage(page).getByRole("link", { name: /Carrier Infinity Furnace/ }).filter(visible).first().click()
+        await page.waitForURL(/\/items\/furnace$/, { timeout: 15_000 })
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(search, "O6: the search text").toHaveValue("furnace")
+        expect(await search.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "O6: the same list, not a new one").toBe(true)
+        const typeOn = await leftPage(page).getByRole("button", { name: "Type", exact: true }).filter(visible).first()
+          .evaluate((el) => (el as HTMLElement).style.background)
+        expect(typeOn, "O6: the sort").toContain("--hh-teal-wash")
+        // O7 / O9.
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toHaveAttribute("href", "/items/furnace")
+        await expect(lit(page)).toHaveAccessibleName("Items")
+        // Back: the empty state, nothing marked; the search is still there.
+        await page.goBack()
+        await expect(rightPage(page).getByText("Choose an item to see it here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+        await expect(search).toHaveValue("furnace")
+      })
+
+      test(`${setup.name}: Items pair — ?view= beside an open item; review sheet opens once`, async ({ page }) => {
+        await start(page, "/items/furnace")
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(PAGE_READY.items(page)).toBeVisible({ timeout: 20_000 })
+        await itemReady(page).evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // Warranties on the left with the item open: ?view= is written onto the
+        // item's URL (a replace), the item stays, the same node.
+        const tabs = leftPage(page).getByRole("tablist", { name: "Items view" }).filter(visible).first()
+        await tabs.getByRole("tab", { name: "Warranties" }).click()
+        await page.waitForURL(/\/items\/furnace\?view=warranties$/, { timeout: 10_000 })
+        await expect(tabs.getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-selected", "true")
+        expect(await itemReady(page).evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the item page is not remounted").toBe(true)
+        // The item page's own parameter shares the query string: both hold.
+        await gotoStable(page, "/items/furnace?view=warranties&task=none")
+        await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(tabs.getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-selected", "true")
+        await tabs.getByRole("tab", { name: "Items" }).click()
+        await page.waitForURL((u) => u.pathname === "/items/furnace" && u.searchParams.get("task") === "none" && !u.searchParams.has("view"), { timeout: 10_000 })
+        await expect(itemReady(page)).toBeVisible()
+        // The item page's add-manual dialog opens once.
+        const section = rightPage(page).getByRole("button", { name: /^Manuals & References/ }).filter(visible).first()
+        if ((await section.getAttribute("aria-expanded").catch(() => null)) === "false") await section.click()
+        await rightPage(page).getByRole("button", { name: "Add another manual" }).filter(visible).first().click()
+        await expect(page.getByRole("dialog", { name: "Add the manual" }).filter(visible)).toHaveCount(1, { timeout: 10_000 })
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(1)
+        await page.keyboard.press("Escape")
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(0)
+        // The item page's review sheet opens once.
+        await gotoStable(page, "/items/microwave")
+        await rightPage(page).getByRole("button", { name: /Review/ }).filter(visible).first().click()
+        await expect(page.getByRole("button", { name: /Go through them one by one/ }).filter(visible)).toHaveCount(1, { timeout: 20_000 })
+        await expect(page.getByRole("dialog").filter(visible)).toHaveCount(1)
+      })
+
+      test(`${setup.name}: Items pair — the manual dock opens on the right page`, async ({ page }) => {
+        await putFurnacePdf()
+        try {
+          await start(page, "/items/furnace")
+          await expect(itemReady(page)).toBeVisible({ timeout: 20_000 })
+          await page.goto("/items/furnace?manualPage=12")
+          await dockSettled(page)
+          const close = page.getByRole("button", { name: "Close manual" }).filter(visible)
+          await expect(close).toHaveCount(1)
+          const r = (await rightPage(page).boundingBox())!
+          const dock = (await close.evaluate((el) => {
+            let n: HTMLElement | null = el as HTMLElement
+            while (n && getComputedStyle(n).position !== "fixed") n = n.parentElement
+            const b = (n ?? (el as HTMLElement)).getBoundingClientRect()
+            return { x: b.left, w: b.width }
+          }))
+          expect(dock.x, "the dock starts at the right page").toBeGreaterThanOrEqual(r.x - 0.5)
+          expect(dock.x + dock.w, "the dock ends at the right page").toBeLessThanOrEqual(r.x + r.width + 0.5)
+          await expect(PAGE_READY.items(page)).toBeVisible()
+        } finally {
+          await removeFurnacePdf()
+        }
+      })
+    }
+
+    if (setup.pose === "open") {
+      const leftPage = (p: Page) => p.locator('[data-duo-page="left"]')
+      const rightPage = (p: Page) => p.locator('[data-duo-page="right"]')
+      const lit = (p: Page) => duoColumn(p).locator('a[aria-current="page"]')
+      const marked = (p: Page) => leftPage(p).locator('[data-duo-row][aria-current="true"]').filter(visible)
+      const start = async (p: Page, path: string) => {
+        await markNative(p)
+        await presentAs(p, setup.insets)
+        await gotoStable(p, path)
+        await expectPose(p, setup.pose, `${setup.name} ${path}`)
+      }
+      const taskReady = (p: Page) => rightPage(p).getByRole("button", { name: /Tune this task/ }).filter(visible).first()
+      const box = async (l: Locator) => (await l.boundingBox())!
+      /** Opens TASK_TITLE from the Tasks list on the left. */
+      const openFromTasks = async (p: Page) => {
+        await leftPage(p).getByText(TASK_TITLE).filter(visible).first().click()
+        await leftPage(p).getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
+        await p.waitForURL(/\/tasks\/[^/?]+$/, { timeout: 15_000 })
+        await expect(taskReady(p)).toBeVisible({ timeout: 20_000 })
+      }
+
+      test(`${setup.name}: Tasks pair (O5, O6, O7, O9; the action bar at the right page's foot)`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await expect(rightPage(page).getByText("Choose a task to see it here.")).toBeVisible()
+        await expect(rightPage(page).locator("a, button")).toHaveCount(0)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+        await expect(marked(page)).toHaveCount(0)
+        await leftPage(page).evaluate((el) => { el.scrollTop = 80 })
+        const before = await leftPage(page).evaluate((el) => el.scrollTop)
+        await openFromTasks(page)
+        // O6: the list keeps its scroll; O7: the opened task's row is marked; O9.
+        expect(await leftPage(page).evaluate((el) => el.scrollTop), "O6: the left page's scroll position").toBe(before)
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toContainText(TASK_TITLE)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+        // The action bar: one, inside the right page, at its foot.
+        const bar = page.getByTestId("task-action-bar").filter(visible)
+        await expect(bar).toHaveCount(1)
+        const [b, r] = [await box(bar), await box(rightPage(page))]
+        expect(b.x, "the bar starts at the right page").toBeGreaterThanOrEqual(r.x - 0.5)
+        expect(b.x + b.width, "the bar ends at the right page").toBeLessThanOrEqual(r.x + r.width + 0.5)
+        expect(Math.abs(b.y + b.height - (r.y + r.height)), "the bar sits at the right page's foot").toBeLessThanOrEqual(1)
+        // Back: the empty state, nothing marked.
+        await page.goBack()
+        await expect(rightPage(page).getByText("Choose a task to see it here.")).toBeVisible({ timeout: 10_000 })
+        await expect(marked(page)).toHaveCount(0)
+      })
+
+      test(`${setup.name}: Tasks pair — Undo bar after Mark done; Cleaning view with a task open`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await openFromTasks(page)
+        await taskReady(page).evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // Mark done on a list row: the Undo bar, inside the left page. Undo
+        // before its window runs out, so nothing is written.
+        const row = leftPage(page).getByRole("button", { name: "Mark done" }).filter(visible).first()
+        await row.click()
+        const undoBar = page.getByRole("status").filter({ hasText: /^Done/ }).filter(visible)
+        await expect(undoBar).toBeVisible({ timeout: 10_000 })
+        const [u, l] = [await box(undoBar), await box(leftPage(page))]
+        expect(u.x, "the Undo bar starts at the left page").toBeGreaterThanOrEqual(l.x - 0.5)
+        expect(u.x + u.width, "the Undo bar ends at the left page").toBeLessThanOrEqual(l.x + l.width + 0.5)
+        await undoBar.getByRole("button", { name: /Undo/ }).click()
+        await expect(undoBar).toHaveCount(0)
+        // Cleaning on the left with the task open: ?view= on the task's URL,
+        // the same task page.
+        await leftPage(page).getByRole("tab", { name: "Cleaning" }).filter(visible).first().click()
+        await page.waitForURL(/\/tasks\/[^/?]+\?view=cleaning$/, { timeout: 10_000 })
+        await expect(leftPage(page).getByRole("button", { name: /Start cleaning|Resume session/ }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        expect(await taskReady(page).evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the task page is not remounted").toBe(true)
+      })
+
+      test(`${setup.name}: Tasks pair — a Deep Clean session is not interrupted by opening a task`, async ({ page }) => {
+        await start(page, "/home")
+        const href = (await page.getByTestId("next-up-card").filter(visible).first().getByRole("link").first().getAttribute("href"))!
+        await gotoStable(page, "/maintenance?view=cleaning")
+        await leftPage(page).getByRole("button", { name: /Start cleaning/ }).filter(visible).first().click()
+        await leftPage(page).getByRole("button", { name: "Whole Home" }).filter(visible).first().click()
+        await leftPage(page).getByRole("button", { name: /Let's clean/ }).filter(visible).first().click()
+        const finish = leftPage(page).getByRole("button", { name: /Finish session/ }).filter(visible).first()
+        await expect(finish).toBeVisible({ timeout: 20_000 })
+        await finish.evaluate((el) => { (el as unknown as Record<string, unknown>).__pairSame = true })
+        // A task opened mid-session the way a reminder's tap opens it
+        // (the push deep link: an in-app navigation).
+        await page.evaluate((path) => {
+          sessionStorage.setItem("homehub:pending-deeplink", path)
+          window.dispatchEvent(new CustomEvent("homehub:deeplink", { detail: path }))
+        }, href)
+        await page.waitForURL(new RegExp(`${href}$`), { timeout: 15_000 })
+        await expect(taskReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(finish, "the session is still on the left").toBeVisible()
+        expect(await finish.evaluate((el) => !!(el as unknown as Record<string, unknown>).__pairSame), "the same session, not a new one").toBe(true)
+        await expect(lit(page)).toHaveAccessibleName("Tasks")
+      })
+    }
+
+    // U1: one full page — the bottom tab bar IS VISIBLE, the side column is
+    // NOT RENDERED, the document is the only page scroller.
+    if (setup.pose === "upright") test(`${setup.name}: one full page (U1)`, async ({ page }) => {
+      await markNative(page)
+      await presentAs(page, setup.insets)
+      for (const [path, ready] of [["/home", PAGE_READY.home], ["/inventory", PAGE_READY.items]] as const) {
+        await gotoStable(page, path)
+        await expect(ready(page)).toBeVisible({ timeout: 20_000 })
+        await expectPose(page, setup.pose, `${setup.name} U1 ${path}`)
+        await expect(bottomBar(page), "U1: the bottom tab bar is visible").toBeVisible()
+        await expect(duoColumn(page), "U1: the side column is not rendered").toHaveCount(0)
+        const pageScrollers = await page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLElement>("#root *")).filter((el) => {
+            const s = getComputedStyle(el)
+            const r = el.getBoundingClientRect()
+            // A page scroller: as tall as most of the window, scrolling down.
+            return (s.overflowY === "auto" || s.overflowY === "scroll") && r.height > window.innerHeight * 0.6
+          }).length,
+        )
+        expect(pageScrollers, `U1 ${path}: the document is the only page scroller`).toBe(0)
+      }
+    })
+
+    // Both new poses: with a message typed in Ask, the composer is visible
+    // and the newest message can be reached (spec 2.9).
+    if (!isCompact(setup)) test(`${setup.name}: Ask's composer and newest message`, async ({ page }) => {
+      await markNative(page)
+      await presentAs(page, setup.insets)
+      await PAGES.find((s) => s.name === "ask")!.open(page)
+      await expectPose(page, setup.pose, `${setup.name} ask composer`)
+      const composer = page.getByRole("textbox", { name: "Message" }).filter(visible).first()
+      await composer.fill("And the humidifier pad?")
+      await expect(composer, "the composer is on screen").toBeInViewport()
+      const newest = page.getByText(ANSWER).filter(visible).last()
+      await newest.scrollIntoViewIfNeeded()
+      await expect(newest, "the newest message can be reached").toBeInViewport()
+      await expect(composer, "the composer is still on screen").toBeInViewport()
     })
   })
 }
@@ -841,34 +1485,46 @@ test.describe("duo keep-clear @ splitSwap", () => {
 // ── R10: a pose change never remounts the page ───────────────────────────────
 test.describe("duo keep-clear @ pose changes", () => {
   test.use({ viewport: { width: 466, height: 678 }, hasTouch: true, isMobile: true, userAgent: IPHONE_UA })
-  test("R10: text typed into a field survives fold, unfold, rotate and a side swap", async ({ page }) => {
-    await markNative(page)
-    const cdp = await presentAs(page, { top: 0, right: 84, bottom: 34, left: 0 })
-    await gotoStable(page, "/chat")
-    const field = page.getByRole("textbox", { name: "Message" }).filter(visible).first()
-    await expect(field).toBeVisible({ timeout: 20_000 })
-    await expectPose(page, "compactR", "R10 closed")
-    const TEXT = "Does the furnace filter go arrow-in?"
-    await field.fill(TEXT)
-    await field.evaluate((el) => { (el as unknown as Record<string, unknown>).__duoSameNode = true })
-    const same = () => page.evaluate(() => {
-      const el = Array.from(document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('[aria-label="Message"]'))
-        .find((e) => (e as unknown as Record<string, unknown>).__duoSameNode)
-      return el ? el.value : null
+  // R10 at Ask; X1 (r2r3 spec 2.1) at Items with text in the search field,
+  // and on a task page with the edit sheet's title field — the paired screens.
+  const WALKS: [string, (p: Page) => Promise<void>, (p: Page) => Locator, string][] = [
+    ["Ask's message", async (p) => { await gotoStable(p, "/chat") }, (p) => p.getByRole("textbox", { name: "Message" }).filter(visible).first(), "[aria-label=\"Message\"]"],
+    ["the Items search field", async (p) => { await PAGES.find((x) => x.name === "items")!.open(p) }, (p) => p.getByPlaceholder(/^Search \d+ items/).filter(visible).first(), "input[placeholder^=\"Search \"]"],
+    ["the task edit sheet's title", async (p) => {
+      await PAGES.find((x) => x.name === "task page")!.open(p)
+      await p.getByRole("button", { name: "Edit task" }).filter(visible).first().click()
+    }, (p) => p.getByPlaceholder("What is this task called?").filter(visible).first(), "input[placeholder=\"What is this task called?\"]"],
+  ]
+  for (const [what, open, fieldOf, css] of WALKS) {
+    test(`${what === "Ask's message" ? "R10" : "X1"}: text typed into ${what} survives fold, unfold, rotate and a side swap`, async ({ page }) => {
+      await markNative(page)
+      const cdp = await presentAs(page, { top: 0, right: 84, bottom: 34, left: 0 })
+      await open(page)
+      const field = fieldOf(page)
+      await expect(field).toBeVisible({ timeout: 20_000 })
+      await expectPose(page, "compactR", `R10 ${what} closed`)
+      const TEXT = "Does the furnace filter go arrow-in?"
+      await field.fill(TEXT)
+      await field.evaluate((el) => { (el as unknown as Record<string, unknown>).__duoSameNode = true })
+      const same = () => page.evaluate((sel) => {
+        const el = Array.from(document.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>(sel))
+          .find((e) => (e as unknown as Record<string, unknown>).__duoSameNode)
+        return el ? el.value : null
+      }, css)
+      const steps: [string, { width: number; height: number }, Insets, string][] = [
+        ["Split View side swap", { width: 469, height: 669 }, { top: 0, right: 0, bottom: 34, left: 0 }, "compactL"],
+        ["unfold", { width: 951, height: 669 }, { top: 0, right: 84, bottom: 34, left: 0 }, "open"],
+        ["rotate upright", { width: 669, height: 951 }, { top: 82, right: 0, bottom: 34, left: 0 }, "upright"],
+        ["fold", { width: 466, height: 678 }, { top: 0, right: 84, bottom: 34, left: 0 }, "compactR"],
+      ]
+      for (const [step, size, insets, want] of steps) {
+        await page.setViewportSize(size)
+        await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets })
+        await expectPose(page, want, `R10 ${what} ${step}`, 2500)
+        expect(await same(), `after ${step} the same field (${what}) still holds the text`).toBe(TEXT)
+      }
     })
-    const steps: [string, { width: number; height: number }, Insets, string][] = [
-      ["Split View side swap", { width: 469, height: 669 }, { top: 0, right: 0, bottom: 34, left: 0 }, "compactL"],
-      ["unfold", { width: 951, height: 669 }, { top: 0, right: 84, bottom: 34, left: 0 }, "open"],
-      ["rotate upright", { width: 669, height: 951 }, { top: 82, right: 0, bottom: 34, left: 0 }, "upright"],
-      ["fold", { width: 466, height: 678 }, { top: 0, right: 84, bottom: 34, left: 0 }, "compactR"],
-    ]
-    for (const [what, size, insets, want] of steps) {
-      await page.setViewportSize(size)
-      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets })
-      await expectPose(page, want, `R10 ${what}`, 2500)
-      expect(await same(), `R10: after ${what} the same field still holds the text`).toBe(TEXT)
-    }
-  })
+  }
 })
 
 // ── R8 / 2.6: every other size is unchanged; R9: a browser never takes a pose ──
@@ -878,6 +1534,8 @@ const ORDINARY: [number, number][] = [
   // Not in the spec's R8 list: the closest ordinary size to the Duo, and the size
   // the classifier mutation in spec 2.5 (4) targets.
   [430, 932],
+  // iPad landscape: the size the r2r3 spec's mutation 6 targets (2.9).
+  [1024, 768],
 ]
 const DUO_WINDOWS: [number, number, Insets][] = [
   [466, 678, { top: 0, right: 84, bottom: 34, left: 0 }],
@@ -906,7 +1564,9 @@ async function expectUnchanged(page: Page, width: number) {
       const walk = (rules: CSSRuleList) => {
         for (const rule of Array.from(rules)) {
           if (rule instanceof CSSStyleRule) {
-            try { if (document.querySelector(rule.selectorText)) out.push(rule.selectorText) } catch { /* pseudo-only selectors */ }
+            // A ::before / ::after rule matches when its element does.
+            const sel = rule.selectorText.replace(/::?(before|after)\b/g, "")
+            try { if (document.querySelector(sel)) out.push(rule.selectorText) } catch { /* pseudo-only selectors */ }
           }
           if ("cssRules" in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules)
         }
@@ -916,6 +1576,11 @@ async function expectUnchanged(page: Page, width: number) {
     return out
   })
   expect(matched, "a src/duo/ rule matches an element off the Duo").toEqual([])
+  // Release 3 (r2r3 spec 2.10): the pair layout's two wrappers are boxless
+  // (display: contents) and the open phone's header is not rendered.
+  const wrappers = await page.locator("[data-duo-page]").evaluateAll((els) => els.map((e) => getComputedStyle(e).display))
+  expect(wrappers, "the pair layout's two wrappers").toEqual(["contents", "contents"])
+  await expect(page.locator("[data-duo-header]")).toHaveCount(0)
 }
 
 for (const native of [false, true]) {
@@ -996,11 +1661,21 @@ test("DUO TOTAL", async () => {
   const files = (() => {
     try { return readdirSync(resultsDir()) } catch { return [] }
   })()
-  const rows = files.map((f) => JSON.parse(readFileSync(join(resultsDir(), f), "utf8")) as { setup: string; hits: number; skipped: number })
+  type Row = { setup: string; hits: number; skipped: number; other?: number; rest?: number }
+  const rows = files.map((f) => JSON.parse(readFileSync(join(resultsDir(), f), "utf8")) as Row)
   const total = rows.reduce((n, r) => n + r.hits, 0)
-  const skips = SETUPS.map((s) => [s, rows.filter((r) => r.setup === s.name).reduce((n, r) => n + r.skipped, 0)] as const)
-  for (const [s, skipped] of skips) console.log(`[duo:${s.name}] skipped ${skipped} (ceiling ${s.skipCeiling})`)
+  const per = SETUPS.map((s) => {
+    const mine = rows.filter((r) => r.setup === s.name)
+    const sum = (k: "hits" | "skipped" | "other" | "rest") => mine.reduce((n, r) => n + (r[k] ?? 0), 0)
+    return { s, renders: mine.length, hits: sum("hits"), skipped: sum("skipped"), other: sum("other"), rest: sum("rest") }
+  })
+  for (const p of per) {
+    console.log(`[duo:${p.s.name}] hit ${p.hits} across ${p.renders} renders; O3/O8/U4 findings ${p.other}; skipped ${p.skipped} (ceiling ${p.s.skipCeiling})`)
+  }
+  const upright = per.find((p) => p.s.name === "upright")
+  if (upright?.renders) console.log(`UPRIGHT REST ${upright.rest} controls in the band at page open (across ${upright.renders} renders; reported, not failed — U5)`)
   console.log(`DUO TOTAL ${total} controls hit across ${rows.length} renders`)
-  for (const [s, skipped] of skips) expect.soft(skipped, `${s.name}: skipped controls over the named ceiling`).toBeLessThanOrEqual(s.skipCeiling)
+  for (const p of per) expect.soft(p.skipped, `${p.s.name}: skipped controls over the named ceiling`).toBeLessThanOrEqual(p.s.skipCeiling)
+  for (const p of per) expect.soft(p.other, `${p.s.name}: O3 / O8 / U4 findings`).toBe(0)
   expect(total).toBe(0)
 })

@@ -1,5 +1,6 @@
 import { useCallback } from "react"
 import { useSearchParams } from "react-router-dom"
+import { clearPairView, useDuoLeftView } from "@/duo/pairView"
 import type { Segment } from "@/components/ui/SegmentedControl"
 
 /**
@@ -31,13 +32,17 @@ export const WARRANTIES_PATH = "/inventory?view=warranties"
 
 function usePageView<T extends string>(views: readonly Segment<T>[]): [T, (next: T) => void] {
   const [params, setParams] = useSearchParams()
-  const raw = params.get("view")
+  // The open iPhone Duo keeps the left list's view beside a detail page whose
+  // URL names none (src/duo/pairView.ts); null on every other device.
+  const duoView = useDuoLeftView()
+  const raw = params.get("view") ?? duoView
   const view = views.find((v) => v.value === raw)?.value ?? views[0].value
   const setView = useCallback(
-    (next: T) =>
+    (next: T) => {
+      if (next === views[0].value) clearPairView()
       // Replace, not push: switching a segment is looking at the page another
       // way, not going somewhere — Back still leaves the page (HIG).
-      setParams(
+      return setParams(
         (prev) => {
           const out = new URLSearchParams(prev)
           if (next === views[0].value) out.delete("view")
@@ -45,7 +50,8 @@ function usePageView<T extends string>(views: readonly Segment<T>[]): [T, (next:
           return out
         },
         { replace: true },
-      ),
+      )
+    },
     [setParams, views],
   )
   return [view, setView]

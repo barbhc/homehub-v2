@@ -31,7 +31,7 @@ import { usePageBar } from "@/hooks/usePageBar"
 import { useSWRConfig } from "swr"
 import { weekAgendaKey } from "@/hooks/useWeekAgenda"
 import { InlineError, LoadErrorState } from "@/components/layout/LoadStates"
-import { doneFailedMessage } from "./tasks/shared"
+import { doneFailedMessage, onTaskWritten } from "./tasks/shared"
 import { dens, dueLabel, priorityTier } from "@/lib/redesign/tokens"
 import type { ScheduleType } from "@/integrations/types"
 import { usePushMode } from "@/hooks/usePushMode"
@@ -137,6 +137,9 @@ export function RefinedTaskDetail({
     })
     return () => { cancelled = true }
   }, [homeId, taskInstanceId, loadAttempt])
+  // The same task written from a list beside this page (the open Duo's Home
+  // on the left): read it again, without the loading state.
+  useEffect(() => onTaskWritten((id) => { if (id === taskInstanceId) setLoadAttempt((n) => n + 1) }), [taskInstanceId])
 
   // ── manual, opened IN PLACE ────────────────────────────────────────────────
   // "Open manual" used to navigate to /items/:id?manualPage=N, which answered

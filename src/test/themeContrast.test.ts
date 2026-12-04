@@ -186,6 +186,12 @@ const NON_TEXT: [string, string, ...string[]][] = [
   ["Duo column: active icon vs the page", "--hh-teal", "--hh-bg"],
   ["Duo column: inactive icon on the capsule", "--hh-sub", "--hh-surface"],
   ["Duo column: inactive icon vs the page", "--hh-sub", "--hh-bg"],
+  // iPhone Duo release 3 marked row (docs/duo/iphone-duo-spec-r2r3.md 2.5,
+  // O7): the row open on the right, teal wash over the card's surface.
+  ["Duo marked row: title", "--hh-ink", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: subline", "--hh-sub", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: Essential (clay)", "--hh-clay", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: chevron / teal", "--hh-teal", "--hh-teal-wash", "--hh-surface"],
 ]
 
 /** Every .tsx under src/, tests excluded, as [path, lines]. */
