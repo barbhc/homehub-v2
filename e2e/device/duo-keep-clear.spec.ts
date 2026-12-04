@@ -131,7 +131,10 @@ const SETUPS: DuoSetup[] = [
       { name: "page gutter", x: 443.5, y: 0, w: 64, h: 669 },
     ],
     column: { x: 867, w: 84 },
-    skipCeiling: 41, // measured on R3-4: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock
+    // Measured on R3-9 (was 41 on R3-4): the pair layout keeps the list mounted on the left page, so
+    // its rows now sit behind the task edit and feedback sheets (60 each), the manual dock (5), the
+    // dock task (2) and the tour steps (1 each). Skipped means a modal covers them, not a hit.
+    skipCeiling: 132,
     zones: {
       left: { x: 0, y: 58, w: 443.5, h: 611 },
       right: { x: 507.5, y: 58, w: 359.5, h: 611 },
