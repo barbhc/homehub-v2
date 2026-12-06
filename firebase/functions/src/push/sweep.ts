@@ -444,7 +444,7 @@ export async function runPushSweep(db: Firestore, now: Date, send: Sender): Prom
 
       if (lanes.buyAhead) {
         const rows = buyAheadRows(home.pending, userPrefs, userLocal.date, home.coveredParts, userState)
-        const msg = composeBuyAhead(rows, home.homeId)
+        const msg = composeBuyAhead(rows, home.homeId, userLocal.date)
         if (msg) {
           report.pushesSent += (await deliver(db, uid, msg, home.homePath, send)).sent
           report.buyAhead += 1

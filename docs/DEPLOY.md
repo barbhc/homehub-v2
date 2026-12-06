@@ -120,7 +120,7 @@ Verify the landing site by fetching it and checking the edit is there, e.g.
 FCM has no emulator, so verify on a real device after deploy:
 1. Register a device token from the app (Phase 4 client FCM wiring writes to
    `users/{uid}/private/fcmTokens`).
-2. Call `sendTestPush` → expect the "Push notifications are working 🎉" banner on
+2. Call `sendTestPush` → expect the "Notifications are working on this phone." banner on
    **desktop Chrome AND the iOS PWA** (add-to-home-screen). iOS web push needs the installed PWA.
 
 ---

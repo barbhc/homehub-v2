@@ -60,8 +60,8 @@ describe("useReminderAsk", () => {
     await open()
     expect(screen.getByText("Want a heads-up next time?")).toBeInTheDocument()
     expect(screen.getByText("We'd send this on May 21, the day it's due.")).toBeInTheDocument()
-    expect(screen.getByText("Today: Test smoke and CO alarms")).toBeInTheDocument()
-    expect(screen.getByText("You asked to be reminded for this one.")).toBeInTheDocument()
+    expect(screen.getByText("Test smoke and CO alarms")).toBeInTheDocument()
+    expect(screen.getByText("Due today")).toBeInTheDocument()
     expect(screen.getByText("A Sunday summary of your week")).toBeInTheDocument()
   })
 
