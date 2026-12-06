@@ -143,7 +143,7 @@ test("digest copy: names up to three, counts the rest, says what to buy first, l
   ]
   const d = composeDigest(rows, prefs({ push_mode: "curated" }), SUN, "h1", new Set())
   assert.equal(d.title, "This week: 5 tasks")
-  assert.equal(d.body, "A tomorrow, B tomorrow, C tomorrow and 2 more. Order 1 part first.")
+  assert.equal(d.body, "A tomorrow, B tomorrow, C tomorrow and 2 more. Order first: Filter.")
   assert.equal(d.url, "/week?home=h1")
   assert.equal(d.toBuy, 1)
 })
@@ -159,7 +159,7 @@ test("digest: lapsed safety work the user never chose about rides outside 'Just 
   for (const push_mode of ["curated+essential", "all"]) {
     const d = composeDigest([pend({ remindEnabled: null, safety: true, title: "Test smoke alarms" })], prefs({ push_mode }), SUN, "h1", new Set())
     assert.ok(d, push_mode)
-    assert.match(d.body, /Includes a safety check/)
+    assert.match(d.body, /^Test smoke alarms /)
   }
 })
 
@@ -198,7 +198,7 @@ test("Off: 'Everything on a schedule' no longer overrides a task switched Off �
   const m = composeMorning([off, never], all, MON, "h1")
   assert.equal(m.title, "Flush the water heater")
   const d = composeDigest([off, never], all, SUN, "h1", new Set())
-  assert.equal(d.body, "Flush the water heater tomorrow. Order 1 part first.")
+  assert.equal(d.body, "Flush the water heater tomorrow. Order first: Filter.")
   assert.deepEqual(buyAheadRows([off, never], all, MON, new Set(), {}).map((r) => r.pending.id), ["never"])
 })
 
@@ -211,7 +211,7 @@ test("Just my list: a never-chose deadline gets no morning push, never-chose lap
   assert.equal(composeDigest([smoke], curated, SUN, "h1", new Set()), null)
   // ...while a task switched On still reaches both.
   assert.equal(composeMorning([{ ...deadline, remindEnabled: true }], curated, MON, "h1").body, "Deadline today · Furnace")
-  assert.match(composeDigest([{ ...smoke, remindEnabled: true }], curated, SUN, "h1", new Set()).body, /Includes a safety check/)
+  assert.match(composeDigest([{ ...smoke, remindEnabled: true }], curated, SUN, "h1", new Set()).body, /^Test smoke alarms /)
 })
 
 test("Off: an explicit On still notifies a deadline and lapsed safety work in every mode", () => {
@@ -238,7 +238,7 @@ test("buy-ahead copy: one part lands on its task row; several open Buy first", (
   const sup = { name: "Furnace filter", url: "https://filterbuy.com/x", size: "16x25x1", buyAhead: true }
   const one = composeBuyAhead([{ pending: pend({ dueDate: "2026-09-12" }), supply: sup, key: "k" }], "h1", MON)
   assert.equal(one.title, "Order this week: Furnace filter · 16x25x1")
-  assert.equal(one.body, "Needed Saturday for Replace the furnace filter. Tap for your saved link.")
+  assert.equal(one.body, "Needed Saturday for Replace the furnace filter.")
   assert.equal(one.url, "/items/u1?task=t1&home=h1")
   const many = composeBuyAhead([
     { pending: pend(), supply: sup, key: "a" },

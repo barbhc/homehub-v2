@@ -91,7 +91,7 @@ test("Sunday 5pm: the digest fires for the user's chosen hour and lands on /week
   const digest = sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, `expected the digest, got ${JSON.stringify(sent.filter((s) => s.uid === uid))}`)
   assert.match(digest.body, /Replace the furnace filter/)
-  assert.match(digest.body, /Order 1 part first/)
+  assert.match(digest.body, /Order first: Furnace filter · 16x25x1\./)
   assert.equal(digest.url, `/week?home=${homeId}`)
 })
 
@@ -109,7 +109,7 @@ test("'I have one' on the shopping list removes the part from both the digest an
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), sunday.send) // Sunday Sep 6, 17:00 PDT
   const digest = sunday.sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, "the digest still goes — the part is covered, the reminder is not")
-  assert.doesNotMatch(digest.body, /part.? first/, "a covered part is not counted as something to buy")
+  assert.doesNotMatch(digest.body, /Order/, "a covered part is not counted as something to buy")
 })
 
 test("a user with the task-reminders switch OFF gets no morning push, but their digest still arrives", async () => {
@@ -288,7 +288,7 @@ test("'Everything on a schedule': a task switched Off gets no push — ordinary,
   const digest = sunday.sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, "the digest still goes for the never-chose tasks")
   assert.match(digest.body, /Test the CO alarm in the garage/)
-  assert.match(digest.body, /Includes a safety check/)
+  assert.match(digest.body, /Test the CO alarm in the garage overdue/)
   assert.doesNotMatch(digest.body, /Test smoke & CO detectors|dryer door seal|Warranty claim closes/, "Off tasks must not be named")
 })
 

@@ -241,19 +241,24 @@ export function composeDigest(
   const reminders = pending.filter((p) => p.dueDate <= horizon && digestNotifies(p, prefs))
   if (reminders.length === 0) return null
 
-  const toBuy = reminders.reduce(
-    (n, p) => n + p.supplies.filter((s) => s.buyAhead && !coveredParts.has(`${p.id}::${s.name.trim().toLowerCase()}`)).length,
-    0,
+  const parts = reminders.flatMap((p) =>
+    p.supplies
+      .filter((s) => s.buyAhead && !coveredParts.has(`${p.id}::${s.name.trim().toLowerCase()}`))
+      .map((s) => (s.size ? `${s.name} · ${s.size}` : s.name)),
   )
+  const toBuy = parts.length
   const count = reminders.length
   // Soonest first, each with its day: the week's order IS the information.
-  const byDate = [...reminders].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-  const lead = `${nameList(byDate, 3, (t) => `${t.title} ${whenLabel(t.dueDate, today)}`)}.`
-  const buy = toBuy === 0 ? "" : toBuy === 1 ? " Order 1 part first." : ` Order ${toBuy} parts first.`
-  const safetyNote = reminders.some((p) => p.safety) ? " Includes a safety check." : ""
+  // Lapsed safety work already reads "overdue"; the old "Includes a safety
+  // check" line named nothing and is gone (owner, 2026-12-06).
+  const ordered = [...reminders].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const label = (t: Pending) => `${t.title} ${whenLabel(t.dueDate, today)}`
+  const lead = `${nameList(ordered, 3, label)}.`
+  // One part is named outright (owner, 2026-12-06); several are counted.
+  const buy = toBuy === 0 ? "" : toBuy === 1 ? ` Order first: ${parts[0]}.` : ` Order ${toBuy} parts first.`
   return {
     title: `This week: ${count} task${count === 1 ? "" : "s"}`,
-    body: `${lead}${buy}${safetyNote}`,
+    body: `${lead}${buy}`,
     url: `/week?home=${homeId}`,
     reminders,
     toBuy,
@@ -294,7 +299,7 @@ export function composeBuyAhead(rows: BuyAheadRow[], homeId: string, today: stri
     const task = pending.itemUnitId ? `/items/${pending.itemUnitId}?task=${pending.taskTemplateId ?? ""}&home=${homeId}` : `/week?home=${homeId}`
     return {
       title: `Order this week: ${part}`,
-      body: `Needed ${whenLabel(pending.dueDate, today, true)} for ${pending.title}.${supply.url ? " Tap for your saved link." : ""}`,
+      body: `Needed ${whenLabel(pending.dueDate, today, true)} for ${pending.title}.`,
       url: task,
     }
   }
