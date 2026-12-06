@@ -86,7 +86,7 @@ const SETUPS: DuoSetup[] = [
       { name: "strip below the camera", x: 382, y: 174, w: 84, h: 504, columnMayUse: true },
     ],
     column: { x: 382, w: 84 },
-    skipCeiling: 39, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
+    skipCeiling: 40, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock; +1 (2026-12-06) the task page's Repeats line, now a button, behind its own Edit task sheet
   },
   {
     name: "splitR", width: 469, height: 669, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "compactR",
@@ -96,7 +96,7 @@ const SETUPS: DuoSetup[] = [
       { name: "fold sliver", x: 0, y: 0, w: 13.5, h: 669 },
     ],
     column: { x: 385, w: 84 },
-    skipCeiling: 41, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
+    skipCeiling: 42, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock; +1 (2026-12-06) the task page's Repeats line, now a button, behind its own Edit task sheet
   },
   {
     name: "splitL", width: 469, height: 669, insets: { top: 0, right: 0, bottom: 34, left: 0 }, pose: "compactL",
@@ -105,7 +105,7 @@ const SETUPS: DuoSetup[] = [
       { name: "left column strip", x: 0, y: 0, w: 84, h: 669, columnMayUse: true },
     ],
     column: { x: 0, w: 84 },
-    skipCeiling: 41, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
+    skipCeiling: 42, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock; +1 (2026-12-06) the task page's Repeats line, now a button, behind its own Edit task sheet
   },
   {
     // Closed, with a Live Activity: the block grows to 264.3 tall and the
@@ -117,7 +117,7 @@ const SETUPS: DuoSetup[] = [
       { name: "strip below the camera", x: 382, y: 264.3, w: 84, h: 413.7, columnMayUse: true },
     ],
     column: { x: 382, w: 84 },
-    skipCeiling: 39, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock
+    skipCeiling: 40, // measured on row 4: behind a sheet, dialog, the tour overlay or the manual dock; +1 (2026-12-06) the task page's Repeats line, now a button, behind its own Edit task sheet
   },
   {
     // The open phone (docs/duo/iphone-duo-spec-r2r3.md section 1 and 2.9):
@@ -134,7 +134,9 @@ const SETUPS: DuoSetup[] = [
     // Measured on R3-9 (was 41 on R3-4): the pair layout keeps the list mounted on the left page, so
     // its rows now sit behind the task edit and feedback sheets (60 each), the manual dock (5), the
     // dock task (2) and the tour steps (1 each). Skipped means a modal covers them, not a hit.
-    skipCeiling: 132,
+    // +2 (2026-12-06): the task page's Repeats line is now a button (Edit task at Repeats), so it
+    // too sits behind the edit and feedback sheets.
+    skipCeiling: 134,
     zones: {
       left: { x: 0, y: 58, w: 443.5, h: 611 },
       right: { x: 507.5, y: 58, w: 359.5, h: 611 },
@@ -152,7 +154,7 @@ const SETUPS: DuoSetup[] = [
       { name: "camera block", x: 525, y: 0, w: 144, h: 82, coverOk: true },
       { name: "fold guard band", x: 0, y: 443.5, w: 669, h: 64, stayPutOnly: true },
     ],
-    skipCeiling: 46, // measured on R3-8: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock
+    skipCeiling: 48, // measured on R3-8: behind a sheet, dialog, a modal menu, the tour overlay or the manual dock; +2 (2026-12-06) the task page's Repeats line, now a button, behind the edit and feedback sheets
     band: { x: 0, y: 443.5, w: 669, h: 64 },
     lowerTop: 507.5,
   },
