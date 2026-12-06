@@ -1,10 +1,18 @@
-import { useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { RemoveScroll } from "react-remove-scroll"
-import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react"
-import { updateTaskContent, rescheduleTaskInstance, type TaskDetail } from "@/modules/care"
+import { GripVerticalIcon, PlusIcon, SparklesIcon, XIcon } from "lucide-react"
+import { updateTaskContent, rescheduleTaskInstance, setTaskCadence, type TaskDetail } from "@/modules/care"
+import { readCadenceFacts, planFor, type CadenceFacts } from "@/modules/care/services/cadenceChangeService"
+import type { ScheduleType, Season } from "@/integrations/types"
 import { classifyTaskDetail, stepsAllowedFor } from "@/lib/taskActor"
+import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { comesDueOn } from "../../../shared/tasks/snooze"
+import { cadenceLabel, cadenceLabelInline } from "../../../shared/tasks/cadenceLabel"
+import { CADENCE_OPTS, cadenceSpan, movedNote } from "@/components/care/cadenceChoices"
+import { RepeatEveryInput } from "@/components/care/RepeatEveryInput"
+import { SeasonAsk } from "@/components/care/NextDue"
+import { dueDateLabel } from "@/components/care/nextDueText"
 
 /**
  * Edit a task: its name, when it's next due, and its steps.
@@ -15,23 +23,47 @@ import { comesDueOn } from "../../../shared/tasks/snooze"
  * FIX it. Disagreeing is supposed to be one tap away.
  *
  * Two scopes, kept distinct because conflating them would be a nasty surprise:
- *   · Name and steps belong to the TEMPLATE — change them once, they stay
- *     changed for every future occurrence.
- *   · The date belongs to THIS OCCURRENCE. Moving one filter change a week
+ *   · Name, steps and Repeats belong to the TEMPLATE — change them once, they
+ *     stay changed for every future occurrence.
+ *   · Next due belongs to THIS OCCURRENCE. Moving one filter change a week
  *     later must not quietly redefine the cadence forever; that's a bigger
- *     decision and deserves its own deliberate act.
+ *     decision, so it is its own field (Repeats), never inferred from a date.
  * The sheet says which is which rather than expecting anyone to infer it.
+ *
+ * Repeats (owner, 2026-12-06: "why can't I edit the schedule of a task after
+ * it's been created?"): until then the only how-often editors were the Tune
+ * sheet's "Too often", the item's Review tasks and /reminders — none on the
+ * task itself. Picking a new rhythm moves Next due by the one cadence rule
+ * every editor uses (planFor, "from when you last did it") and says so before
+ * Save; a day picked by hand after that wins. Save writes the schedule through
+ * setTaskCadence (the /reminders writer), then any hand-picked date.
  */
+
+/** The task's rhythm as the sheet holds it. */
+type Cadence = { scheduleType: ScheduleType; intervalDays: number | null } | null
+
+const CUSTOM: ScheduleType = "every_n_days"
+const DEFAULT_CUSTOM_DAYS = 14
+
+function sameCadence(a: Cadence, b: Cadence): boolean {
+  if (!a || !b) return a === b
+  if (a.scheduleType !== b.scheduleType) return false
+  return a.scheduleType !== CUSTOM || a.intervalDays === b.intervalDays
+}
 export function TaskEditSheet({
   homeId,
   detail,
   onClose,
   onSaved,
+  focus,
 }: {
   homeId: string
   detail: TaskDetail
   onClose: () => void
   onSaved: () => void
+  /** Opened from the task page's Repeats line: scroll Repeats into view. Absent
+   *  (the pencil) opens at the top, as it always has. */
+  focus?: "repeats"
 }) {
   const [title, setTitle] = useState(detail.title)
   // "Next due" is the day the task next comes due, which for a snoozed one is
@@ -40,6 +72,54 @@ export function TaskEditSheet({
   // shared/tasks/snooze.ts, so this field agrees with the page behind it.
   const shownDue = comesDueOn(detail) ?? detail.dueDate
   const [dueDate, setDueDate] = useState(shownDue)
+
+  // ── Repeats ──
+  const stored: Cadence = detail.schedule
+    ? { scheduleType: detail.schedule.scheduleType, intervalDays: detail.schedule.intervalDays ?? null }
+    : null
+  const [cadence, setCadence] = useState<Cadence>(stored)
+  const [customDays, setCustomDays] = useState(
+    stored?.scheduleType === CUSTOM && stored.intervalDays ? stored.intervalDays : DEFAULT_CUSTOM_DAYS,
+  )
+  /** Asked only when a seasonal plan has no season to count from. */
+  const [season, setSeason] = useState<Season | null>(null)
+  const cadenceChanged = !sameCadence(cadence, stored)
+  // What the rule needs (last done, the day it was added, the open occurrences),
+  // read once; every pick is then planned here, synchronously, with planFor —
+  // the same function the save runs inside its transaction.
+  const [facts, setFacts] = useState<CadenceFacts | null>(null)
+  const [factsError, setFactsError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    readCadenceFacts(homeId, detail.taskTemplateId).then(
+      (r) => { if (!cancelled) { if (r) setFacts(r.facts); else setFactsError("Task not found") } },
+      (e: unknown) => { if (!cancelled) setFactsError(e instanceof Error ? e.message : "Couldn't work out the next date") },
+    )
+    return () => { cancelled = true }
+  }, [homeId, detail.taskTemplateId])
+  const plan = useMemo(
+    () => (cadenceChanged && cadence && facts
+      ? planFor(facts, { scheduleType: cadence.scheduleType, intervalDays: cadence.intervalDays, season })
+      : null),
+    [cadenceChanged, cadence, facts, season],
+  )
+  // The day THIS occurrence would next come due under the new rhythm: its move
+  // (a snooze the rule kept wins, as on the page), else the plan's date. Null
+  // when this occurrence isn't one the rule moves (it's already done), so the
+  // date field can't be hand-set on a document the save doesn't touch.
+  const move = plan?.kind === "scheduled" ? plan.moves.find((m) => m.id === detail.taskInstanceId) ?? null : null
+  const planShown = plan?.kind === "scheduled"
+    ? (move ? comesDueOn({ status: move.status, dueDate: move.dueDate, snoozedUntil: move.snoozedUntil }) ?? plan.nextDue : plan.nextDue)
+    : null
+  const dateLocked = plan?.kind === "scheduled" && !move
+  // A new rhythm puts its date in the field; going back to the stored rhythm
+  // puts the shown date back. A day picked by hand afterwards wins.
+  const baselineDue = cadenceChanged ? planShown : shownDue
+  if (useDepsChanged([baselineDue]) && baselineDue) setDueDate(baselineDue)
+  const repeatsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focus === "repeats") repeatsRef.current?.scrollIntoView?.({ block: "start" })
+  }, [focus])
   const [steps, setSteps] = useState<string[]>(detail.steps ?? [])
   const stepsEditable = stepsAllowedFor(classifyTaskDetail(detail))
   const [saving, setSaving] = useState(false)
@@ -48,16 +128,35 @@ export function TaskEditSheet({
   const titleChanged = title.trim() !== detail.title
   // Compared with what was SHOWN: opening a snoozed task and saving only a new
   // name must not reschedule it (and so silently end the snooze).
-  const dateChanged = dueDate !== shownDue
+  // With a new rhythm, compared with the date the rule gave instead.
+  const dateChanged = baselineDue !== null && dueDate !== baselineDue
   const stepsChanged = JSON.stringify(steps.map((s) => s.trim()).filter(Boolean)) !== JSON.stringify(detail.steps ?? [])
-  const dirty = titleChanged || dateChanged || stepsChanged
+  const dirty = titleChanged || dateChanged || stepsChanged || cadenceChanged
+  // A new rhythm saves only once its date is known — never "Saved" for a
+  // schedule whose consequence nobody saw (and a seasonal one asks first).
+  const cadenceReady = !cadenceChanged || plan?.kind === "scheduled" || plan?.kind === "unscheduled"
+  const pick = (scheduleType: ScheduleType) =>
+    setCadence({ scheduleType, intervalDays: scheduleType === CUSTOM ? customDays : null })
+  const setCustom = (days: number) => {
+    setCustomDays(days)
+    setCadence({ scheduleType: CUSTOM, intervalDays: days })
+  }
+  // The fixed rhythms, Custom, and — so opening and saving never changes it —
+  // the task's own rhythm when it is one this sheet doesn't offer as a choice.
+  const choices: { key: ScheduleType; label: string }[] = [
+    ...CADENCE_OPTS,
+    ...(stored && stored.scheduleType !== CUSTOM && !CADENCE_OPTS.some((c) => c.key === stored.scheduleType)
+      ? [{ key: stored.scheduleType, label: cadenceLabel(stored.scheduleType) }]
+      : []),
+    { key: CUSTOM, label: "Custom…" },
+  ]
 
   const setStep = (i: number, v: string) => setSteps((s) => s.map((x, n) => (n === i ? v : x)))
   const removeStep = (i: number) => setSteps((s) => s.filter((_, n) => n !== i))
   const addStep = () => setSteps((s) => [...s, ""])
 
   const save = async () => {
-    if (!dirty || saving) return
+    if (!dirty || saving || !cadenceReady) return
     setSaving(true)
     setError(null)
 
@@ -75,7 +174,19 @@ export function TaskEditSheet({
         return
       }
     }
-    if (dateChanged) {
+    if (cadenceChanged && cadence) {
+      const res = await setTaskCadence(
+        homeId, detail.taskTemplateId, cadence.scheduleType,
+        cadence.scheduleType === CUSTOM ? cadence.intervalDays : null,
+        season,
+      )
+      if (res.error) {
+        setError(res.error.message)
+        setSaving(false)
+        return
+      }
+    }
+    if (dateChanged && !dateLocked) {
       const res = await rescheduleTaskInstance(homeId, detail.taskInstanceId, dueDate)
       if (res.error) {
         setError(res.error.message)
@@ -146,18 +257,91 @@ export function TaskEditSheet({
             </p>
           </div>
 
+          <div ref={repeatsRef} className="scroll-mt-4" role="group" aria-labelledby="edit-task-repeats">
+            <span id="edit-task-repeats" className={label} style={{ color: "var(--hh-sub)" }}>Repeats</span>
+            <div className="flex flex-wrap gap-2">
+              {choices.map((c) => {
+                const on = cadence?.scheduleType === c.key
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => pick(c.key)}
+                    className="min-h-11 rounded-[11px] px-3.5 py-2.5 text-left text-[0.84375rem] font-semibold"
+                    style={on
+                      ? { border: "1.5px solid var(--hh-teal)", background: "var(--hh-teal-wash)", color: "var(--hh-teal)" }
+                      : { border: "1px solid var(--hh-line2)", background: "var(--hh-surface)", color: "var(--hh-ink)" }}
+                  >
+                    {c.label}
+                  </button>
+                )
+              })}
+            </div>
+            {cadence?.scheduleType === CUSTOM && (
+              <div className="mt-2.5 flex items-center gap-2">
+                <span className="text-[0.84375rem]" style={{ color: "var(--hh-sub)" }}>Every</span>
+                {/* HH-164: the one shared repeat-every box (Tune sheet, Review tasks). */}
+                <RepeatEveryInput
+                  days={customDays}
+                  onChange={setCustom}
+                  inputProps={{
+                    "aria-label": "How many",
+                    className: "w-16 rounded-[10px] px-2.5 py-2 text-[0.84375rem] font-semibold",
+                    style: { border: "1px solid var(--hh-line2)", background: "var(--hh-surface)", color: "var(--hh-ink)" },
+                  }}
+                  selectProps={{
+                    className: "rounded-[10px] px-2.5 py-2 text-[0.84375rem] font-semibold",
+                    style: { border: "1px solid var(--hh-line2)", background: "var(--hh-surface)", color: "var(--hh-ink)" },
+                  }}
+                />
+              </div>
+            )}
+            {plan?.kind === "needs-season" && (
+              <SeasonAsk value={season} onChange={setSeason} className="mt-2.5" />
+            )}
+            <p className="mt-1.5 text-[0.75rem]" style={{ color: "var(--hh-faint)" }}>
+              Changes the schedule from now on.
+              {cadenceChanged && ` Was ${stored ? cadenceLabelInline(stored.scheduleType, stored.intervalDays) : "not repeating"}.`}
+            </p>
+          </div>
+
           <div>
             <span className={label} style={{ color: "var(--hh-sub)" }}>Next due</span>
             <input
               type="date"
+              aria-label="Next due"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className={field}
+              disabled={dateLocked}
+              className={`${field} disabled:opacity-60`}
               style={fieldStyle}
             />
-            <p className="mt-1.5 text-[0.75rem]" style={{ color: "var(--hh-faint)" }}>
-              Moves this one occurrence — the repeat schedule stays as it is.
-            </p>
+            {cadenceChanged ? (
+              factsError ? (
+                <p role="alert" className="mt-1.5 text-[0.75rem] font-semibold" style={{ color: "var(--hh-clay)" }}>{factsError}</p>
+              ) : plan?.kind === "scheduled" && planShown && facts ? (
+                <div
+                  data-testid="moved-note"
+                  aria-live="polite"
+                  className="mt-1.5 flex items-start gap-2 rounded-[10px] px-3 py-2.5 text-[0.78125rem] font-semibold leading-snug"
+                  style={{ background: "var(--hh-teal-wash)", color: "var(--hh-ink-soft)" }}
+                >
+                  <SparklesIcon className="mt-0.5 size-[15px] shrink-0" style={{ color: "var(--hh-teal)" }} />
+                  <span>
+                    {dateLocked
+                      ? `The next one will be due ${dueDateLabel(planShown)}.`
+                      : movedNote(plan, planShown, cadenceSpan(cadence!.scheduleType, cadence!.intervalDays), facts)}
+                  </span>
+                </div>
+              ) : plan?.kind === "needs-season" ? null : (
+                <p className="mt-1.5 text-[0.75rem]" style={{ color: "var(--hh-faint)" }}>Working out the next date…</p>
+              )
+            ) : (
+              <p className="mt-1.5 text-[0.75rem]" style={{ color: "var(--hh-faint)" }}>
+                Moves just this one time. To change every time, use Repeats.
+              </p>
+            )}
           </div>
 
           {/* Hazardous work has no DIY steps to show, so none to edit either —
@@ -211,7 +395,7 @@ export function TaskEditSheet({
             <button
               type="button"
               onClick={() => void save()}
-              disabled={!dirty || saving}
+              disabled={!dirty || saving || !cadenceReady}
               className="flex-1 rounded-xl py-3 text-[0.9375rem] font-bold text-white disabled:opacity-40"
               style={{ background: "var(--hh-teal-fill)" }}
             >

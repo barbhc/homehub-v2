@@ -6,10 +6,11 @@ import { Link } from "react-router-dom"
 import { createPortal } from "react-dom"
 import { RemoveScroll } from "react-remove-scroll"
 import {
-  ChevronLeftIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
+  ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
   RepeatIcon, InfoIcon, PackageIcon, MinusIcon, PlusIcon,
   BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon,
 } from "lucide-react"
+import { everyNDaysLabel } from "../../../shared/tasks/cadenceLabel"
 import {
   getTaskDetail, markTaskInstanceDone, assignTaskInstance, computeNextDueDate, setTaskReminder, unsnoozeTaskInstance,
   type TaskDetail,
@@ -64,7 +65,9 @@ const RECUR_LABEL: Record<ScheduleType, string> = {
 }
 const NON_RECURRING: ScheduleType[] = ["after_each_use", "as_needed", "setup"]
 /** Safe label for any schedule type, including values not in the static map. */
-function recurLabel(t: ScheduleType): string {
+function recurLabel(t: ScheduleType, intervalDays?: number | null): string {
+  // A custom rhythm says how often ("every 6 weeks"), never "on a cycle".
+  if (t === "every_n_days" && intervalDays) return everyNDaysLabel(intervalDays).toLowerCase()
   return RECUR_LABEL[t] ?? "on a schedule"
 }
 /** Signed calendar days from the device's today (negative = past). It counted
@@ -147,6 +150,8 @@ export function RefinedTaskDetail({
   // The dock is designed to sit alongside its host — so host it here, and pad
   // the task content by the dock's size so the task stays on screen.
   const [editOpen, setEditOpen] = useState(false)
+  /** Where Edit task opens: at Repeats from the schedule line, else the top. */
+  const [editFocus, setEditFocus] = useState<"repeats" | undefined>(undefined)
   const [manualUrl, setManualUrl] = useState<string | null>(null)
   const [manualOpen, setManualOpen] = useState(false)
   const [dockSize, setDockSize] = useState(52)
@@ -335,6 +340,30 @@ export function RefinedTaskDetail({
   // On does, so this is the one place that choice can be made (owner,
   // 2026-10-28). Other one-offs (as needed, setup) never come due, so a
   // switch there would be a bell that cannot ring.
+  // The task's rhythm, and the door to change it: Edit task, scrolled to
+  // Repeats. Before 2026-12-06 this line only displayed the schedule, and no
+  // editor on the task page could change it.
+  const scheduleStrip = detail ? (
+    <button
+      type="button"
+      onClick={() => { setEditFocus("repeats"); setEditOpen(true) }}
+      data-testid="schedule-strip"
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--hh-line2)] px-3.5 py-3 text-left"
+      style={{ background: "var(--hh-surface)" }}
+    >
+      <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
+      <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
+        {!detail.schedule
+          ? "Doesn't repeat"
+          : recurring
+            ? `Repeats ${recurLabel(detail.schedule.scheduleType, detail.schedule.intervalDays)}`
+            : recurLabel(detail.schedule.scheduleType, detail.schedule.intervalDays)}
+      </span>
+      {detail.schedule && <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>}
+      <ChevronRightIcon className="size-4 shrink-0" style={{ color: "var(--hh-icon-faint)" }} />
+    </button>
+  ) : null
+
   const reminderControl = recurring || isDeadline ? (
     <>
       <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3" style={{ background: "var(--hh-surface)" }}>
@@ -458,7 +487,7 @@ export function RefinedTaskDetail({
               {/* The parser wrote this task; the owner gets to correct it. */}
               <button
                 type="button"
-                onClick={() => setEditOpen(true)}
+                onClick={() => { setEditFocus(undefined); setEditOpen(true) }}
                 aria-label="Edit task"
                 className="hit-44 shrink-0 self-start rounded-full border p-2"
                 style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)" }}
@@ -477,16 +506,9 @@ export function RefinedTaskDetail({
             )}
           </div>
 
-          {/* Recurrence strip — mobile only (desktop shows it in the rail) */}
-          {detail.schedule && (
-            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3 lg:hidden" style={{ background: "var(--hh-surface)" }}>
-              <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
-              <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
-                {recurring ? `Repeats ${recurLabel(detail.schedule.scheduleType)}` : recurLabel(detail.schedule.scheduleType)}
-              </span>
-              <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>
-            </div>
-          )}
+          {/* Recurrence strip — mobile only (desktop shows it in the rail). A
+              button: tapping it opens Edit task at Repeats (owner, 2026-12-06). */}
+          <div className="lg:hidden">{scheduleStrip}</div>
           <div className="lg:hidden">{reminderControl}</div>
 
           {/* Why it matters */}
@@ -587,19 +609,11 @@ export function RefinedTaskDetail({
           )}
 
           {/* Schedule / recurrence */}
-          {detail.schedule && (
-            <div>
-              <Label>Schedule</Label>
-              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3" style={{ background: "var(--hh-surface)" }}>
-                <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
-                <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
-                  {recurring ? `Repeats ${recurLabel(detail.schedule.scheduleType)}` : recurLabel(detail.schedule.scheduleType)}
-                </span>
-                <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>
-              </div>
-              <div className="mt-1.5">{reminderControl}</div>
-            </div>
-          )}
+          <div>
+            <Label>Schedule</Label>
+            {scheduleStrip}
+            {detail.schedule && <div className="mt-1.5">{reminderControl}</div>}
+          </div>
           {/* A deadline with no stored schedule still gets its switch here —
               the block above only renders when there is a schedule. */}
           {!detail.schedule && reminderControl}
@@ -688,6 +702,7 @@ export function RefinedTaskDetail({
         <TaskEditSheet
           homeId={homeId}
           detail={detail}
+          focus={editFocus}
           onClose={() => setEditOpen(false)}
           onSaved={() => {
             setEditOpen(false)

@@ -17,6 +17,7 @@ import { splitInterval, toDays } from "../../../shared/care/interval"
 import { RepeatEveryInput } from "./RepeatEveryInput"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { CadencePreview } from "./NextDue"
+import { CADENCE_OPTS } from "./cadenceChoices"
 import type { CadenceChangePlan } from "../../../shared/tasks/cadenceChange"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", FAINT = "var(--hh-faint)", CLAY = "var(--hh-clay)"
@@ -32,21 +33,6 @@ const TIER_OPTS: { key: PriorityTier; label: string }[] = [
   { key: "essential", label: "Essential" },
   { key: "recommended", label: "Recommended" },
   { key: "optional", label: "Optional" },
-]
-/**
- * HH-55 (Chris): "every two weeks isn't an option". It wasn't — and `weekly`,
- * which every other cadence picker in the app offers, was missing here too.
- *
- * The owner's call was to let people customise rather than grow a chip per
- * permutation, so this stays the standard set plus one Custom door. Weekly is
- * restored as a consistency fix, not a new permutation.
- */
-const CADENCE_OPTS: { key: ScheduleType; label: string }[] = [
-  { key: "weekly", label: "Weekly" },
-  { key: "monthly", label: "Monthly" },
-  { key: "quarterly", label: "Every 3 months" },
-  { key: "semiannual", label: "Every 6 months" },
-  { key: "annual", label: "Yearly" },
 ]
 const SEASON_OPTS: { key: Season; label: string }[] = [
   { key: "spring", label: "Spring" },
