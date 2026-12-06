@@ -299,7 +299,7 @@ export function composeBuyAhead(rows: BuyAheadRow[], homeId: string, today: stri
     const task = pending.itemUnitId ? `/items/${pending.itemUnitId}?task=${pending.taskTemplateId ?? ""}&home=${homeId}` : `/week?home=${homeId}`
     return {
       title: `Order this week: ${part}`,
-      body: `Needed ${whenLabel(pending.dueDate, today, true)} for ${pending.title}.`,
+      body: `${pending.title} is due ${whenLabel(pending.dueDate, today, true)}.`,
       url: task,
     }
   }
@@ -307,7 +307,7 @@ export function composeBuyAhead(rows: BuyAheadRow[], homeId: string, today: stri
   const names = rows.slice(0, 3).map((r) => r.supply.name).join(", ")
   return {
     title: `Order this week: ${rows.length} parts`,
-    body: `${names}${rows.length > 3 ? ` and ${rows.length - 3} more` : ""}. First needed ${whenLabel(rows[0].pending.dueDate, today, true)}.`,
+    body: `${names}${rows.length > 3 ? ` and ${rows.length - 3} more` : ""}. The first task is due ${whenLabel(rows[0].pending.dueDate, today, true)}.`,
     url: `/week?home=${homeId}`,
   }
 }

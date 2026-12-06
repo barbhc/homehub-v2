@@ -238,13 +238,13 @@ test("buy-ahead copy: one part lands on its task row; several open Buy first", (
   const sup = { name: "Furnace filter", url: "https://filterbuy.com/x", size: "16x25x1", buyAhead: true }
   const one = composeBuyAhead([{ pending: pend({ dueDate: "2026-09-12" }), supply: sup, key: "k" }], "h1", MON)
   assert.equal(one.title, "Order this week: Furnace filter · 16x25x1")
-  assert.equal(one.body, "Needed Saturday for Replace the furnace filter.")
+  assert.equal(one.body, "Replace the furnace filter is due Saturday.")
   assert.equal(one.url, "/items/u1?task=t1&home=h1")
   const many = composeBuyAhead([
     { pending: pend(), supply: sup, key: "a" },
     { pending: pend({ id: "i2" }), supply: { ...sup, name: "Purifier filter" }, key: "b" },
   ], "h1", SUN)
   assert.equal(many.title, "Order this week: 2 parts")
-  assert.equal(many.body, "Furnace filter, Purifier filter. First needed tomorrow.")
+  assert.equal(many.body, "Furnace filter, Purifier filter. The first task is due tomorrow.")
   assert.equal(many.url, "/week?home=h1")
 })
