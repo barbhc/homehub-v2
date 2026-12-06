@@ -147,5 +147,5 @@ export function shouldAskAfterDone(args: {
  *  firebase/functions/src/push/lanes.ts) — the reminder ask previews exactly
  *  what would arrive. */
 export function sampleReminder(t: { title: string; itemName: string | null }): { title: string; body: string } {
-  return { title: `Today: ${t.title}`, body: `${t.itemName ? `${t.itemName}. ` : ""}You asked to be reminded for this one.` }
+  return { title: t.title, body: ["Due today", t.itemName].filter(Boolean).join(" · ") }
 }

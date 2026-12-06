@@ -15,7 +15,7 @@
  *              First hourly tick at/after 08:00 local that is outside quiet
  *              hours; once per day. Deferred by quiet hours, never dropped — a
  *              deadline that goes silent is the distrust failure.
- *   DIGEST   — "Your week at home", at the user's chosen weekday + hour.
+ *   DIGEST   — "This week: N tasks", at the user's chosen weekday + hour.
  *              The chosen hour IS consent, so quiet hours do not veto it.
  *   BUY-AHEAD — parts to order before a curated reminder lands. Morning,
  *              once per day, only for (instance, part) pairs not already
@@ -158,15 +158,44 @@ function digestNotifies(p: Pending, prefs: NotificationPrefs): boolean {
 
 export type Composed = { title: string; body: string; url: string }
 
-const nameList = (tasks: Pending[], max: number): string => {
-  const named = tasks.slice(0, max).map((t) => t.title).join(", ")
+const nameList = (tasks: Pending[], max: number, label: (t: Pending) => string = (t) => t.title): string => {
+  const named = tasks.slice(0, max).map(label).join(", ")
   const rest = tasks.length > max ? ` and ${tasks.length - max} more` : ""
   return `${named}${rest}`
+}
+
+const SHORT_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const LONG_DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/** Whole days from `today` to `date` (both YYYY-MM-DD; negative = past). */
+function daysBetween(today: string, date: string): number {
+  return Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000)
+}
+
+/**
+ * When something is due, relative to today — the time-sensitive fact a push
+ * exists to carry: "overdue", "today", "tomorrow", a weekday inside the coming
+ * week, a date past it. `long` spells the weekday out (sentence copy);
+ * the short form keeps a digest list compact.
+ */
+export function whenLabel(date: string, today: string, long = false): string {
+  const n = daysBetween(today, date)
+  if (n < 0) return "overdue"
+  if (n === 0) return "today"
+  if (n === 1) return "tomorrow"
+  const d = new Date(`${date}T12:00:00Z`)
+  if (n < 7) return (long ? LONG_DAY : SHORT_DAY)[d.getUTCDay()]
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
 }
 
 /**
  * MORNING: deadlines lead, then day-of pings for agreed reminders due today.
  * Returns null when there is nothing to say — silence beats a filler push.
+ *
+ * Copy rule (owner, 2026-12-06): only what is informative and time-sensitive.
+ * The title is WHAT (the task, or a count); the body is WHEN and WHERE (due
+ * today / deadline / overdue, and the item). No reassurance lines like "You
+ * asked to be reminded for this one" — the push arriving already says that.
  */
 export function composeMorning(pending: Pending[], prefs: NotificationPrefs, today: string, homeId: string): Composed | null {
   const dueToday = pending.filter((p) => p.dueDate <= today)
@@ -178,22 +207,20 @@ export function composeMorning(pending: Pending[], prefs: NotificationPrefs, tod
   const only = tasks.length === 1 ? tasks[0] : null
   const url = only ? `/tasks/${only.id}?home=${homeId}` : `/week?home=${homeId}`
 
-  if (deadlines.length > 0) {
-    const title = deadlines.length === 1 ? "Deadline today" : `${deadlines.length} deadlines today`
-    const names = deadlines.slice(0, 2).map((t) => t.title).join(" · ")
-    const body = windows.length > 0
-      ? `${names}. Plus ${windows.length} reminder${windows.length > 1 ? "s" : ""} you set for today.`
-      : names
-    return { title, body, url }
-  }
   if (only) {
-    return {
-      title: `Today: ${only.title}`,
-      body: `${only.itemName ? `${only.itemName}. ` : ""}You asked to be reminded for this one.`,
-      url,
-    }
+    const when = !only.isDeadline
+      ? "Due today"
+      : only.dueDate < today ? "Deadline passed" : "Deadline today"
+    return { title: only.title, body: [when, only.itemName].filter(Boolean).join(" · "), url }
   }
-  return { title: `Today: ${tasks.length} reminders`, body: `${nameList(tasks, 3)}. You chose each of these.`, url }
+
+  // Several. Deadlines lead the title and the body (an overdue one is
+  // marked); reminders due today follow as "Also due today".
+  if (deadlines.length === 0) return { title: `${tasks.length} due today`, body: `${nameList(tasks, 3)}.`, url }
+  const label = (t: Pending) => (t.dueDate < today ? `${t.title} (overdue)` : t.title)
+  const title = deadlines.length === 1 ? "Deadline today" : `${deadlines.length} deadlines today`
+  const also = windows.length > 0 ? ` Also due today: ${nameList(windows, 2)}.` : ""
+  return { title, body: `${nameList(deadlines, 2, label)}.${also}`, url }
 }
 
 /**
@@ -219,11 +246,13 @@ export function composeDigest(
     0,
   )
   const count = reminders.length
-  const lead = `${count} reminder${count === 1 ? "" : "s"}: ${nameList(reminders, 3)}.`
-  const buy = toBuy === 0 ? "" : toBuy === 1 ? " One thing to buy first." : ` ${toBuy} things to buy first.`
+  // Soonest first, each with its day: the week's order IS the information.
+  const byDate = [...reminders].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const lead = `${nameList(byDate, 3, (t) => `${t.title} ${whenLabel(t.dueDate, today)}`)}.`
+  const buy = toBuy === 0 ? "" : toBuy === 1 ? " Order 1 part first." : ` Order ${toBuy} parts first.`
   const safetyNote = reminders.some((p) => p.safety) ? " Includes a safety check." : ""
   return {
-    title: "Your week at home",
+    title: `This week: ${count} task${count === 1 ? "" : "s"}`,
     body: `${lead}${buy}${safetyNote}`,
     url: `/week?home=${homeId}`,
     reminders,
@@ -256,28 +285,24 @@ export function buyAheadRows(
   return rows.sort((a, b) => a.pending.dueDate.localeCompare(b.pending.dueDate))
 }
 
-function weekdayName(dateStr: string): string {
-  const d = new Date(`${dateStr}T12:00:00Z`)
-  return d.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })
-}
-
 /** BUY-AHEAD: one part names itself and lands on its task row; several open Buy first. */
-export function composeBuyAhead(rows: BuyAheadRow[], homeId: string): Composed | null {
+export function composeBuyAhead(rows: BuyAheadRow[], homeId: string, today: string): Composed | null {
   if (rows.length === 0) return null
   if (rows.length === 1) {
     const { pending, supply } = rows[0]
     const part = supply.size ? `${supply.name} · ${supply.size}` : supply.name
     const task = pending.itemUnitId ? `/items/${pending.itemUnitId}?task=${pending.taskTemplateId ?? ""}&home=${homeId}` : `/week?home=${homeId}`
     return {
-      title: `${part} — order this week`,
-      body: `The ${pending.title.toLowerCase()} reminder lands ${weekdayName(pending.dueDate)}. ${supply.url ? "Your saved link is one tap away." : "Add a link on the task to make this one tap."}`,
+      title: `Order this week: ${part}`,
+      body: `Needed ${whenLabel(pending.dueDate, today, true)} for ${pending.title}.${supply.url ? " Tap for your saved link." : ""}`,
       url: task,
     }
   }
+  // Rows arrive soonest first (buyAheadRows), so the first is the deadline.
   const names = rows.slice(0, 3).map((r) => r.supply.name).join(", ")
   return {
-    title: `${rows.length} parts to order this week`,
-    body: `${names}${rows.length > 3 ? ` and ${rows.length - 3} more` : ""} — before their reminders land.`,
+    title: `Order this week: ${rows.length} parts`,
+    body: `${names}${rows.length > 3 ? ` and ${rows.length - 3} more` : ""}. First needed ${whenLabel(rows[0].pending.dueDate, today, true)}.`,
     url: `/week?home=${homeId}`,
   }
 }
