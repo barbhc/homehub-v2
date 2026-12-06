@@ -50,15 +50,17 @@ export function movedNote(
   shown: string,
   span: string | null,
   from: { lastDoneOn: string | null; addedOn: string },
+  today?: string,
 ): string {
+  const day = (d: string) => (today ? dueDateLabel(d, today) : dueDateLabel(d))
   const tail = " You can still pick another day."
   if (shown !== plan.nextDue) {
-    return `Stays snoozed until ${dueDateLabel(shown)}. By the new schedule it would be due ${dueDateLabel(plan.nextDue)}.${tail}`
+    return `Stays snoozed until ${day(shown)}. By the new schedule it would be due ${day(plan.nextDue)}.${tail}`
   }
   const since = plan.basis === "last-done" && from.lastDoneOn
-    ? `you last did it (${dueDateLabel(from.lastDoneOn)})`
-    : `it was added (${dueDateLabel(from.addedOn)})`
-  if (!span) return `Moved to ${dueDateLabel(shown)} by the new schedule.${tail}`
-  if (plan.overdue) return `Due now: ${span} after ${since} has already passed.${tail}`
-  return `Moved to ${dueDateLabel(shown)}, ${span} after ${since}.${tail}`
+    ? `you last did it (${day(from.lastDoneOn)})`
+    : `it was added (${day(from.addedOn)})`
+  if (!span) return `Moved to ${day(shown)} by the new schedule.${tail}`
+  if (plan.overdue) return `Due now: ${day(shown)} was ${span} after ${since}.${tail}`
+  return `Moved to ${day(shown)}, ${span} after ${since}.${tail}`
 }
