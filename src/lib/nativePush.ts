@@ -1,6 +1,6 @@
 import type { PluginListenerHandle } from "@capacitor/core"
 import { PushNotifications } from "@capacitor/push-notifications"
-import { doc, getDoc, setDoc, arrayUnion, arrayRemove } from "firebase/firestore"
+import { doc, setDoc, arrayUnion, arrayRemove } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import { isNativePlatform } from "./native"
 import { parkDeepLink } from "./pushDeepLink"
@@ -34,8 +34,7 @@ const tokensDoc = (uid: string) => doc(db, `users/${uid}/private/fcmTokens`)
 /**
  * "Reminders off on this phone" — device-local, because Disable removes THIS
  * device's token. ensureNativePushToken re-registers at every boot (via
- * AuthProvider) when permission is granted and the server holds no APNs token,
- * so without this mark the next launch quietly re-added the token and undid
+ * AuthProvider) whenever permission is granted, so without this mark the next launch quietly re-added the token and undid
  * the Disable (audit H6 follow-up).
  */
 const OFF_KEY = "homehub:native-push-off"
@@ -293,8 +292,8 @@ export async function registerNativePush(
 }
 
 /**
- * Re-register with APNs when the OS says permission is granted but the server
- * holds no device token for this user.
+ * Re-register with APNs at every boot where the OS says permission is granted,
+ * so the server holds THIS phone's current token, not merely some iPhone token.
  *
  * The UI treated "permission granted" as "set up", so a device that had granted
  * permission never called register() again — and the token, dropped by the old
@@ -314,11 +313,13 @@ export async function ensureNativePushToken(userId: string): Promise<boolean> {
     const perm = await PushNotifications.checkPermissions()
     if (perm.receive !== "granted") return false
 
-    const snap = await getDoc(tokensDoc(userId))
-    const stored = (snap.get("tokens") as string[] | undefined) ?? []
-    // A raw APNs device token is 64 hex chars; FCM web tokens never match.
-    if (stored.some((t) => /^[0-9a-f]{64}$/i.test(t))) return false
-
+    // Always ask: "the account holds SOME iPhone token" is not "it holds THIS
+    // phone's token". This used to return here whenever any 64-hex token was
+    // stored, so a reinstalled phone (or a second phone) never stored its own,
+    // and every push went to a token from an install that no longer existed —
+    // which APNs still answers 200 (2026-12-06: the owner's only iPhone token
+    // dated from 2026-08-10, before both 1.0.1 builds). The registration
+    // listener stores with arrayUnion, so a token already there is a no-op.
     currentUserId = userId
     await ensureListeners()
     await PushNotifications.register()

@@ -274,6 +274,18 @@ describe("registerNativePush — says on only after the token is saved", () => {
 })
 
 describe("the boot re-registration (ensureNativePushToken)", () => {
+  it("stores THIS phone's token even when the account already holds another iPhone token", async () => {
+    // 2026-12-06: the owner's account held one iPhone token from August; the
+    // reinstalled phone never stored its own, and every push went to the old one.
+    const OLD = "884f41".padEnd(64, "0")
+    fs.getDoc.mockResolvedValue({ get: () => [OLD] })
+    apnsAnswers()
+    const { ensureNativePushToken } = await load()
+
+    expect(await ensureNativePushToken("uid-1")).toBe(true)
+    await vi.waitFor(() => expect(fs.setDoc).toHaveBeenCalledWith(expect.anything(), { tokens: { union: APNS } }, { merge: true }))
+  })
+
   it("a token that cannot be stored leaves the phone reading as not on, until one is", async () => {
     apnsAnswers()
     fs.setDoc.mockRejectedValue(new Error("unavailable"))
