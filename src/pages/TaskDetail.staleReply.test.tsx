@@ -56,7 +56,7 @@ const { default: TaskDetail } = await import("./TaskDetail")
 const detail = (id: string, title: string) => ({
   taskInstanceId: id, taskTemplateId: `tpl-${id}`, title, tier: "essential", careType: "maintenance",
   justification: null, estimatedMinutes: 10, dueDate: "2026-09-29", assignedTo: null, notes: null,
-  steps: null, supplies: [], scheduleType: "monthly", intervalDays: null, neverCompleted: false,
+  steps: null, supplies: [], scheduleType: "monthly", intervalDays: null, neverCompleted: false, lastCompletion: null,
   manualPage: null, itemUnitId: null, itemName: null, roomName: null,
   schedule: { scheduleType: "monthly", intervalDays: null, season: null }, remindEnabled: null,
 })

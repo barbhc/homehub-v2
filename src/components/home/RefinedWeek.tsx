@@ -4,6 +4,8 @@ import {
   AlarmClockIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FlagIcon, XIcon,
 } from "lucide-react"
 import type { WeekAgendaItem } from "@/modules/care"
+import { useTaskSearch } from "./tasks/useTaskSearch"
+import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { useCareSuggestions } from "@/hooks/useCareSuggestions"
 import { useWeekAgenda } from "@/hooks/useWeekAgenda"
 import { LoadErrorState, StaleDataNote } from "@/components/layout"
@@ -17,7 +19,7 @@ import { prepLine, prepPlace } from "@/lib/homeWeek"
 import {
   applyTierFilter, useTierFilter, computeInsight, dayLabel, groupTasks, monthCalendar,
   nothingDueLine, cleaningGuidesLine, phraseUnderGroup, TIER_FILTERS, tierFilterCounts,
-  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SELECTED_DAY_RING, withoutHidden, fillFor,
+  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SLATE, SELECTED_DAY_RING, withoutHidden, fillFor,
 } from "./tasks/shared"
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
 import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
@@ -384,6 +386,9 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
   const total = all.length
   const dayTasks = selDay == null ? [] : tasksDueOnDay(all, selDay)
 
+  // Search (owner, 2026-12-09; mock task-done-details S-B) — useTaskSearch.
+  const search = useTaskSearch(homeId, items, hidden, lens)
+
   const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
 
@@ -500,6 +505,9 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               outside its padding box, so it gets 6px of room above and below
               for the tabs' 44pt taps (hit-44) — the negative margin keeps the
               row exactly the height it was. */}
+          {search.open ? (
+            <TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} />
+          ) : (<>
           <div className="-my-1.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
           {([["urgency", "Urgency"], ["room", "Room"], ["item", "Item"], ["calendar", "Calendar"]] as const).map(
             ([k, label]) => {
@@ -531,6 +539,8 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
             },
           )}
           </div>
+
+          <TaskSearchButton onClick={() => { search.openSearch(); setView("list") }} />
 
           <div className="relative shrink-0 pb-1.5" ref={tierRef}>
             <button
@@ -575,6 +585,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               </div>
             )}
           </div>
+          </>)}
         </div>
       </div>
 
@@ -588,6 +599,26 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
             message={agenda.error?.message ?? "Something went wrong."}
             onRetry={() => void agenda.refresh()}
           />
+        ) : search.searching ? (
+          <div style={{ padding: `17px ${PAD}px 0` }} data-testid="search-results">
+            {search.groups.map((g) => (
+              <div key={g.key} className="mb-4">
+                <GroupHeader label={g.label} tone={g.tone} count={g.items.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {g.items.map((t) => renderRow(t, g.label))}
+                </div>
+              </div>
+            ))}
+            {search.results && search.results.later.length > 0 && (
+              <div className="mb-4">
+                <GroupHeader label="Later" tone={SLATE} count={search.results.later.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {search.results.later.map((t) => renderRow(t, "Later"))}
+                </div>
+              </div>
+            )}
+            <TaskSearchStatus q={search.q} pending={search.pending} empty={search.empty} error={search.error} retry={search.retry} />
+          </div>
         ) : view === "list" ? (
           <div style={{ padding: `17px ${PAD}px 0` }}>
             {/* Only when a filter is on. Under an empty agenda with no filter,

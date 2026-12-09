@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
 import { db, callable } from "@/integrations/firebase"
 import { track } from "@/lib/analytics"
 import { computePriorityScore } from "./priorityScore"
@@ -9,6 +9,7 @@ import { localDateString, localToday } from "../../../../shared/dates/calendar"
 import { isRecurring } from "../../../../shared/tasks/reviewBuckets"
 import { cadenceValue, type ProvenanceActor, type ProvenanceVia } from "../../../../shared/tasks/fieldProvenance"
 import { memberActor, stamp, systemStamp } from "./fieldProvenance"
+import { readCompletionDetails, type CompletionDetails } from "./completionDetails"
 import type {
   TaskTemplate,
   TaskInstance,
@@ -783,6 +784,10 @@ export type TaskDetail = {
    *  show "Start anytime" instead of an untrue "N days overdue" for a brand-new
    *  cadence, matching the Home surfaces. */
   neverCompleted: boolean
+  /** The most recent completion of this task (any occurrence), so the task
+   *  page can show "Last time": who did it, what it cost, the note. null when
+   *  it has never been done. */
+  lastCompletion: { taskInstanceId: string; completedAt: string; details: CompletionDetails } | null
   /** Manual page this task's how-to was parsed from (metadata.diagram_pages or
    *  the instructions chunk's source_pages); null when there's no citation. */
   manualPage: number | null
@@ -842,17 +847,25 @@ export async function getTaskDetail(
 
     // 3. Has this cadence ever been completed? A never-completed past-due task is
     //    "start anytime", not a lapse (mirrors the dashboard's calm framing).
+    //    The same read finds the LATEST completion for "Last time" (it used
+    //    to stop at any one done row). Done rows per task are few — one a
+    //    month for a monthly task — so no limit and no composite index.
     let neverCompleted = true
+    let lastCompletion: TaskDetail["lastCompletion"] = null
     if (taskTemplateId) {
       const doneSnap = await getDocs(
         query(
           collection(db, `homes/${homeId}/taskInstances`),
           where("taskTemplateId", "==", taskTemplateId),
-          where("status", "==", "done"),
-          limit(1)
+          where("status", "==", "done")
         )
       )
-      neverCompleted = doneSnap.empty
+      const done = doneSnap.docs.filter((d) => d.data().deletedAt == null)
+      neverCompleted = done.length === 0
+      const latest = done
+        .map((d) => ({ id: d.id, at: tiIso(d.data().completedAt) ?? "", data: d.data() }))
+        .sort((a, b) => b.at.localeCompare(a.at))[0]
+      if (latest) lastCompletion = { taskInstanceId: latest.id, completedAt: latest.at, details: readCompletionDetails(latest.data) }
     }
 
     // 4. Manual citation: prefer the dedicated sourcePage, else a diagram page,
@@ -896,6 +909,7 @@ export async function getTaskDetail(
         scheduleType: (schedule?.scheduleType as ScheduleType | undefined) ?? null,
         intervalDays: typeof schedule?.intervalDays === "number" ? schedule.intervalDays : null,
         neverCompleted,
+        lastCompletion,
         manualPage,
         itemUnitId: inst.itemUnitId ?? null,
         itemName: inst.itemName ?? null,
@@ -1124,6 +1138,8 @@ export interface CompletionHistoryEntry {
   priorityTier: PriorityTier
   completedAt: string
   completionNotes: string | null
+  /** Who did it, cost, note and receipts (completionDetails.ts). */
+  details: CompletionDetails
 }
 
 export interface TierChangeHistoryEntry {
@@ -1228,6 +1244,7 @@ export async function getCompletionHistory(
           priorityTier: (x.priorityTier ?? "recommended") as PriorityTier,
           completedAt: tiIso(x.completedAt) ?? "",
           completionNotes: x.completionNotes ?? null,
+          details: readCompletionDetails(x),
         }
       })
     return { data: entries, error: null }

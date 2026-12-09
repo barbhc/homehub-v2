@@ -642,9 +642,10 @@ export default function ItemDetailPage() {
                   onFaqsChange={setFaqs}
                 />
                 <ManualSection {...manualSectionProps} />
-                {manuals.length > 0 && (
-                  <HistorySection homeId={home!.home_id} itemId={id!} refreshKey={historyKey} />
-                )}
+                {/* Every item, not only ones with a manual: a visit logged on
+                    a task ("Add details") belongs here too. Renders nothing
+                    while there is no history. */}
+                <HistorySection homeId={home!.home_id} itemId={id!} refreshKey={historyKey} />
 
                 {/* Delete — quiet, last, and never one-tap destructive. */}
                 <button
