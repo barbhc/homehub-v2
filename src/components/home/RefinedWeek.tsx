@@ -522,8 +522,9 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
                     setView("list"); setLens(k as Lens)
                   }}
                   // px-1.5 (was 2.5): with the search magnifier in this row,
-                  // "Calendar" was cut to "Calend" at 390px.
-                  className="hit-44 relative shrink-0 rounded-t-lg px-1.5 pb-2 pt-1 text-[0.84375rem] font-bold"
+                  // "Calendar" was cut to "Calend" at 390px. min-w-11 keeps the
+                  // shortest tab ("Item") a full 44pt wide at that padding.
+                  className="hit-44 relative min-w-11 shrink-0 rounded-t-lg px-1.5 pb-2 pt-1 text-[0.84375rem] font-bold"
                   style={{ color: on ? INK : SUB }}
                 >
                   {label}
