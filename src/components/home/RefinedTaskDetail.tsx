@@ -49,7 +49,10 @@ const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEA
 
 function fmt(dateStr: string | null): string {
   if (!dateStr) return "—"
-  return new Date(dateStr + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  const d = new Date(dateStr + "T12:00:00")
+  // A yearly task's next date is next year: "Dec 9" alone read as today.
+  const year = d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
 }
 /** "in N days" for the Mark done sheet's next window. Counts from the DEVICE's
  *  day, like the completedOn the sheet sends; from the UTC date, a weekly task

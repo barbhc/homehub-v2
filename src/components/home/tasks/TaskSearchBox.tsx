@@ -15,7 +15,8 @@ export function TaskSearchBox({ q, setQ, onClose }: { q: string; setQ: (q: strin
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") onClose() }}
-          className="min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none"
+          // The browser's own clear button is a second icon set (and blue): Done clears.
+          className="min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none [&::-webkit-search-cancel-button]:appearance-none"
           style={{ color: "var(--hh-ink)" }}
         />
       </label>

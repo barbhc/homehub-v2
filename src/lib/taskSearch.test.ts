@@ -20,6 +20,13 @@ describe("task search", () => {
     expect(matchesTaskQuery(filter, queryWords("dryer"))).toBe(false)
   })
 
+  it("matches the START of words: 'washer' is not the dishwasher, 'dish' is", () => {
+    const dish = row("e", "Descale the dishwasher", "Bosch Dishwasher", "Kitchen", "2026-12-20")
+    expect(matchesTaskQuery(dish, queryWords("washer"))).toBe(false)
+    expect(matchesTaskQuery(dish, queryWords("dish"))).toBe(true)
+    expect(matchesTaskQuery(vent, queryWords("dry ven"))).toBe(true)
+  })
+
   it("an empty query matches nothing, and punctuation is not a word", () => {
     expect(matchesTaskQuery(vent, queryWords("   "))).toBe(false)
     expect(matchesTaskQuery(smoke, queryWords("smoke & co"))).toBe(true)
@@ -29,9 +36,10 @@ describe("task search", () => {
     expect(matchesTaskQuery(smoke, queryWords("whole home"))).toBe(true)
   })
 
-  it("splits matches on the agenda from the rest, the rest soonest first", () => {
-    const { near, later } = splitSearchResults([hood, filter, vent], new Set(["a"]), "dryer")
+  it("splits by date: due by the horizon is near, after it is later, soonest first", () => {
+    const far = row("f", "Replace the dryer belt", "Whirlpool Electric Dryer", "Laundry room", "2027-02-01")
+    const { near, later } = splitSearchResults([hood, filter, vent, far], "2027-01-09", "dryer")
     expect(near.map((t) => t.taskInstanceId)).toEqual(["a"])
-    expect(later.map((t) => t.taskInstanceId)).toEqual(["b"])
+    expect(later.map((t) => t.taskInstanceId)).toEqual(["f", "b"])
   })
 })

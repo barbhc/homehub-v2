@@ -2,15 +2,17 @@ import { useEffect, useMemo, useState } from "react"
 import { getWeekAgenda, type WeekAgendaItem } from "@/modules/care"
 import { splitSearchResults } from "@/lib/taskSearch"
 import { groupTasks, withoutHidden, type Lens } from "./shared"
+import { TASKS_HORIZON_DAYS } from "@/hooks/useWeekAgenda"
+import { addDays, localToday } from "../../../../shared/dates/calendar"
 
 const NONE: WeekAgendaItem[] = []
 
 /**
  * Search on Tasks (owner, 2026-12-09; mock task-done-details S-B): the
  * magnifier at the end of the lens tabs turns the tab row into a search box.
- * Matches already on the agenda keep the lens's groups; every other open task
- * in the home (not due this month, snoozed, or kept off the dated list) lands
- * in a "Later" group. That corpus is read once per opening of the box, not on
+ * Matches due within the agenda's month keep the lens's groups; the rest of the
+ * home's open tasks (due after that, or snoozed past it) land in a "Later"
+ * group. That corpus is read once per opening of the box, not on
  * every visit to Tasks. Phone (RefinedWeek) and desktop (DesktopTasks) share
  * this, so the two can't search differently.
  */
@@ -44,7 +46,7 @@ export function useTaskSearch(homeId: string | null, items: WeekAgendaItem[], hi
     // after a check-off), the corpus for the rest.
     const agendaIds = new Set(items.map((t) => t.taskInstanceId))
     const rest = withoutHidden(corpus ?? NONE, hidden).filter((t) => !agendaIds.has(t.taskInstanceId))
-    return splitSearchResults([...items, ...rest], agendaIds, q)
+    return splitSearchResults([...items, ...rest], addDays(localToday(), TASKS_HORIZON_DAYS), q)
   }, [searching, items, corpus, hidden, q])
   const groups = useMemo(() => (results ? groupTasks(results.near, lens) : []), [results, lens])
 
