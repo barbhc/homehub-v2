@@ -136,7 +136,9 @@ const SETUPS: DuoSetup[] = [
     // dock task (2) and the tour steps (1 each). Skipped means a modal covers them, not a hit.
     // +2 (2026-12-06): the task page's Repeats line is now a button (Edit task at Repeats), so it
     // too sits behind the edit and feedback sheets.
-    skipCeiling: 134,
+    // +2 (2026-12-09): the Tasks list's search magnifier (on the left page) sits
+    // behind the same two sheets.
+    skipCeiling: 136,
     zones: {
       left: { x: 0, y: 58, w: 443.5, h: 611 },
       right: { x: 507.5, y: 58, w: 359.5, h: 611 },

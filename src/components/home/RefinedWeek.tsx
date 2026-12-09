@@ -508,7 +508,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
           {search.open ? (
             <TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} />
           ) : (<>
-          <div className="-my-1.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
+          <div className="-my-1.5 flex min-w-0 flex-1 items-center overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
           {([["urgency", "Urgency"], ["room", "Room"], ["item", "Item"], ["calendar", "Calendar"]] as const).map(
             ([k, label]) => {
               const on = k === "calendar" ? view === "calendar" : view === "list" && lens === k
@@ -521,15 +521,15 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
                     if (k === "calendar") { setView("calendar"); return }
                     setView("list"); setLens(k as Lens)
                   }}
-                  // px-2 (was 2.5): with the search magnifier in this row,
+                  // px-1.5 (was 2.5): with the search magnifier in this row,
                   // "Calendar" was cut to "Calend" at 390px.
-                  className="hit-44 relative shrink-0 rounded-t-lg px-2 pb-2 pt-1 text-[0.84375rem] font-bold"
+                  className="hit-44 relative shrink-0 rounded-t-lg px-1.5 pb-2 pt-1 text-[0.84375rem] font-bold"
                   style={{ color: on ? INK : SUB }}
                 >
                   {label}
                   {on && (
                     <span
-                      className="absolute inset-x-2 rounded-full"
+                      className="absolute inset-x-1.5 rounded-full"
                       // The scroller used to clip this bar's bottom pixel at
                       // the tab's edge; with room in the scroller for the hit
                       // area, the bar is drawn at exactly what used to show.

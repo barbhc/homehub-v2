@@ -35,7 +35,10 @@ export function TaskSearchButton({ onClick }: { onClick: () => void }) {
       aria-label="Search tasks"
       data-testid="tasks-search"
       onClick={onClick}
-      className="hit-44 flex size-9 shrink-0 items-center justify-center self-start rounded-full"
+      // ml-0.5 + the row gap: this button's 44pt tap reaches 4px past each side of its 36px
+      // circle; without the margin it ate into Calendar's tap (hit-targets
+      // spec, 390px).
+      className="hit-44 ml-0.5 flex size-9 shrink-0 items-center justify-center self-start rounded-full"
       style={{ color: "var(--hh-ink)" }}
     >
       <SearchIcon className="size-[18px]" />
