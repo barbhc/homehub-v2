@@ -55,7 +55,7 @@ const BASE = {
   steps: null,
   supplies: [],
   intervalDays: null,
-  neverCompleted: false,
+  neverCompleted: false, lastCompletion: null,
   manualPage: null,
   itemUnitId: null,
   itemName: null,

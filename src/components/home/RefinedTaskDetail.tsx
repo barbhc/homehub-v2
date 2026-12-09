@@ -8,7 +8,7 @@ import { RemoveScroll } from "react-remove-scroll"
 import {
   ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
   RepeatIcon, InfoIcon, PackageIcon, MinusIcon, PlusIcon,
-  BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon,
+  BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon, PhoneIcon,
 } from "lucide-react"
 import { everyNDaysLabel } from "../../../shared/tasks/cadenceLabel"
 import {
@@ -25,6 +25,11 @@ import { HowToSteps } from "@/components/tasks/HowToSteps"
 import { SupplyRows } from "@/components/item-care/SupplyRows"
 import { ManualDockPanel } from "@/components/care/ManualDockPanel"
 import { TaskEditSheet } from "@/components/tasks/TaskEditSheet"
+import { VisitDetailsSheet } from "@/components/tasks/VisitDetailsSheet"
+import { ReceiptLink } from "@/components/tasks/ReceiptLink"
+import {
+  hasCompletionDetails, completionSummary, EMPTY_COMPLETION_DETAILS, type CompletionDetails,
+} from "@/modules/care/services/completionDetails"
 import { getManualsByItem } from "@/modules/knowledge"
 import { resolveManualUrl } from "@/hooks/useManualManagement"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
@@ -44,7 +49,10 @@ const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEA
 
 function fmt(dateStr: string | null): string {
   if (!dateStr) return "—"
-  return new Date(dateStr + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  const d = new Date(dateStr + "T12:00:00")
+  // A yearly task's next date is next year: "Dec 9" alone read as today.
+  const year = d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
 }
 /** "in N days" for the Mark done sheet's next window. Counts from the DEVICE's
  *  day, like the completedOn the sheet sends; from the UTC date, a weekly task
@@ -77,6 +85,12 @@ function dueDaysFromDate(dateStr: string): number {
   return diffDays(localToday(), dateStr)
 }
 
+/** "Dec 9, 2026" from an ISO timestamp or a YYYY-MM-DD day. */
+function longDate(iso: string): string {
+  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return <div className="mb-2 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: SUB }}>{children}</div>
 }
@@ -97,7 +111,10 @@ export function RefinedTaskDetail({
   const [assignOpen, setAssignOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [done, setDone] = useState<{ nextDue: string | null } | null>(null)
+  const [done, setDone] = useState<{ nextDue: string | null; completedOn: string; details: CompletionDetails } | null>(null)
+  /** "About this visit": the completion it edits — the one just marked done
+   *  (the Done bar's "Add details"), or the last one (the "Last time" card). */
+  const [visit, setVisit] = useState<{ taskInstanceId: string; completedOn: string | null; details: CompletionDetails } | null>(null)
   /** A check-off the server refused. The page stays un-done and says why —
    *  it used to show "Done" whatever the callable answered. */
   const [doneError, setDoneError] = useState<string | null>(null)
@@ -421,6 +438,66 @@ export function RefinedTaskDetail({
     )
   }
 
+  // Version C of the "who did it" mock (Barb, 2026-12-09): Mark done stays as
+  // it was; the Done bar then offers this. Replaces the bar's Back, which the
+  // page's own Back (top left) already covers.
+  const addDetailsButton = done ? (
+    <button
+      type="button"
+      onClick={() => setVisit({ taskInstanceId: detail.taskInstanceId, completedOn: done.completedOn, details: done.details })}
+      className="flex min-h-11 shrink-0 items-center rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold"
+      style={{ borderColor: TEAL, background: "var(--hh-surface)", color: TEAL }}
+    >
+      {hasCompletionDetails(done.details) ? "Edit details" : "Add details"}
+    </button>
+  ) : null
+
+  // "Last time": the latest completion's who / cost / note, so next year the
+  // pro's number is on the task. Only when that visit HAS details — a bare
+  // check-off has nothing to say here (the status line already dates it).
+  const last = detail.lastCompletion
+  const lastWho = last?.details.who
+  const lastPhone = lastWho?.kind === "pro" ? lastWho.phone : null
+  const lastTimeCard = last && hasCompletionDetails(last.details) ? (
+    <div data-testid="last-time" className="rounded-[20px] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
+      <div className="flex items-center">
+        <div className="flex-1"><Label>Last time</Label></div>
+        <button
+          type="button"
+          onClick={() => setVisit({ taskInstanceId: last.taskInstanceId, completedOn: last.completedAt, details: last.details })}
+          className="hit-44 -mt-2 text-[0.8125rem] font-bold"
+          style={{ color: TEAL }}
+        >
+          Edit
+        </button>
+      </div>
+      <div className="text-[0.9375rem] font-bold" style={{ color: INK }}>
+        {[last.completedAt ? longDate(last.completedAt) : null, lastWho ? (lastWho.kind === "member" && lastWho.uid === user?.id ? "You" : lastWho.name) : null].filter(Boolean).join(" · ")}
+      </div>
+      {(last.details.cost != null || last.details.notes) && (
+        <p className="mt-0.5 text-[0.8125rem] leading-snug text-pretty" style={{ color: SUB }}>
+          {[completionSummary({ ...last.details, who: null }, user?.id) || null, last.details.notes ? `“${last.details.notes}”` : null].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {(lastPhone || last.details.photos.length > 0) && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+          {lastPhone && (
+            <a
+              href={`tel:${lastPhone.replace(/[^\d+]/g, "")}`}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold"
+              style={{ borderColor: TEAL, color: TEAL }}
+            >
+              <PhoneIcon className="size-4" /> Call {lastWho!.name}
+            </a>
+          )}
+          {last.details.photos.map((p, i) => (
+            <ReceiptLink key={p} path={p} label={last.details.photos.length > 1 ? `Receipt ${i + 1}` : "Receipt"} />
+          ))}
+        </div>
+      )}
+    </div>
+  ) : null
+
   const assignControl = (
     <>
       <button onClick={() => setAssignOpen((v) => !v)} className="flex w-full items-center gap-3 rounded-[13px] border border-[var(--hh-line2)] px-3.5 py-3 text-left" style={{ background: "var(--hh-surface)" }}>
@@ -524,6 +601,8 @@ export function RefinedTaskDetail({
               Hazardous work shows the pro notice instead of the steps. */}
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
 
+          {lastTimeCard}
+
           {/* You'll need — the same part editor the item page's row carries
               (Item Option B), not read-only chips: the parsed name is often the
               manual's generic phrase, and this is where she rewrites it with
@@ -599,7 +678,7 @@ export function RefinedTaskDetail({
               <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
                 {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
               </span>
-              <button onClick={onBack} className="hit-44 text-[0.875rem] font-bold" style={{ color: TEAL }}>Back</button>
+              {addDetailsButton}
             </div>
           ) : (
             <div className="rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
@@ -653,7 +732,7 @@ export function RefinedTaskDetail({
             <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
               {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
             </span>
-            <button onClick={onBack} className="hit-44 text-[0.875rem] font-bold" style={{ color: TEAL }}>Back</button>
+            {addDetailsButton}
           </div>
         </div>
       )}
@@ -678,7 +757,31 @@ export function RefinedTaskDetail({
               setDoneError(doneFailedMessage(res.error))
               return
             }
-            setDone({ nextDue })
+            setDone({ nextDue, completedOn, details: EMPTY_COMPLETION_DETAILS })
+          }}
+        />
+      )}
+
+      {homeId && visit && (
+        <VisitDetailsSheet
+          homeId={homeId}
+          taskInstanceId={visit.taskInstanceId}
+          itemUnitId={detail.itemUnitId}
+          taskTitle={detail.title}
+          completedOn={visit.completedOn}
+          initial={visit.details}
+          onClose={() => setVisit(null)}
+          onSaved={(details) => {
+            const { taskInstanceId: savedId, completedOn: savedOn } = visit
+            setVisit(null)
+            setDone((x) => (x && savedId === detail.taskInstanceId ? { ...x, details } : x))
+            // The visit just saved is now the last one: "Last time" shows it.
+            setDetail((x) => {
+              if (!x) return x
+              const last = x.lastCompletion
+              if (last && last.taskInstanceId !== savedId && savedId !== x.taskInstanceId) return x
+              return { ...x, lastCompletion: { taskInstanceId: savedId, completedAt: last?.taskInstanceId === savedId ? last.completedAt : savedOn ?? "", details } }
+            })
           }}
         />
       )}

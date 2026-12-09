@@ -9,7 +9,7 @@ import { indicatorDrivenTitles, usagePhrase } from "../../../../shared/care/usag
 import { seasonForTitle, seasonalWindow, type Climate } from "../../../../shared/care/seasonalWindow"
 import { isAsNeededColdStorageRow, isFreezeFree, seasonalFamily } from "../../../../shared/tasks/houseRules"
 import { addDays, localToday } from "../../../../shared/dates/calendar"
-import { asListedToday } from "../../../../shared/tasks/snooze"
+import { asListedToday, comesDueOn } from "../../../../shared/tasks/snooze"
 import { createTaskTemplate } from "./taskService"
 import { createScheduleRule, generateTaskInstances } from "./scheduleService"
 import { taskSource, effortToMinutes, frequencyToSchedule, type TaskSource } from "./taskMapping"
@@ -102,7 +102,15 @@ export type WeekAgendaResult =
  */
 export async function getWeekAgenda(
   homeId: string,
-  opts?: { days?: number; refuseOfflineEmpty?: boolean }
+  opts?: {
+    days?: number
+    refuseOfflineEmpty?: boolean
+    /** Search on Tasks (owner, 2026-12-09, mock S-B): EVERY open task in the
+     *  home — any date, snoozed ones at the day they come back, and the rows
+     *  the dated agenda leaves out (item cleaning, the task level). Someone
+     *  searching "dryer vent" is looking for that task wherever it lives. */
+    everything?: boolean
+  }
 ): Promise<WeekAgendaResult> {
   // The DEVICE's day — every window, phrase and the horizon below are judged
   // against it (it was the UTC date: tomorrow, from ~5 pm Pacific).
@@ -195,6 +203,10 @@ export async function getWeekAgenda(
     // `dueDate` below is that EFFECTIVE date, so windows, phrases, the horizon
     // and the calendar all read the date the task actually comes back.
     const pending: typeof all = all.flatMap((r) => {
+      if (opts?.everything) {
+        const due = comesDueOn(r as Parameters<typeof comesDueOn>[0])
+        return due ? [{ ...r, dueDate: due }] : []
+      }
       const listed = asListedToday(r, today)
       return listed ? [listed] : []
     })
@@ -217,12 +229,12 @@ export async function getWeekAgenda(
     }
 
     const items: WeekAgendaItem[] = pending
-      .filter((r) => (r.dueDate as string) <= horizon)
+      .filter((r) => opts?.everything || (r.dueDate as string) <= horizon)
       .sort((a, b) => ((a.dueDate as string) ?? "").localeCompare((b.dueDate as string) ?? ""))
       // Curated feed, not a flatten of per-item cleaning steps: drop item-scoped
       // cleaning (lives in the Deep-Clean guide); keep maintenance + HOME cleaning.
       // HH-166: and as-needed cold-storage winterizing in a freeze-free home.
-      .filter(onAgenda)
+      .filter((r) => opts?.everything || onAgenda(r))
       .map((r) => {
         const tier = (r.priorityTier as PriorityTier) ?? "optional"
         const dueDate = (r.dueDate as string) ?? today

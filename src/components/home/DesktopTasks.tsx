@@ -16,11 +16,13 @@ import { prepLine, prepPlace } from "@/lib/homeWeek"
 import {
   applyTierFilter, useTierFilter, computeInsight, dayLabel, groupTasks, monthCalendar,
   nothingDueLine, cleaningGuidesLine, TIER_FILTERS, tierFilterCounts,
-  tasksDueOnDay, useAgendaRowActions, useTaskDetail, whenLabel, phraseUnderGroup, type Lens, CLAY, TEAL, SELECTED_DAY_RING, withoutHidden,
+  tasksDueOnDay, useAgendaRowActions, useTaskDetail, whenLabel, phraseUnderGroup, type Lens, CLAY, TEAL, SLATE, SELECTED_DAY_RING, withoutHidden,
   fillFor,
 } from "./tasks/shared"
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
 import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
+import { useTaskSearch } from "./tasks/useTaskSearch"
+import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { UndoBar } from "@/components/ui/UndoBar"
 import { SegmentedControl } from "@/components/ui/SegmentedControl"
 import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
@@ -273,6 +275,34 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
   const dayTasks = selDay == null ? null : tasksDueOnDay(all, selDay)
 
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
+  // The phone's search, shared (useTaskSearch): same matches, same "Later".
+  const search = useTaskSearch(homeId, items, hidden, lens)
+  const dkGroup = (g: { key: string; label: string; tone: string; items: WeekAgendaItem[] }) => (
+                <div key={g.key}>
+                  <div className="mb-3 flex items-center gap-2.5 pl-0.5">
+                    <span className="size-[9px] rounded-full" style={{ background: g.tone }} />
+                    <span className="text-[1rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{g.label}</span>
+                    <span className="text-[0.84375rem] font-bold" style={{ color: g.tone === CLAY ? CLAY : FAINT }}>{g.items.length}</span>
+                  </div>
+                  <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE, border: `1px solid ${LINE}` }}>
+                    {g.items.map((t, i) => (
+                      <DkRow
+                        key={t.taskInstanceId}
+                        homeId={homeId}
+                        t={t}
+                        groupLabel={g.label}
+                        expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
+                        last={i === g.items.length - 1}
+                        error={failedId === t.taskInstanceId ? actionError : null}
+                        onToggle={() => toggle(t.taskInstanceId)}
+                        onDone={() => onDone(t.taskInstanceId)}
+                        onSnooze={() => onSnooze(t.taskInstanceId)}
+                        onOpenGuide={() => openGuide(t)}
+                      />
+                    ))}
+                  </div>
+                </div>
+  )
 
   const tierCounts = useMemo(() => tierFilterCounts(items, item), [items, item])
 
@@ -349,6 +379,9 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
           lens tabs are shared, because a filter that means one thing on a phone
           and another on a laptop is two filters. */}
       <div className="mb-[22px] flex flex-wrap items-center gap-x-3.5 gap-y-3" style={{ borderBottom: `1px solid ${LINE}` }}>
+        {search.open ? (
+          <div className="flex min-w-[320px] flex-1 pt-1"><TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} /></div>
+        ) : (<>
         <div className="flex items-center gap-1">
           {(["urgency", "room", "item"] as Lens[]).map((k) => {
             const on = lens === k
@@ -366,9 +399,11 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
               </button>
             )
           })}
+          <TaskSearchButton onClick={search.openSearch} />
         </div>
+        </>)}
 
-        <div className="ml-auto flex flex-wrap gap-2 pb-2">
+        {!search.open && <div className="ml-auto flex flex-wrap gap-2 pb-2">
           {TIER_FILTERS.map((o) => (
             <TierPill
               key={o.value}
@@ -382,7 +417,7 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
               {o.label}
             </TierPill>
           ))}
-        </div>
+        </div>}
       </div>
 
       <div className="grid items-start gap-7" style={{ gridTemplateColumns: "minmax(0,1fr) 340px" }}>
@@ -395,6 +430,12 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
               message={agenda.error?.message ?? "Something went wrong."}
               onRetry={() => void agenda.refresh()}
             />
+          ) : search.searching ? (
+            <div className="flex flex-col gap-[26px]" data-testid="search-results">
+              {search.groups.map(dkGroup)}
+              {search.results && search.results.later.length > 0 && dkGroup({ key: "later", label: "Later", tone: SLATE, items: search.results.later })}
+              <TaskSearchStatus q={search.q} pending={search.pending} empty={search.empty} error={search.error} retry={search.retry} />
+            </div>
           ) : (
             <>
               {/* Only when a filter is on. Under an empty agenda with no filter,
@@ -417,32 +458,7 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
                   <div className="py-16 text-center text-[0.9375rem]" style={{ color: SUB }}>Nothing matches these filters.</div>
                 )
               )}
-              {groups.map((g) => (
-                <div key={g.key}>
-                  <div className="mb-3 flex items-center gap-2.5 pl-0.5">
-                    <span className="size-[9px] rounded-full" style={{ background: g.tone }} />
-                    <span className="text-[1rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{g.label}</span>
-                    <span className="text-[0.84375rem] font-bold" style={{ color: g.tone === CLAY ? CLAY : FAINT }}>{g.items.length}</span>
-                  </div>
-                  <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE, border: `1px solid ${LINE}` }}>
-                    {g.items.map((t, i) => (
-                      <DkRow
-                        key={t.taskInstanceId}
-                        homeId={homeId}
-                        t={t}
-                        groupLabel={g.label}
-                        expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
-                        last={i === g.items.length - 1}
-                        error={failedId === t.taskInstanceId ? actionError : null}
-                        onToggle={() => toggle(t.taskInstanceId)}
-                        onDone={() => onDone(t.taskInstanceId)}
-                        onSnooze={() => onSnooze(t.taskInstanceId)}
-                        onOpenGuide={() => openGuide(t)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
+              {groups.map(dkGroup)}
               {/* HH-94 — the phone's footer, in the phone's words: a list with
                   tasks on it still says where the withheld cleaning lives. */}
               {totalAll > 0 && <HiddenCleaningLink count={hiddenCleaning} className="block pl-0.5 text-[0.8125rem]" />}
