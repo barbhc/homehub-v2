@@ -123,11 +123,15 @@ export async function seedGuideTask(db: Firestore, homeId: string, opts: {
   return ids
 }
 
-/** Open or close guides for a home: the server-written switch the app reads (homes/{homeId}/guides/_access). */
-export async function setGuideAccess(db: Firestore, homeId: string, enabled: boolean): Promise<void> {
+/**
+ * Open or close guides for a home: the server-written switch the app reads
+ * (homes/{homeId}/guides/_access). "default" removes it — and with no switch a
+ * home HAS guides (Barb, 2026-12-10: "for everyone"); only `false` closes one.
+ */
+export async function setGuideAccess(db: Firestore, homeId: string, enabled: boolean | "default"): Promise<void> {
   const ref = db.doc(`homes/${homeId}/guides/_access`)
-  if (enabled) await ref.set({ enabled: true })
-  else await ref.delete()
+  if (enabled === "default") await ref.delete()
+  else await ref.set({ enabled })
 }
 
 /** The fingerprint the seeded task has, for a test that writes the guide itself. */

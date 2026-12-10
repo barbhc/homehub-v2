@@ -56,6 +56,14 @@ test.describe("step-by-step guide (phone, 390px)", () => {
   let ids: SeededGuideTask
   let manualUrl: string
 
+  // This block is about stored guides and a CLOSED home; guides are on for a
+  // home with no switch since 2026-12-10, so close it explicitly.
+  test.beforeAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, false)
+  })
+  test.afterAll(async () => {
+    await setGuideAccess(emulatorDb(), HOME, "default")
+  })
   test.beforeEach(async ({ baseURL }) => {
     db = emulatorDb()
     manualUrl = `${baseURL}/e2e-guide-manual.pdf`
@@ -343,11 +351,9 @@ test.describe("step-by-step guide where guides are open (phone, 390px)", () => {
   let ids: SeededGuideTask
   let manualUrl: string
 
+  // No switch at all: guides are open for every home (Barb, 2026-12-10).
   test.beforeAll(async () => {
-    await setGuideAccess(emulatorDb(), HOME, true)
-  })
-  test.afterAll(async () => {
-    await setGuideAccess(emulatorDb(), HOME, false)
+    await setGuideAccess(emulatorDb(), HOME, "default")
   })
   test.beforeEach(async ({ baseURL }) => {
     db = emulatorDb()
@@ -489,7 +495,7 @@ test.describe("step-by-step guide on the appliance page", () => {
     await setGuideAccess(emulatorDb(), HOME, true)
   })
   test.afterAll(async () => {
-    await setGuideAccess(emulatorDb(), HOME, false)
+    await setGuideAccess(emulatorDb(), HOME, "default")
   })
   test.beforeEach(async ({ baseURL }) => {
     db = emulatorDb()
