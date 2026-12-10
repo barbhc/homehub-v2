@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { RemoveScroll } from "react-remove-scroll"
-import { GripVerticalIcon, PlusIcon, SparklesIcon, XIcon } from "lucide-react"
+import { CalendarX2Icon, GripVerticalIcon, PlusIcon, SparklesIcon, XIcon } from "lucide-react"
 import { updateTaskContent, rescheduleTaskInstance, setTaskCadence, type TaskDetail } from "@/modules/care"
 import { readCadenceFacts, planFor, type CadenceFacts } from "@/modules/care/services/cadenceChangeService"
 import type { ScheduleType, Season } from "@/integrations/types"
@@ -40,9 +40,20 @@ import { dueDateLabel } from "@/components/care/nextDueText"
  */
 
 /** The task's rhythm as the sheet holds it. */
-type Cadence = { scheduleType: ScheduleType; intervalDays: number | null } | null
+export type Cadence = { scheduleType: ScheduleType; intervalDays: number | null } | null
+
+/**
+ * What Save did, when the page behind needs to know more than "saved".
+ * `unscheduled`: the task was taken off the schedule ("When needed"), so its
+ * open occurrence is gone and the task page has nothing left to show. The
+ * page then goes to the item, where the task still lives, with an Undo that
+ * writes `previous` back (mock unschedule/, Barb 2026-12-10: "Build it").
+ */
+export type TaskEditOutcome = { unscheduled: { previous: Cadence } }
 
 const CUSTOM: ScheduleType = "every_n_days"
+/** "When needed": no date, so no Home, Tasks or reminder (shared/tasks/cadenceChange NO_DATE). */
+const AS_NEEDED: ScheduleType = "as_needed"
 const DEFAULT_CUSTOM_DAYS = 14
 
 function sameCadence(a: Cadence, b: Cadence): boolean {
@@ -60,7 +71,7 @@ export function TaskEditSheet({
   homeId: string
   detail: TaskDetail
   onClose: () => void
-  onSaved: () => void
+  onSaved: (outcome?: TaskEditOutcome) => void
   /** Opened from the task page's Repeats line: scroll Repeats into view. Absent
    *  (the pencil) opens at the top, as it always has. */
   focus?: "repeats"
@@ -143,13 +154,21 @@ export function TaskEditSheet({
   }
   // The fixed rhythms, Custom, and — so opening and saving never changes it —
   // the task's own rhythm when it is one this sheet doesn't offer as a choice.
+  //
+  // Then "When needed", last: the way to take a task off the schedule and keep
+  // it (owner, 2026-12-10: "where in the edit task screen can I remove a task
+  // from being scheduled"). Its label is the app's one word for it
+  // (cadenceLabel), so the chip, the item page and the review all agree.
   const choices: { key: ScheduleType; label: string }[] = [
     ...CADENCE_OPTS,
-    ...(stored && stored.scheduleType !== CUSTOM && !CADENCE_OPTS.some((c) => c.key === stored.scheduleType)
+    ...(stored && stored.scheduleType !== CUSTOM && stored.scheduleType !== AS_NEEDED && !CADENCE_OPTS.some((c) => c.key === stored.scheduleType)
       ? [{ key: stored.scheduleType, label: cadenceLabel(stored.scheduleType) }]
       : []),
     { key: CUSTOM, label: "Custom…" },
+    { key: AS_NEEDED, label: cadenceLabel(AS_NEEDED) },
   ]
+  // A new rhythm with no date: this occurrence goes, and nothing replaces it.
+  const unscheduling = cadenceChanged && plan?.kind === "unscheduled"
 
   const setStep = (i: number, v: string) => setSteps((s) => s.map((x, n) => (n === i ? v : x)))
   const removeStep = (i: number) => setSteps((s) => s.filter((_, n) => n !== i))
@@ -195,7 +214,7 @@ export function TaskEditSheet({
       }
     }
     setSaving(false)
-    onSaved()
+    onSaved(unscheduling ? { unscheduled: { previous: stored } } : undefined)
   }
 
   const field = "w-full rounded-xl border px-3 py-2.5 text-[0.9375rem] outline-none focus:border-[var(--hh-teal)]"
@@ -306,7 +325,27 @@ export function TaskEditSheet({
             </p>
           </div>
 
-          <div>
+          {unscheduling ? (
+            <div>
+              <span className={label} style={{ color: "var(--hh-sub)" }}>Next due</span>
+              <div
+                data-testid="unscheduled-note"
+                aria-live="polite"
+                className="flex items-start gap-2.5 rounded-xl px-3 py-3 text-[0.8125rem] leading-snug"
+                style={{ background: "var(--hh-surface2)", color: "var(--hh-ink-soft)" }}
+              >
+                <CalendarX2Icon className="mt-0.5 size-4 shrink-0" style={{ color: "var(--hh-teal)" }} />
+                <span>
+                  <span className="font-bold" style={{ color: "var(--hh-ink)" }}>Not scheduled.</span>{" "}
+                  {/* Only what is true there: the item row of a task with no
+                      occurrence has See how and Edit (Review tasks), no Mark done. */}
+                  It won't show on Home or Tasks, or remind you. It stays on
+                  {detail.itemUnitId ? (detail.itemName ? ` the ${detail.itemName} page` : " its item's page") : " Your own tasks"},
+                  where you can see how it's done or give it a schedule again.
+                </span>
+              </div>
+            </div>
+          ) : <div>
             <span className={label} style={{ color: "var(--hh-sub)" }}>Next due</span>
             <input
               type="date"
@@ -342,7 +381,7 @@ export function TaskEditSheet({
                 Moves just this one time. To change every time, use Repeats.
               </p>
             )}
-          </div>
+          </div>}
 
           {/* Hazardous work has no DIY steps to show, so none to edit either —
               the same decision the task page makes (StepsOrProNotice). */}

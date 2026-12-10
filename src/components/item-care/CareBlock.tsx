@@ -23,6 +23,7 @@ import type { ItemUnit, KnowledgeChunk, Json } from "@/integrations/types"
 import { getTaskInstances, type TaskInstanceWithDetails, type TaskSupplyEmbed, type TaskTemplateWithSchedule } from "@/modules/care"
 import { addLibraryTask, dismissLibrarySuggestion, applyLibraryBackstop, archiveTaskTemplate, libraryKeyOf } from "@/modules/care"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { UnscheduledUndo } from "@/components/tasks/UnscheduledUndo"
 import { InlineError } from "@/components/layout/LoadStates"
 import { useTaskActions } from "@/components/home/tasks/shared"
 import { diffDays, localToday } from "../../../shared/dates/calendar"
@@ -88,13 +89,13 @@ function taskLikeOf(t: TaskTemplateWithSchedule) {
   }
 }
 const bucketOf = (t: TaskTemplateWithSchedule): ReviewBucket => reviewBucketFor(taskLikeOf(t))
-/** Friendly cadence label. `after_each_use` is spelled out because a per-use
- *  habit shares the "When needed" band with condition-triggered work and its
- *  trigger is the one distinguishing fact; `as_needed` needs no label there
- *  since the band header already says it. */
+/** Friendly cadence label. `setup` needs none: the Setup band says it.
+ *  `as_needed` is said ("When needed") since round 18 grouped rows by kind,
+ *  not timing: a Maintenance row that never comes due otherwise looks like one
+ *  whose date is missing (and Edit task's "When needed" lands you here). */
 function freqLabel(t: TaskTemplateWithSchedule): string {
   const st = t.schedule_rule?.[0]?.schedule_type
-  if (!st || st === "as_needed" || st === "setup") return ""
+  if (!st || st === "setup") return ""
   return cadenceLabel(st, t.schedule_rule?.[0]?.interval_days)
 }
 function manualPageOf(t: TaskTemplateWithSchedule): number | null {
@@ -1265,7 +1266,10 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         </Band>
       )}
 
-      {actions.bar && <UndoBar {...actions.bar} />}
+      {actions.bar ? <UndoBar {...actions.bar} /> : (
+        // Arrived from Edit task's "When needed" (mock unschedule/, screen 3).
+        <UnscheduledUndo homeId={homeId} onRestored={() => { refetchInstances(); onTaskAdded?.() }} />
+      )}
       {suggestions.length > 0 && (
         <Band tone="gold" title="Suggested" count={suggestions.length} note={`typical for ${kindLabel}`}>
           {suggestions.map((sug, i) => (

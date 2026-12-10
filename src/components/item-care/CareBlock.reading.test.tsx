@@ -134,6 +134,13 @@ describe("S3c — after Save, a manual with no maintenance says where its upkeep
     expect(rows.find((t) => t.includes("Clean the waveguide cover"))).toMatch(/Monthly · 5 min · Clean/)
   })
 
+  it("a When needed row says so (unschedule mock, requirement 5): no due month, never a blank where a date would be", () => {
+    renderCare({ hasManual: true, tasks: [task("t-lid", "Replace collection lid filter", { care_type: "maintenance" })] })
+    const row = screen.getAllByTestId("care-row").map((r) => r.textContent ?? "").find((t) => t.includes("Replace collection lid filter"))
+    expect(row).toMatch(/When needed · 5 min/)
+    expect(row).not.toMatch(/\bIn [A-Z][a-z]{2}\b/)
+  })
+
   it("S3c.4 — no row shows a bell, not even an Essential cleaning job with a cadence", () => {
     renderCare({ hasManual: true, tasks: SAVED })
     expect(screen.queryAllByLabelText("Notifies you")).toHaveLength(0)

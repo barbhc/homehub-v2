@@ -25,6 +25,7 @@ import { HowToSteps } from "@/components/tasks/HowToSteps"
 import { SupplyRows } from "@/components/item-care/SupplyRows"
 import { ManualDockPanel } from "@/components/care/ManualDockPanel"
 import { TaskEditSheet } from "@/components/tasks/TaskEditSheet"
+import type { UnscheduledState } from "@/components/tasks/unscheduledState"
 import { VisitDetailsSheet } from "@/components/tasks/VisitDetailsSheet"
 import { ReceiptLink } from "@/components/tasks/ReceiptLink"
 import {
@@ -98,11 +99,15 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 export function RefinedTaskDetail({
-  taskInstanceId, homeId, onBack, density = "cozy",
+  taskInstanceId, homeId, onBack, onUnscheduled, density = "cozy",
 }: {
   taskInstanceId: string
   homeId: string | null
   onBack: () => void
+  /** Edit task saved "When needed": the task page has no occurrence left to
+   *  show, so the page goes to `to` (the item, or Your own tasks) carrying
+   *  `state` for its "Taken off your schedule · Undo". Without it, Back. */
+  onUnscheduled?: (to: string, state: UnscheduledState) => void
   density?: "spacious" | "cozy" | "compact"
 }) {
   const d = dens(density)
@@ -826,8 +831,22 @@ export function RefinedTaskDetail({
           detail={detail}
           focus={editFocus}
           onClose={() => setEditOpen(false)}
-          onSaved={() => {
+          onSaved={(outcome) => {
             setEditOpen(false)
+            if (outcome?.unscheduled) {
+              // "When needed": this occurrence is gone, so there is no task page
+              // left. Go where the task still lives (its item, or Your own tasks
+              // for a whole-home one) with "Taken off your schedule · Undo", and
+              // re-read Home and Tasks, which no longer list it.
+              void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
+              const state: UnscheduledState = {
+                unscheduled: { homeId, taskTemplateId: detail.taskTemplateId, title: detail.title, previous: outcome.unscheduled.previous },
+              }
+              const to = detail.itemUnitId ? `/items/${detail.itemUnitId}` : "/maintenance/custom"
+              if (onUnscheduled) onUnscheduled(to, state)
+              else onBack()
+              return
+            }
             // Re-read rather than patching local state: the title edit also
             // sweeps instances, so the authoritative shape comes from the server.
             void getTaskDetail(homeId, taskInstanceId).then((r) => {
