@@ -13,11 +13,11 @@ vi.mock("@/modules/care", () => ({ setTaskCadence: (...a: unknown[]) => setTaskC
 
 import { UnscheduledUndo } from "./UnscheduledUndo"
 
-let seenState: unknown = "unset"
+/** The router state as the page now holds it ("null" once cleared). */
 function Probe() {
-  seenState = useLocation().state
-  return null
+  return <div data-testid="state">{JSON.stringify(useLocation().state)}</div>
 }
+const seenState = () => screen.getByTestId("state").textContent
 
 const landed = (previous: object | null, homeId = "h1") => ({
   unscheduled: { homeId, taskTemplateId: "tpl1", title: "Replace collection lid filter", previous },
@@ -35,7 +35,6 @@ function at(state: unknown, onRestored = vi.fn()) {
 }
 
 beforeEach(() => {
-  seenState = "unset"
   setTaskCadence.mockReset().mockResolvedValue({ data: true, error: null })
 })
 
@@ -52,7 +51,7 @@ describe("UnscheduledUndo", () => {
     await waitFor(() => expect(onRestored).toHaveBeenCalled())
     expect(setTaskCadence).toHaveBeenCalledWith("h1", "tpl1", "every_n_days", 14)
     expect(screen.queryByRole("status")).toBeNull()
-    expect(seenState).toBeNull()
+    expect(seenState()).toBe("null")
   })
 
   it("a failed Undo says so and offers Try again, never vanishing as if it worked", async () => {
@@ -80,6 +79,6 @@ describe("UnscheduledUndo", () => {
     at(landed({ scheduleType: "quarterly", intervalDays: null }))
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     expect(screen.queryByRole("status")).toBeNull()
-    expect(seenState).toBeNull()
+    expect(seenState()).toBe("null")
   })
 })
