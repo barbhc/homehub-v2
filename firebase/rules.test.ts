@@ -635,6 +635,49 @@ describe("manual-scan charge ledger (parseCharges) — server-only", () => {
   })
 })
 
+describe("step-by-step guides — members read, only the server writes", () => {
+  const G = `homes/${HOME}/guides/tpl-1`
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore()
+      await setDoc(doc(db, G), { templateId: "tpl-1", status: "ready", title: "Descale the machine", phases: [] })
+      await setDoc(doc(db, `${G}/readers/web-1`), { url: "https://www.example.com/a", title: "A", blocks: [] })
+      await setDoc(doc(db, `${G}/reports/${MEMBER}_step-1`), { uid: MEMBER, stepId: "step-1" })
+      await setDoc(doc(db, "config/guides"), { enabled: true, enabledHomes: [HOME] })
+      await setDoc(doc(db, "config/makerSources"), { brands: {} })
+    })
+  })
+
+  it("a member reads the guide and its stored web text; an outsider reads neither", async () => {
+    await assertSucceeds(getDoc(doc(asMember(), G)))
+    await assertSucceeds(getDoc(doc(asMember(), `${G}/readers/web-1`)))
+    await assertSucceeds(getDocs(collection(asOwner(), `homes/${HOME}/guides`)))
+    await assertFails(getDoc(doc(asOutsider(), G)))
+    await assertFails(getDoc(doc(asOutsider(), `${G}/readers/web-1`)))
+    await assertFails(getDoc(doc(asAnon(), G)))
+  })
+
+  it("no member can write a guide or its web text — a guide on screen is the one the checks passed", async () => {
+    await assertFails(setDoc(doc(asOwner(), `homes/${HOME}/guides/tpl-2`), { status: "ready", phases: [] }))
+    await assertFails(updateDoc(doc(asOwner(), G), { status: "ready", title: "Something else" }))
+    await assertFails(deleteDoc(doc(asOwner(), G)))
+    await assertFails(setDoc(doc(asMember(), `${G}/readers/web-2`), { url: "https://evil.example", blocks: [] }))
+    await assertFails(updateDoc(doc(asMember(), `${G}/readers/web-1`), { title: "B" }))
+  })
+
+  it("reports are neither readable nor writable from a client — they name who reported", async () => {
+    await assertFails(getDoc(doc(asMember(), `${G}/reports/${MEMBER}_step-1`)))
+    await assertFails(getDocs(collection(asOwner(), `${G}/reports`)))
+    await assertFails(setDoc(doc(asMember(), `${G}/reports/${MEMBER}_step-2`), { uid: MEMBER, stepId: "step-2" }))
+  })
+
+  it("the guide switches and the maker allow-list are server-only", async () => {
+    await assertFails(getDoc(doc(asOwner(), "config/guides")))
+    await assertFails(getDoc(doc(asOwner(), "config/makerSources")))
+    await assertFails(setDoc(doc(asOwner(), "config/guides"), { enabled: true, enabledHomes: "all" }))
+  })
+})
+
 describe("growth gate (invite codes)", () => {
   const NEWCOMER = "newcomer-uid"
   const asNewcomer = () => testEnv.authenticatedContext(NEWCOMER).firestore()

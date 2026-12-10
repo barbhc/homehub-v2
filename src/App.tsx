@@ -101,6 +101,8 @@ const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
+const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
+const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
 const Maintenance = lazyWithRetry(importMaintenance)
 const PAIR_LISTS = { home: Home, tasks: Maintenance, items: Inventory }
 const PAIR_IMPORTERS = { home: importHome, tasks: importMaintenance, items: importInventory }
@@ -184,6 +186,11 @@ function App() {
                   the first minute itself, for a signed-in person's existing home.
                   Behind the same gates as Home: it reads and writes that home. */}
               <Route path="/home/zip" element={<AuthGate><HomeGate><ZipForHome /></HomeGate></AuthGate>} />
+              {/* A task's step-by-step guide (docs/guides-technical-spec.md): full
+                  screen, like the first minute, so the tab bar does not sit under
+                  the guide's own Back and Next. Behind the same gates as the task. */}
+              <Route path="/tasks/:taskInstanceId/guide" element={<AuthGate><HomeGate><TaskGuide /></HomeGate></AuthGate>} />
+              <Route path="/guides/:templateId" element={<AuthGate><HomeGate><TemplateGuide /></HomeGate></AuthGate>} />
               <Route
                 element={
                   <AuthGate>

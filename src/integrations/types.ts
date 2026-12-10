@@ -747,3 +747,118 @@ export type Item = {
   updated_at: string
   archived_at: string | null
 }
+
+// ── Step-by-step guides (docs/guides-technical-spec.md, "Data model") ─────────
+// homes/{homeId}/guides/{templateId}, written only by the server. Mapped from
+// Firestore's camelCase by toGuide (modules/guides/services/guideService.ts).
+
+export type GuideStatus = "queued" | "generating" | "ready" | "not_needed" | "failed" | "hidden"
+
+/** Where a line of a guide came from: a source on the guide, the PDF page for
+ *  a manual (the same numbering as a task's source page), and the words the
+ *  check matched. The quote is kept for the check, not shown. */
+export interface GuideStepSource {
+  source_id: string
+  page: number | null
+  quote: string
+}
+
+/** Maker text that belongs to a step, with its own citation. */
+export interface GuideCitedText {
+  text: string
+  from: GuideStepSource | null
+}
+
+export type GuideIndicatorColor = "green" | "orange" | "red" | "blue" | "white"
+
+/** What the appliance's light shows. `split` is a light that is two colours at
+ *  once (half red, half green), drawn as the appliance draws it. Red appears
+ *  only inside this drawing, never as text or a surface (calm tiers). */
+export interface GuideIndicator {
+  color: GuideIndicatorColor | "split"
+  split: [GuideIndicatorColor, GuideIndicatorColor] | null
+  pattern: "steady" | "blink" | "blink_slow"
+  label: string
+}
+
+export interface GuideControl {
+  kind: "button" | "lever" | "knob" | "switch" | "touch"
+  action: "press" | "hold" | "turn" | "push_up" | "push_down" | "pull"
+  label: string
+  hold_seconds: number | null
+  times: number | null
+  /** Pressed at the same time as the other controls marked together. */
+  together: boolean
+}
+
+export interface GuideStep {
+  id: string
+  title: string
+  detail: string
+  from: GuideStepSource
+  controls: GuideControl[]
+  indicator: GuideIndicator | null
+  timer_minutes: number | null
+  caution: GuideCitedText | null
+  note: GuideCitedText | null
+  /** Homehub's own suggestion. Never attributed to the maker. */
+  tip: string | null
+  trouble: { symptom: string; fix: string; from: GuideStepSource | null } | null
+}
+
+export interface GuidePhase {
+  id: string
+  title: string
+  summary: string
+  /** Second of the guide's video that shows this phase, when it has one. */
+  video_start: number | null
+  steps: GuideStep[]
+}
+
+export interface GuideSource {
+  id: string
+  kind: "manual" | "web" | "video"
+  label: string
+  publisher: string
+  url: string | null
+  pages: number[] | null
+}
+
+export interface GuideVideo {
+  youtube_id: string
+  title: string
+  channel: string
+  length_seconds: number
+  start: number
+  chapters: { title: string; start: number }[]
+}
+
+export interface Guide {
+  template_id: string
+  item_unit_id: string
+  manual_id: string
+  status: GuideStatus
+  /** Why a guide failed or was hidden (server words, never shown raw). */
+  status_reason: string | null
+  template_fingerprint: string
+  title: string
+  minutes: number | null
+  minutes_note: string | null
+  supplies: { name: string; note: string | null }[]
+  cautions: GuideCitedText[]
+  phases: GuidePhase[]
+  indicators: (GuideIndicator & { meaning: string })[]
+  sources: GuideSource[]
+  video: GuideVideo | null
+  generated_at: string | null
+}
+
+/** The stored, cleaned text of a maker's web page, shown inside Homehub. */
+export interface GuideReader {
+  source_id: string
+  url: string
+  title: string
+  publisher: string
+  blocks: { type: "h" | "p" | "li"; text: string }[]
+  fetched_at: string | null
+}

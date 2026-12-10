@@ -39,6 +39,8 @@ test.describe("emulator e2e — the part card", () => {
     // Open the task's how-to; the part card lives with the task.
     await expect(page.getByText("Replace HVAC furnace filter").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    // Parts sit one tap in, behind the row's Parts line (HIG redesign, 2026-12-02).
+    await page.getByTestId("row-parts").filter(visible).first().click()
 
     await page.getByRole("button", { name: "Add a part" }).filter(visible).first().click()
     await page.getByLabel("Part", { exact: true }).fill("Furnace filter")
@@ -53,6 +55,8 @@ test.describe("emulator e2e — the part card", () => {
     await page.reload()
     await expect(page.getByText("Carrier Infinity Furnace").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    await expect(page.getByTestId("row-parts").filter(visible).first()).toContainText("1 saved")
+    await page.getByTestId("row-parts").filter(visible).first().click()
     await expect(page.getByRole("button", { name: /^Size 16x25x1/ }).filter(visible).first()).toBeVisible()
     await expect(page.getByRole("switch", { name: "Remind me to buy the next Furnace filter" })).toBeChecked()
 
@@ -85,6 +89,7 @@ test.describe("emulator e2e — the part card", () => {
     await expect(page.getByTestId("task-supplies").filter(visible).first()).toContainText("16x25x1 MERV 8 filter", { timeout: 15_000 })
     await page.goto("/items/furnace")
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    await page.getByTestId("row-parts").filter(visible).first().click()
     await expect(page.getByText("16x25x1 MERV 8 filter").filter(visible).first()).toBeVisible({ timeout: 15_000 })
   })
 
