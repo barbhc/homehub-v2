@@ -1,0 +1,427 @@
+{
+  "t": {
+    "id": "nespresso",
+    "corpus": "nespresso-vertuo",
+    "title": {},
+    "fixture": "nespressoVertuoPlusDescale"
+  },
+  "template": {
+    "id": "fixture:nespressoVertuoPlusDescale",
+    "title": "Descale the machine",
+    "sourcePage": 21,
+    "synthetic": true
+  },
+  "eligibility": {
+    "ok": false,
+    "reason": "no_manual"
+  },
+  "pages": [
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+  ],
+  "result": {
+    "kind": "ready",
+    "draft": {
+      "notNeeded": false,
+      "title": "Descale the Nespresso Vertuo Plus",
+      "minutesNote": "Approximately 20 minutes.",
+      "supplies": [
+        {
+          "name": "Nespresso descaling kit",
+          "note": "One unit of descaling liquid"
+        },
+        {
+          "name": "Water",
+          "note": "For the tank and for rinsing"
+        },
+        {
+          "name": "Large container",
+          "note": "Must hold the volume the manual gives"
+        }
+      ],
+      "cautions": [
+        {
+          "text": "Read the safeguards on the descaling package. The solution can be harmful, so avoid contact with eyes, skin and surfaces.",
+          "from": {
+            "sourceId": "manual",
+            "page": 21,
+            "quote": "Read the important safeguards on the descaling package. The descaling solution can be harmful. Avoid contact with eyes, skin and surfaces."
+          }
+        },
+        {
+          "text": "Use only the Nespresso descaling kit.",
+          "from": {
+            "sourceId": "manual",
+            "page": 21,
+            "quote": "Never use any product other than the Nespresso descaling kit available through the Nespresso Club to avoid damage to your machine."
+          }
+        }
+      ],
+      "phases": [
+        {
+          "id": "p1",
+          "title": "Prepare the machine",
+          "summary": "Clear out the capsule and empty the trays.",
+          "steps": [
+            {
+              "id": "s1",
+              "title": "Turn the machine on",
+              "detail": "Push the button to switch the machine on.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "Turn the machine \"ON\" by pushing the button."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "press",
+                  "label": "Button"
+                }
+              ]
+            },
+            {
+              "id": "s2",
+              "title": "Eject the used capsule",
+              "detail": "Push the lever up to open the head and let the used capsule be ejected. Then push the lever down to close it.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "Open the machine head by pushing the lever up and let the used capsule be ejected. Close the machine by pushing the lever down."
+              },
+              "control": [
+                {
+                  "kind": "lever",
+                  "action": "push_up",
+                  "label": "Lever up"
+                },
+                {
+                  "kind": "lever",
+                  "action": "push_down",
+                  "label": "Lever down"
+                }
+              ]
+            },
+            {
+              "id": "s3",
+              "title": "Turn the machine off",
+              "detail": "Push the lever down for 3 seconds to switch the machine off.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "Turn the machine “OFF” by pushing the lever down for 3 seconds."
+              },
+              "control": [
+                {
+                  "kind": "lever",
+                  "action": "hold",
+                  "label": "Lever down",
+                  "holdSeconds": 3
+                }
+              ]
+            },
+            {
+              "id": "s4",
+              "title": "Empty cup support and capsule container",
+              "detail": "Empty both the cup support and the used capsule container.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "Empty the cup support and the used capsule container."
+              }
+            },
+            {
+              "id": "s5",
+              "title": "Add descaler and water to the tank",
+              "detail": "Fill the tank with 1 unit of Nespresso descaling liquid and add minimum 17 fl oz. / 0.5 l of water.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "Fill the water tank with 1 unit of Nespresso descaling liquid and add minimum 17 fl oz. / 0.5 l of water."
+              }
+            }
+          ]
+        },
+        {
+          "id": "p2",
+          "title": "Start descaling",
+          "summary": "Enter the descaling mode and run it.",
+          "steps": [
+            {
+              "id": "s6",
+              "title": "Enter the Special Functions menu",
+              "detail": "Push the button and the lever down together for 3 seconds.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": "To enter Descaling mode, push the button and the lever down at the same time for 3 seconds."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "hold",
+                  "label": "Button",
+                  "holdSeconds": 3,
+                  "together": true
+                },
+                {
+                  "kind": "lever",
+                  "action": "hold",
+                  "label": "Lever down",
+                  "holdSeconds": 3,
+                  "together": true
+                }
+              ],
+              "indicator": {
+                "color": "orange",
+                "pattern": "steady",
+                "label": "Steady orange"
+              }
+            },
+            {
+              "id": "s7",
+              "title": "Choose Descaling",
+              "detail": "Press the lever down 1 time to choose Descaling.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": "Choose function by pressing the lever down: - 1 time for “Descaling”"
+              },
+              "control": [
+                {
+                  "kind": "lever",
+                  "action": "press",
+                  "label": "Lever down",
+                  "times": 1
+                }
+              ],
+              "indicator": {
+                "color": "orange",
+                "pattern": "blink",
+                "label": "Orange blinks once every 2 seconds"
+              },
+              "note": {
+                "text": "Choose within 2 minutes or the machine returns to Ready mode.",
+                "from": {
+                  "sourceId": "manual",
+                  "page": 22,
+                  "quote": "Choose function within 2 minutes or else the machine will go back to Ready mode."
+                }
+              }
+            },
+            {
+              "id": "s8",
+              "title": "Place a container under the outlet",
+              "detail": "Put a recipient of minimum 20 fl oz./0.6 l under the coffee outlet.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": "Place a recipient (minimum volume: 20 fl oz./0.6 l) under the coffee outlet."
+              },
+              "tip": "Use a sturdy container that will not tip."
+            },
+            {
+              "id": "s9",
+              "title": "Start descaling",
+              "detail": "Push the button. The machine stops by itself when done.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": "To start descaling, push the button. The machine will stop automatically when complete."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "press",
+                  "label": "Button"
+                }
+              ],
+              "indicator": {
+                "color": "orange",
+                "pattern": "blink",
+                "label": "Orange blinking"
+              }
+            }
+          ]
+        },
+        {
+          "id": "p3",
+          "title": "Rinse",
+          "summary": "Clean the parts and rinse with fresh water.",
+          "steps": [
+            {
+              "id": "s10",
+              "title": "Empty, clean and rinse parts",
+              "detail": "Empty, clean and rinse the water tank and cup support thoroughly.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": "Empty, clean and rinse the water tank and cup support thoroughly."
+              }
+            },
+            {
+              "id": "s11",
+              "title": "Refill tank with fresh water",
+              "detail": "Fill the tank with fresh drinking water and put it back on the machine.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": "Fill the water tank with fresh drinking water and put it back in place on the machine."
+              }
+            },
+            {
+              "id": "s12",
+              "title": "Start the rinse",
+              "detail": "Push the button to rinse. The machine stops by itself, and the orange light blinking once every 2 seconds shows it is complete.",
+              "from": {
+                "sourceId": "manual",
+                "page": 23,
+                "quote": "When ready, push the button to rinse the machine. Machine will stop automatically when complete."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "press",
+                  "label": "Button"
+                }
+              ],
+              "indicator": {
+                "color": "orange",
+                "pattern": "blink",
+                "label": "Orange blinks once every 2 seconds"
+              },
+              "trouble": {
+                "symptom": "Machine is badly scaled and stops and blinks",
+                "fix": "Pause for several minutes, then push the button again.",
+                "from": {
+                  "sourceId": "manual",
+                  "page": 23,
+                  "quote": "Pause the program in this case for several minutes, allowing the descaling agent to penetrate the scale build-up, then push the button again to restart the descaling."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "p4",
+          "title": "Finish",
+          "summary": "Leave the menu and let the machine dry.",
+          "steps": [
+            {
+              "id": "s13",
+              "title": "Exit descaling mode",
+              "detail": "Press the button and the lever down together for 3 seconds.",
+              "from": {
+                "sourceId": "manual",
+                "page": 23,
+                "quote": "To exit descaling mode, press the button and the lever down at the same time for 3 seconds."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "hold",
+                  "label": "Button",
+                  "holdSeconds": 3,
+                  "together": true
+                },
+                {
+                  "kind": "lever",
+                  "action": "hold",
+                  "label": "Lever down",
+                  "holdSeconds": 3,
+                  "together": true
+                }
+              ],
+              "indicator": {
+                "color": "green",
+                "pattern": "steady",
+                "label": "Steady green"
+              }
+            },
+            {
+              "id": "s14",
+              "title": "Let the machine dry",
+              "detail": "Allow the machine to dry for 10 minutes before using it.",
+              "from": {
+                "sourceId": "manual",
+                "page": 23,
+                "quote": "Descaling is completed. Allow the machine to dry for 10 minutes before using it."
+              },
+              "timerMinutes": 10
+            }
+          ]
+        }
+      ],
+      "indicators": [
+        {
+          "color": "split",
+          "split": [
+            "red",
+            "green"
+          ],
+          "pattern": "steady",
+          "label": "Half red, half green",
+          "meaning": "Descaling is needed."
+        },
+        {
+          "color": "orange",
+          "pattern": "steady",
+          "label": "Steady orange",
+          "meaning": "You have entered the Special Functions menu."
+        },
+        {
+          "color": "orange",
+          "pattern": "blink",
+          "label": "Orange blinking once every 2 seconds",
+          "meaning": "Descaling is selected."
+        },
+        {
+          "color": "green",
+          "pattern": "steady",
+          "label": "Steady green",
+          "meaning": "The machine is ready."
+        }
+      ]
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 35338,
+        "output": 3030
+      },
+      "check": {
+        "input": 10727,
+        "output": 1469
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 28,
+  "dollars": 0.173264,
+  "score": {
+    "published": true,
+    "steps": 14,
+    "referenceSteps": 14,
+    "matched": 14,
+    "stepRecall": 1,
+    "inOrder": true,
+    "numbersFound": 5,
+    "numbersTotal": 6,
+    "missingNumbers": [
+      "27"
+    ],
+    "cautionsOk": true,
+    "unmatchedReference": [],
+    "pass": true
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

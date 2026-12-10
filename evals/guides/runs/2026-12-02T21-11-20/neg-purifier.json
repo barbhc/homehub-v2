@@ -1,0 +1,59 @@
+{
+  "t": {
+    "id": "neg-purifier",
+    "corpus": "air-purifier-coway",
+    "title": {}
+  },
+  "template": {
+    "id": "jazogoACc2f8RBtFK0Cn",
+    "title": "Clean the Pre-Filter",
+    "sourcePage": 13,
+    "synthetic": false
+  },
+  "eligibility": {
+    "ok": true
+  },
+  "pages": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "result": {
+    "kind": "not_needed",
+    "draft": {
+      "notNeeded": true,
+      "title": "Clean the Pre-Filter",
+      "supplies": [],
+      "cautions": [],
+      "phases": [],
+      "indicators": []
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 39987,
+        "output": 178
+      },
+      "check": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 3,
+  "dollars": 0.081754,
+  "score": {
+    "pass": true,
+    "kind": "not_needed"
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

@@ -8,6 +8,8 @@ import { computeNextDueDate } from "./nextDueDate"
 import { localDateString, localToday } from "../../../../shared/dates/calendar"
 import { isRecurring } from "../../../../shared/tasks/reviewBuckets"
 import { cadenceValue, type ProvenanceActor, type ProvenanceVia } from "../../../../shared/tasks/fieldProvenance"
+import { templateGuideFingerprint } from "../../../../shared/guides/fingerprint"
+import { guideEligibility } from "../../../../shared/guides/eligibility"
 import { memberActor, stamp, systemStamp } from "./fieldProvenance"
 import { readCompletionDetails, type CompletionDetails } from "./completionDetails"
 import type {
@@ -804,6 +806,13 @@ export type TaskDetail = {
   /** The instance's safety flag — the same field the push sweep reads to put
    *  lapsed safety work in the weekly digest, so the reminder switch can say so. */
   isSafetyCritical?: boolean
+  /** The manual this task was parsed from, when it was. */
+  manualId: string | null
+  /** shared/guides/fingerprint of the task as it stands: a stored guide is
+   *  shown only when it was built from a task with the same fingerprint. */
+  guideFingerprint: string
+  /** shared/guides/eligibility: may this task get a step-by-step guide? Missing reads as no. */
+  guideCandidate?: boolean
 }
 
 /**
@@ -885,6 +894,19 @@ export async function getTaskDetail(
       (typeof meta?.diagram_pages?.[0]?.page === "number" ? meta.diagram_pages[0].page : null) ??
       chunkPage
 
+    // 5. May this task get a step-by-step guide? Only a manual task can, and
+    //    the rule needs the item (gas and safety appliances never do). A read
+    //    failure here costs only the guide offer, never the task page.
+    let guideCandidate = false
+    if (tmpl && typeof tmpl.manualId === "string" && typeof tmpl.sourcePage === "number" && typeof tmpl.itemUnitId === "string") {
+      try {
+        const itemSnap = await getDoc(doc(db, `homes/${homeId}/items/${tmpl.itemUnitId}`))
+        guideCandidate = guideEligibility(tmpl, itemSnap.exists() ? itemSnap.data() : null).ok
+      } catch (e) {
+        console.warn("[taskService] could not read the item for the guide offer; not offering one:", e)
+      }
+    }
+
     const sched = (tmpl?.schedule ?? null) as
       | { scheduleType?: ScheduleType; intervalDays?: number | null; season?: Season | null }
       | null
@@ -919,6 +941,9 @@ export async function getTaskDetail(
           : null,
         remindEnabled: (tmpl?.remindEnabled as boolean | null | undefined) ?? null,
         isSafetyCritical: inst.isSafetyCritical === true,
+        manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+        guideFingerprint: templateGuideFingerprint(tmpl, inst.title ?? "Task"),
+        guideCandidate,
       },
       error: null,
     }

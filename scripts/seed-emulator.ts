@@ -24,6 +24,7 @@ import { initializeApp } from "firebase-admin/app"
 import { getAuth } from "firebase-admin/auth"
 import { getFirestore, Timestamp } from "firebase-admin/firestore"
 import { SEED_TODAY, TEST_HOME_NAME, TEST_EMAIL, TEST_PASSWORD, dayOffset } from "../e2e/seed-config"
+import { seedGuideTask } from "../e2e/guideSeed"
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   console.error(
@@ -381,6 +382,18 @@ async function seedManuals(items: Record<string, { id: string; name: string }>):
     updatedAt: NOW,
     deletedAt: null,
   })
+
+  // Step-by-step guides, for looking at by hand only (SEED_GUIDES=1, with
+  // SEED_GUIDES_MANUAL naming where a stand-in manual PDF is served): a task
+  // with a ready guide. Off by default, so every suite's seeded counts are
+  // unchanged; the guide walk seeds its own copy (e2e/emu/guide.spec.ts).
+  if (process.env.SEED_GUIDES === "1") {
+    const ids = await seedGuideTask(db, HOME_ID, {
+      prefix: "seed-guide",
+      manualUrl: process.env.SEED_GUIDES_MANUAL || "http://localhost:5173/guide-manual.pdf",
+    })
+    console.log(`  ✓ guide: /tasks/${ids.instanceId} has a ready step-by-step guide`)
+  }
 
   const chunks = [
     {

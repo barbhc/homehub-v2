@@ -1,0 +1,450 @@
+{
+  "_about": "A hand-written reference guide from the approved prototype (2026-12-02), in the stored guide shape (docs/guides-technical-spec.md). The guide eval scores generated guides against it; the emulator seed stores the Nespresso one. Quotes are empty: these were written by hand, not drawn by the generator, so check 1 does not apply to them.",
+  "id": "nespresso-vertuoplus-descale",
+  "itemName": "Nespresso VertuoPlus",
+  "match": {
+    "title": "descal",
+    "item": "nespresso|vertuo"
+  },
+  "reference": {
+    "entryBlurb": "14 steps with the button and lever presses, what the light should do, and Nespresso's video. From your manual, pages 21 to 23.",
+    "doneTitle": "That's the descale done",
+    "doneNote": "The light should be steady green. Go back to the task to mark it done.",
+    "whenToDo": [
+      "When the button light is steady and half red, half green. After that the machine makes only a few more coffees before it must be descaled.",
+      "Nespresso suggests every 3 months or every 300 capsules, whichever comes first."
+    ],
+    "videoCta": "Watch Nespresso descale a VertuoPlus",
+    "videoNote": "Nespresso's own video. It opens with cleaning and emptying, so it starts here at the descaling part. The machine shown is an international model; amounts below are from your US manual."
+  },
+  "doc": {
+    "status": "ready",
+    "title": "Descale the machine",
+    "minutes": 30,
+    "minutesNote": "About 20 minutes for the program, then 10 minutes to dry",
+    "supplies": [
+      {
+        "name": "Nespresso descaling kit",
+        "note": "1 unit of descaling liquid"
+      },
+      {
+        "name": "A container that holds at least 27 oz",
+        "note": "The manual says 20 oz minimum and Nespresso's descaling guide says 27 oz, so the bigger one is safe for both"
+      },
+      {
+        "name": "Fresh drinking water"
+      },
+      {
+        "name": "A towel or tray under the machine",
+        "note": "The solution can mark surfaces if it spills"
+      },
+      {
+        "name": "A damp cloth",
+        "note": "To wipe the machine at the end"
+      }
+    ],
+    "cautions": [
+      {
+        "text": "The descaling solution can be harmful. Keep it away from your eyes, your skin and your countertop, and out of reach of children.",
+        "from": {
+          "sourceId": "manual",
+          "quote": ""
+        }
+      },
+      {
+        "text": "Use only the Nespresso descaling kit. Nespresso says vinegar and store-bought descalers may damage the machine.",
+        "from": {
+          "sourceId": "manual",
+          "quote": ""
+        }
+      }
+    ],
+    "phases": [
+      {
+        "id": "prepare",
+        "title": "Get the machine ready",
+        "summary": "Clear out the capsule and the trays, and mix the descaling solution in the tank.",
+        "videoStart": 113,
+        "steps": [
+          {
+            "id": "on",
+            "title": "Turn the machine on",
+            "detail": "Push the button once.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "button",
+                "action": "press",
+                "label": "Button"
+              }
+            ]
+          },
+          {
+            "id": "eject",
+            "title": "Eject the used capsule",
+            "detail": "Push the lever up to open the machine head and let the used capsule drop out. Then push the lever down to close it.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "lever",
+                "action": "push_up",
+                "label": "Lever up"
+              }
+            ]
+          },
+          {
+            "id": "off",
+            "title": "Turn the machine off",
+            "detail": "Push the lever down and hold it for 3 seconds.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "lever",
+                "action": "push_down",
+                "label": "Lever down",
+                "holdSeconds": 3
+              }
+            ]
+          },
+          {
+            "id": "empty",
+            "title": "Empty the cup support and the capsule container",
+            "detail": "Take out the cup support and the used capsule container, empty both, and put them back.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            }
+          },
+          {
+            "id": "fill",
+            "title": "Fill the tank with descaling solution",
+            "detail": "Pour 1 unit of Nespresso descaling liquid into the water tank, then add at least 17 fl oz (0.5 l) of water. Put the tank back on the machine.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            },
+            "caution": {
+              "text": "Avoid contact with eyes, skin and surfaces.",
+              "from": {
+                "sourceId": "manual",
+                "page": 21,
+                "quote": ""
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "mode",
+        "title": "Put it in descaling mode",
+        "summary": "A two-part button and lever sequence. The light tells you each part worked.",
+        "videoStart": 113,
+        "steps": [
+          {
+            "id": "menu",
+            "title": "Open the special functions menu",
+            "detail": "Push the button and the lever down at the same time and hold both for 3 seconds.",
+            "from": {
+              "sourceId": "manual",
+              "page": 21,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "button",
+                "action": "hold",
+                "label": "Button",
+                "together": true,
+                "holdSeconds": 3
+              },
+              {
+                "kind": "lever",
+                "action": "push_down",
+                "label": "Lever down",
+                "together": true,
+                "holdSeconds": 3
+              }
+            ],
+            "indicator": {
+              "color": "orange",
+              "pattern": "steady",
+              "label": "Steady orange"
+            }
+          },
+          {
+            "id": "select",
+            "title": "Choose descaling",
+            "detail": "Press the lever down once.",
+            "from": {
+              "sourceId": "manual",
+              "page": 22,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "lever",
+                "action": "push_down",
+                "label": "Lever down",
+                "times": 1
+              }
+            ],
+            "indicator": {
+              "color": "orange",
+              "pattern": "blink_slow",
+              "label": "Orange, one blink every 2 seconds"
+            },
+            "note": {
+              "text": "Choose within 2 minutes, or the machine goes back to ready and you start the menu step again.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": ""
+              }
+            }
+          },
+          {
+            "id": "container",
+            "title": "Put your container under the coffee outlet",
+            "detail": "Use one that holds at least 27 oz so it cannot overflow.",
+            "from": {
+              "sourceId": "manual",
+              "page": 22,
+              "quote": ""
+            }
+          }
+        ]
+      },
+      {
+        "id": "descale",
+        "title": "Run the descaling",
+        "summary": "The machine does the work and stops by itself.",
+        "videoStart": 113,
+        "steps": [
+          {
+            "id": "start",
+            "title": "Push the button to start",
+            "detail": "The solution runs through in stops and starts. The machine stops by itself when this part is finished. You can stop it at any time by pushing the button.",
+            "from": {
+              "sourceId": "manual",
+              "page": 22,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "button",
+                "action": "press",
+                "label": "Button"
+              }
+            ],
+            "indicator": {
+              "color": "orange",
+              "pattern": "blink",
+              "label": "Orange, blinking the whole time"
+            },
+            "trouble": {
+              "symptom": "The machine stops early and blinks",
+              "fix": "A heavily scaled machine may not run the program. Leave it for several minutes so the solution can work, then push the button again to restart.",
+              "from": {
+                "sourceId": "manual",
+                "page": 22,
+                "quote": ""
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "rinse",
+        "title": "Rinse",
+        "summary": "Wash out the solution, then run fresh water through.",
+        "videoStart": 182,
+        "steps": [
+          {
+            "id": "wash",
+            "title": "Empty and rinse the tank and cup support",
+            "detail": "Empty, clean and rinse the water tank and the cup support thoroughly.",
+            "from": {
+              "sourceId": "manual",
+              "page": 22,
+              "quote": ""
+            },
+            "tip": "Empty your container now too, so it has room for the rinse water."
+          },
+          {
+            "id": "refill",
+            "title": "Fill the tank with fresh water",
+            "detail": "Fill the water tank with fresh drinking water and put it back on the machine.",
+            "from": {
+              "sourceId": "manual",
+              "page": 22,
+              "quote": ""
+            }
+          },
+          {
+            "id": "rinse-run",
+            "title": "Push the button to rinse",
+            "detail": "The machine runs the fresh water through and stops by itself.",
+            "from": {
+              "sourceId": "manual",
+              "page": 23,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "button",
+                "action": "press",
+                "label": "Button"
+              }
+            ],
+            "indicator": {
+              "color": "orange",
+              "pattern": "blink_slow",
+              "label": "Orange, one blink every 2 seconds, when it has finished"
+            }
+          }
+        ]
+      },
+      {
+        "id": "finish",
+        "title": "Finish",
+        "summary": "Leave descaling mode and let the machine dry.",
+        "videoStart": 182,
+        "steps": [
+          {
+            "id": "exit",
+            "title": "Leave descaling mode",
+            "detail": "Push the button and the lever down together and hold both for 3 seconds.",
+            "from": {
+              "sourceId": "manual",
+              "page": 23,
+              "quote": ""
+            },
+            "control": [
+              {
+                "kind": "button",
+                "action": "hold",
+                "label": "Button",
+                "together": true,
+                "holdSeconds": 3
+              },
+              {
+                "kind": "lever",
+                "action": "push_down",
+                "label": "Lever down",
+                "together": true,
+                "holdSeconds": 3
+              }
+            ],
+            "indicator": {
+              "color": "green",
+              "pattern": "steady",
+              "label": "Steady green"
+            }
+          },
+          {
+            "id": "dry",
+            "title": "Let it dry for 10 minutes",
+            "detail": "Leave the machine alone for 10 minutes before you make coffee. Wipe it with a damp cloth while you wait.",
+            "from": {
+              "sourceId": "manual",
+              "page": 23,
+              "quote": ""
+            },
+            "timerMinutes": 10
+          }
+        ]
+      }
+    ],
+    "indicators": [
+      {
+        "color": "split",
+        "split": [
+          "red",
+          "green"
+        ],
+        "pattern": "steady",
+        "label": "Half red, half green, steady",
+        "meaning": "Time to descale. Only a few more coffees first."
+      },
+      {
+        "color": "orange",
+        "pattern": "steady",
+        "label": "Steady orange",
+        "meaning": "You are in the special functions menu."
+      },
+      {
+        "color": "orange",
+        "pattern": "blink_slow",
+        "label": "Orange, one blink every 2 seconds",
+        "meaning": "Descaling is selected, or the rinse has finished."
+      },
+      {
+        "color": "orange",
+        "pattern": "blink",
+        "label": "Orange, blinking",
+        "meaning": "The program is running."
+      },
+      {
+        "color": "green",
+        "pattern": "steady",
+        "label": "Steady green",
+        "meaning": "Ready to make coffee."
+      }
+    ],
+    "sources": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "label": "VertuoPlus user manual, pages 21 to 23",
+        "publisher": "Nespresso",
+        "url": "https://www.nespresso.com/shared_res/manuals/vertuoline/www_VERTUOPLUS_C_NESPRESSO_Z1(EN_FR_ES).pdf"
+      },
+      {
+        "id": "nespresso-descaling-guide",
+        "kind": "web",
+        "label": "VertuoPlus Descaling Guide",
+        "publisher": "Nespresso USA",
+        "url": "https://www.nespresso.com/static/us/documents/VertuoPlus%20Descaling%20Guide.pdf"
+      },
+      {
+        "id": "video",
+        "kind": "video",
+        "label": "Vertuo Plus Descaling and Rinsing (video)",
+        "publisher": "Nespresso on YouTube",
+        "url": "https://www.youtube.com/watch?v=lAQhzLa3otE&t=113s"
+      }
+    ],
+    "video": {
+      "youtubeId": "lAQhzLa3otE",
+      "title": "Nespresso - Vertuo Plus Descaling and Rinsing",
+      "channel": "Nespresso",
+      "lengthSeconds": 240,
+      "start": 113,
+      "chapters": [
+        {
+          "title": "Descaling",
+          "start": 113
+        },
+        {
+          "title": "Rinsing and finishing",
+          "start": 182
+        }
+      ]
+    },
+    "schemaVersion": 1
+  }
+}

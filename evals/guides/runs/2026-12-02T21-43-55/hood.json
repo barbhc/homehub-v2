@@ -1,0 +1,90 @@
+{
+  "t": {
+    "id": "hood",
+    "corpus": "range-hood-zline",
+    "title": {},
+    "fixture": "zephyrHoodMeshFilters"
+  },
+  "template": {
+    "id": "fixture:zephyrHoodMeshFilters",
+    "title": "Clean the range hood filters",
+    "sourcePage": 20,
+    "synthetic": true
+  },
+  "eligibility": {
+    "ok": false,
+    "reason": "no_manual"
+  },
+  "pages": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+  ],
+  "result": {
+    "kind": "failed",
+    "reason": "failed_checks",
+    "failures": [
+      {
+        "where": "step:s8",
+        "why": "meaning check: not_found, The manual leaves the button name blank (only an icon) and has no control called a Reset button; its controls are Power/Delay Off, Fan Speed Decrease, Fan Speed Increase and Lights, so 'Reset button' is not on the pages."
+      }
+    ],
+    "rounds": 2,
+    "usage": {
+      "draft": {
+        "input": 52284,
+        "output": 4264
+      },
+      "check": {
+        "input": 11364,
+        "output": 1978
+      }
+    },
+    "firstFailures": [
+      {
+        "where": "step:s8",
+        "why": "meaning check: not_found, The button's symbol is missing from the page text, so the pages never say that the reset button is the Fan Speed Decrease (minus) button."
+      }
+    ]
+  },
+  "seconds": 45,
+  "dollars": 0.23222399999999999,
+  "score": {
+    "published": false,
+    "steps": 0,
+    "referenceSteps": 8,
+    "matched": 0,
+    "stepRecall": 0,
+    "manualSteps": 7,
+    "manualMatched": 0,
+    "manualRecall": 0,
+    "inOrder": true,
+    "numbersFound": 0,
+    "numbersTotal": 2,
+    "missingNumbers": [
+      "3",
+      "30"
+    ],
+    "cautionsOk": false,
+    "unmatchedReference": [
+      "Turn the hood off",
+      "Unlatch and lower both filters",
+      "Set aside any charcoal filters",
+      "Spray and soak if they are greasy",
+      "Wash by hand or in the dishwasher",
+      "Dry the filters",
+      "Fit both filters back in",
+      "Reset the clean filters light"
+    ],
+    "pass": false
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

@@ -1,0 +1,9 @@
+{
+  "t": {
+    "id": "nespresso",
+    "corpus": "nespresso-vertuo",
+    "title": {},
+    "fixture": "nespressoVertuoPlusDescale"
+  },
+  "error": "no task matching /descal/i on this manual. Its tasks: Clean the Coffee Outlet | Clean the Machine | Set the Cup Support Height"
+}

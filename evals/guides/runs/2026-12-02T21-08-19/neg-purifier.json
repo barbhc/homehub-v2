@@ -1,0 +1,198 @@
+{
+  "t": {
+    "id": "neg-purifier",
+    "corpus": "air-purifier-coway",
+    "title": {}
+  },
+  "template": {
+    "id": "jazogoACc2f8RBtFK0Cn",
+    "title": "Clean the Pre-Filter",
+    "sourcePage": 13
+  },
+  "eligibility": {
+    "ok": true
+  },
+  "pages": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "result": {
+    "kind": "ready",
+    "draft": {
+      "notNeeded": false,
+      "title": "Clean the Pre-Filter",
+      "minutesNote": "Clean the pre-filter every 2 ~ 4 weeks.",
+      "supplies": [
+        {
+          "name": "Vacuum cleaner",
+          "note": "Or water, depending on how dirty the filter is"
+        }
+      ],
+      "cautions": [
+        {
+          "text": "Always unplug the product before cleaning the filter.",
+          "from": {
+            "sourceId": "manual",
+            "page": 13,
+            "quote": "Always unplug the product before cleaning the filter."
+          }
+        },
+        {
+          "text": "Never clean the deodorization or HEPA filter with water.",
+          "from": {
+            "sourceId": "manual",
+            "page": 13,
+            "quote": "Deodorization filter and HEPA filter cannot be cleaned and reused."
+          }
+        }
+      ],
+      "phases": [
+        {
+          "id": "p1",
+          "title": "Take out the filter",
+          "summary": "Unplug the purifier and remove the pre-filter.",
+          "steps": [
+            {
+              "id": "s1",
+              "title": "Unplug the air purifier",
+              "detail": "Pull the power plug from the outlet before touching the filter.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Always unplug the product before cleaning the filter."
+              }
+            },
+            {
+              "id": "s2",
+              "title": "Open the front cover",
+              "detail": "Pull out the top part of the front cover to open it.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Open the front cover by pulling"
+              },
+              "control": [
+                {
+                  "kind": "lever",
+                  "action": "pull",
+                  "label": "Top of front cover"
+                }
+              ]
+            },
+            {
+              "id": "s3",
+              "title": "Press the clip and pull the filter out",
+              "detail": "Press down on the top clip of the pre-filter, then pull the filter out. Go carefully and avoid knocks so dust does not fall off.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Press down on the top clip of the pre-filter and pull it out."
+              },
+              "note": {
+                "text": "Remove the filter carefully, without a shock, so dust stays on it.",
+                "from": {
+                  "sourceId": "manual",
+                  "page": 13,
+                  "quote": "To prevent dust from falling off, remove the filter carefully without"
+                }
+              },
+              "tip": "Hold the filter level as you carry it to where you will clean it."
+            }
+          ]
+        },
+        {
+          "id": "p2",
+          "title": "Clean the filter",
+          "summary": "Clean it using the method that suits how dirty it is.",
+          "steps": [
+            {
+              "id": "s4",
+              "title": "Vacuum or rinse the filter",
+              "detail": "Use a vacuum cleaner or water, depending on how dirty the pre-filter is.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Clean the pre-filer with a vacuum cleaner or with water"
+              }
+            }
+          ]
+        },
+        {
+          "id": "p3",
+          "title": "Put it back",
+          "summary": "Dry the filter, refit it and close the cover.",
+          "steps": [
+            {
+              "id": "s5",
+              "title": "Dry the filter completely",
+              "detail": "Make sure all moisture is gone before you install the filter.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Install the pre-filter after removing the moisture completely."
+              }
+            },
+            {
+              "id": "s6",
+              "title": "Fit the filter into the hook",
+              "detail": "Refit the pre-filter so it sits correctly in the hook.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "When refitting the pre-filter to the product, fit it in the hook correctly."
+              }
+            },
+            {
+              "id": "s7",
+              "title": "Fit the front cover back",
+              "detail": "Put the front cover back onto the product.",
+              "from": {
+                "sourceId": "manual",
+                "page": 13,
+                "quote": "Fit the front cover back to the product."
+              },
+              "trouble": {
+                "symptom": "No air is blowing after cleaning.",
+                "fix": "Close the front cover properly.",
+                "from": {
+                  "sourceId": "manual",
+                  "page": 15,
+                  "quote": "Is the front cover closed ?"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "indicators": []
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 39924,
+        "output": 1378
+      },
+      "check": {
+        "input": 12627,
+        "output": 751
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 18,
+  "dollars": 0.15915600000000002,
+  "score": {
+    "pass": false,
+    "kind": "ready"
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}
