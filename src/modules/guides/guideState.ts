@@ -31,7 +31,7 @@ export type GuideTaskFacts = {
   guideCandidate?: boolean
 }
 
-/** `open`: this home may prepare guides (guides/_access). Missing means no. */
+/** `open`: this home may prepare guides (guides/_access; on unless it says enabled: false). */
 export function guideCardState(task: GuideTaskFacts, guide: Guide | null, open = false): GuideCardState {
   if (task.actor !== "diy") return "none"
   const current = guide != null && !!guide.template_fingerprint && guide.template_fingerprint === task.guideFingerprint

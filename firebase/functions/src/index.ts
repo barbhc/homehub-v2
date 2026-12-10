@@ -39,7 +39,7 @@ export { findManual } from "./products/findManual.js"
 export { checkRecalls } from "./products/checkRecalls.js"
 export { proxyPdf } from "./media/proxyPdf.js"
 // Step-by-step guides (docs/guides-technical-spec.md). Nothing runs until
-// config/guides.enabled is true and a home has guides/_access.enabled.
+// config/guides.enabled is true; a home is off only with guides/_access.enabled false.
 export { requestGuide } from "./guides/requestGuide.js"
 export { guideWorker } from "./guides/guideWorker.js"
 export { guideSweep } from "./guides/guideSweep.js"

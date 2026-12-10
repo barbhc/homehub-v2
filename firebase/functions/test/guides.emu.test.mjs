@@ -15,6 +15,7 @@ import { chargeAiQuota } from "../lib/firebase/functions/src/lib/quota.js"
 import { runRequestGuide } from "../lib/firebase/functions/src/guides/requestGuide.js"
 import { runGuide } from "../lib/firebase/functions/src/guides/runGuide.js"
 import { runGuideSweep } from "../lib/firebase/functions/src/guides/guideSweep.js"
+import { guidesOpenFor } from "../lib/firebase/functions/src/guides/guideJob.js"
 import { runReportGuideStep } from "../lib/firebase/functions/src/guides/reportGuideStep.js"
 import { readManual, slicePdf } from "../lib/firebase/functions/src/guides/pdfPages.js"
 import { readToolReply, buildToolRequest } from "../lib/firebase/functions/src/guides/callWithTool.js"
@@ -128,12 +129,13 @@ function fakeModel(script) {
   return { calls, callTool }
 }
 
-async function seedHome({ access = true, tmplOver = {}, item = { displayName: "Nespresso VertuoPlus", itemCategory: "small_appliance", brand: "Nespresso" } } = {}) {
+async function seedHome({ access = "unset", tmplOver = {}, item = { displayName: "Nespresso VertuoPlus", itemCategory: "small_appliance", brand: "Nespresso" } } = {}) {
   const homeId = fresh("home")
   const uid = fresh("uid")
   await db.doc(`homes/${homeId}`).set({ name: "Guide home" })
   await db.doc(`homes/${homeId}/members/${uid}`).set({ uid, role: "owner" })
-  if (access) await db.doc(`homes/${homeId}/guides/_access`).set({ enabled: true })
+  // Guides are on for every home unless _access says enabled: false (2026-12-10).
+  if (access !== "unset") await db.doc(`homes/${homeId}/guides/_access`).set({ enabled: access })
   await db.doc(`homes/${homeId}/items/i1`).set(item)
   await db.doc(`homes/${homeId}/manuals/m1`).set({ itemUnitId: "i1", sourceType: "upload", sourceRef: `homes/${homeId}/manuals/m1.pdf` })
   const tmpl = {
@@ -210,6 +212,10 @@ test("requestGuide refuses a task that is not a candidate, a closed home and a n
 
   const closed = await seedHome({ access: false })
   await assert.rejects(runRequestGuide(db, r.deps, { uid: closed.uid, homeId: closed.homeId, templateId: "t1" }), /aren't available in this home/)
+  // A home with no _access document at all is open (guides for everyone).
+  const unset = await seedHome()
+  assert.equal((await db.doc(`homes/${unset.homeId}/guides/_access`).get()).exists, false)
+  assert.deepEqual(await guidesOpenFor(db, unset.homeId), { app: true, home: true })
   await assert.rejects(runRequestGuide(db, r.deps, { uid: "stranger", homeId: closed.homeId, templateId: "t1" }), /Not a member/)
 })
 

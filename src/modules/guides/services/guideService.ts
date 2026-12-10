@@ -234,13 +234,15 @@ export async function getGuideReader(homeId: string, templateId: string, sourceI
 
 /**
  * Whether this home may prepare guides: homes/{homeId}/guides/_access, which
- * only the server writes. Off (false) when it is missing or cannot be read,
- * so "Prepare the guide" never appears where pressing it would be refused.
+ * only the server writes. Every home has guides unless that says
+ * `enabled: false` (Barb, 2026-12-10: "for everyone"; the server's
+ * guidesOpenFor reads it the same way). Off when it cannot be read, so
+ * "Prepare the guide" never appears where pressing it would be refused.
  */
 export async function getGuideAccess(homeId: string): Promise<boolean> {
   try {
     const snap = await getDoc(doc(db, `homes/${homeId}/guides/_access`))
-    return snap.exists() && snap.data().enabled === true
+    return !snap.exists() || snap.data().enabled !== false
   } catch (e) {
     console.warn("[guide] could not read whether this home has guides; treating it as off:", e instanceof Error ? e.message : e)
     return false

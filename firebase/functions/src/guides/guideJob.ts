@@ -4,7 +4,7 @@
  * "Generation steps" and "Cost and limits").
  *
  * homes/{homeId}/guides/{templateId}   the guide and its job state (server-only)
- * homes/{homeId}/guides/_access        { enabled: true } when the home may use guides
+ * homes/{homeId}/guides/_access        { enabled: false } turns guides off for one home
  * config/guides                         { enabled } — the app-wide switch
  *
  * The per-home switch is a document under the home's own guides so the app
@@ -32,10 +32,16 @@ export const ACTIVE_GUIDE_STATUSES = ["queued", "generating"] as const
 
 export const guideRef = (db: Firestore, homeId: string, templateId: string) => db.doc(`homes/${homeId}/guides/${templateId}`)
 
-/** Is the guide feature on, for the app and for this home? */
+/**
+ * Is the guide feature on, for the app and for this home?
+ *
+ * Every home has guides unless its _access says `enabled: false` (Barb,
+ * 2026-12-10: "yes, for everyone"). Until then a home needed `enabled: true`,
+ * which only SF Condo had. config/guides.enabled stays the app-wide switch.
+ */
 export async function guidesOpenFor(db: Firestore, homeId: string): Promise<{ app: boolean; home: boolean }> {
   const [cfg, access] = await Promise.all([db.doc(GUIDES_CONFIG_DOC).get(), db.doc(`homes/${homeId}/guides/${GUIDE_ACCESS_ID}`).get()])
-  return { app: cfg.get("enabled") === true, home: access.get("enabled") === true }
+  return { app: cfg.get("enabled") === true, home: access.get("enabled") !== false }
 }
 
 /** The UTC day a try is counted on. It only spaces retries, so the zone does not matter. */
