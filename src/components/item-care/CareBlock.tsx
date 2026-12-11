@@ -1041,7 +1041,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
       <Card>
         <div className="p-4" aria-live="polite">
           <p className="text-[0.84375rem]" style={{ color: SUB }}>
-            Upkeep lands here once you save the review.
+            Upkeep lands here once you save what we found.
           </p>
           <Placeholders />
         </div>
