@@ -98,10 +98,18 @@ describe("the system prompt is main's plus the safety rules, byte for byte", () 
     expect(() => withSafetyRules("You are a helpful home assistant.")).toThrow(/anchor/)
   })
 
-  it("the model, answer budget and thinking setting are main's", () => {
+  it("the answer budget is main's; the model and thinking-off setting moved to Sonnet 5.5", () => {
     const { params } = buildChatRequest(inputOf("first-question-one-pdf"))
-    expect({ model: params.model, max_tokens: params.max_tokens, thinking: params.thinking }).toEqual(main.stream)
-    expect(CHAT_MODEL).toBe(main.stream.model)
+    // The fixture was captured on Sonnet 5 with thinking {type: "disabled"}.
+    // Sonnet 5.5 (2026-12) 400s on "disabled"; "between_tools" is its
+    // thinking-off setting. Everything else about the stream call is main's.
+    expect(main.stream).toEqual({ model: "claude-sonnet-5", max_tokens: main.stream.max_tokens, thinking: { type: "disabled" } })
+    expect({ model: params.model, max_tokens: params.max_tokens, thinking: params.thinking }).toEqual({
+      model: "claude-sonnet-5-5",
+      max_tokens: main.stream.max_tokens,
+      thinking: { type: "between_tools" },
+    })
+    expect(CHAT_MODEL).toBe("claude-sonnet-5-5")
     expect(CHAT_MAX_TOKENS).toBe(main.stream.max_tokens)
     expect(MAX_HISTORY_TURNS).toBe(main.maxHistoryTurns)
     // Key order too: the stream call spread these in this order.

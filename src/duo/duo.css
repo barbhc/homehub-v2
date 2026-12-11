@@ -1,0 +1,504 @@
+/* ── iPhone Duo: the closed phone and Split View ──────────────────────────────
+   docs/duo/iphone-duo-spec.md 2.3. Imported once, from src/main.tsx, after
+   index.css.
+
+   FENCE (src/duo/duoFence.test.ts): every selector here starts with
+   `html[data-duo`, the pose attribute that only the native iPhone shell ever
+   gets (src/duo/duoPose.ts). So no rule in this file can reach any other
+   device: on every other phone, tablet and browser it matches nothing.
+
+   Device constants are from the spec's section 1 (device-facts.md): the
+   camera column / side column is 84 wide. Everything else is a token. */
+
+/* The column's width on each side (consumers fall back to 0px). */
+html[data-duo="compactR"] {
+  --duo-col-r: 84px; /* the camera column (spec section 1) */
+  --duo-col-l: 0px;
+}
+html[data-duo="compactL"] {
+  --duo-col-r: 0px;
+  --duo-col-l: 84px; /* the side column moves to the left edge (spec section 1) */
+}
+/* The open phone (r2r3 spec 2.6): the same two properties, one value per
+   page. A layer in the React tree inherits its page's; a portalled layer
+   inherits <html>'s — the right page when something is open there, else
+   the left (RULING: a sheet opened from the left list while a task is open
+   shows over the task; following the opener is L4). */
+html[data-duo="open"] {
+  --duo-col-l: 0px; /* the left page starts at the window's edge */
+  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
+  --duo-layer-top: 58px; /* the header row: under it, clear of the inner camera */
+}
+html[data-duo="open"]:has([data-duo-page="right"] > :not([data-duo-empty])),
+html[data-duo="open"] [data-duo-page="right"] {
+  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-r: 84px; /* the column strip */
+}
+/* In the tree, the left page's layers keep the left page's values whatever
+   <html> says (<main> is the left page on a screen with no pair). */
+html[data-duo="open"] [data-duo-main],
+html[data-duo="open"] [data-duo-page="left"] {
+  --duo-col-l: 0px;
+  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
+  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-r: 84px; /* the column strip */
+}
+
+html[data-duo^="compact"] {
+  /* Rule 3: the bottom tab bar is not rendered, so it takes no height. The
+     clearance becomes the home-bar inset alone. */
+  --hh-tabbar-h: 0px;
+  /* Rule 5: no grey flash on tap, on the Duo only. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Rule 1: page flow keeps clear. Every route, signed in or out, narrows to
+   the window less the column. */
+html[data-duo^="compact"] #root {
+  padding-right: var(--duo-col-r, 0px);
+  padding-left: var(--duo-col-l, 0px);
+}
+
+/* Rule 2: fixed layers keep clear.
+   A fixed surface that spans the width (`fixed inset-x-0 …`) carries the
+   `data-duo-span` hook and ends at the column. Full-window scrims carry no
+   hook and stay full-bleed on purpose. */
+html[data-duo^="compact"] [data-duo-span],
+html[data-duo="open"] [data-duo-span] {
+  left: var(--duo-col-l, 0px);
+  right: var(--duo-col-r, 0px);
+  /* A panel that is also `w-full max-w-[460px] mx-auto` would otherwise keep
+     its 460 and run under the column: cap it at the clear width. */
+  max-width: calc(100% - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
+}
+/* The shared ui/sheet (Radix, z-50, portalled after #root): a top or bottom
+   sheet spans the clear area; a side sheet is offset by the column on its
+   own side. */
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="bottom"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="bottom"] {
+  left: var(--duo-col-l, 0px);
+  right: var(--duo-col-r, 0px);
+}
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"] {
+  right: var(--duo-col-r, 0px);
+}
+html[data-duo^="compact"] [data-slot="sheet-content"][data-duo-sheet="left"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  left: var(--duo-col-l, 0px);
+}
+/* Centred layers (the shared ui/dialog, Ask's "Answer saved" toast): centre
+   on the clear area and cap the width so a full-width one ends at the column.
+   32px is the dialog's own margin (max-w-[calc(100%-32px)]); the two column
+   properties sum to the column's 84 in the compact poses, and to everything
+   outside the page in the open one (r2r3 spec 2.6). */
+html[data-duo^="compact"] [data-slot="dialog-content"],
+html[data-duo="open"] [data-slot="dialog-content"],
+html[data-duo^="compact"] [data-duo-centre],
+html[data-duo="open"] [data-duo-centre] {
+  left: calc(50% + (var(--duo-col-l, 0px) - var(--duo-col-r, 0px)) / 2);
+  max-width: calc(100% - 32px - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
+}
+/* The manual dock (ManualDockPanel) positions itself with an INLINE style
+   (left: 0; right: 0 on phones), which only !important can override. */
+html[data-duo^="compact"] [data-duo-dock],
+html[data-duo="open"] [data-duo-dock] {
+  left: var(--duo-col-l, 0px) !important;
+  right: var(--duo-col-r, 0px) !important;
+}
+
+/* R2: the 13.5 fold sliver at the window's inner edge in Split View (the left
+   edge on the right side, the right edge on the left side). The manual dock
+   reaches the window edge with only 12px of padding, so its controls are
+   kept 13.5 in on the fold's side. On the closed phone, which has no sliver
+   and reads as the same pose as Split View right, this is 13.5 of padding. */
+html[data-duo="compactR"] [data-duo-dock] {
+  padding-left: 13.5px; /* the fold sliver (spec section 1) */
+}
+html[data-duo="compactL"] [data-duo-dock] {
+  padding-right: 13.5px; /* the fold sliver (spec section 1) */
+}
+/* Sideways chip strips (Ask's suggestions and room filter) run to the window
+   edge, so a chip scrolled sideways passes under the fold sliver. Inset the
+   strip 13.5 on both sides and take the same off its padding, so the chips
+   rest exactly where they did (px-4 = 16 = 13.5 + 2.5). */
+html[data-duo^="compact"] [data-duo-hscroll] {
+  margin-inline: 13.5px; /* the fold sliver (spec section 1) */
+  padding-inline: 2.5px;
+}
+
+/* Page-top back rows sit 8-12px from the edge; the fold sliver is 13.5px wide
+   on the side away from the column. */
+html[data-duo="compactR"] [data-duo-edge] {
+  padding-left: 13.5px;
+}
+html[data-duo="compactL"] [data-duo-edge] {
+  padding-right: 13.5px;
+}
+/* ui/sheet's close sits 8px from its right edge; in Split View left that
+   edge is the fold sliver. */
+html[data-duo="compactL"] [data-duo-sheet-close] {
+  right: 16px;
+}
+
+/* Rule 3: bars that sat ON the tab bar (the task page's Mark done, the Deep
+   Clean session footer) come down flush with the bottom of the screen and
+   paint their own background through the home-bar inset, controls above it.
+   Their height (usePageBar) then includes the inset. */
+html[data-duo^="compact"] [data-duo-bar],
+html[data-duo="open"] [data-duo-bar] {
+  bottom: 0;
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+/* The UndoBar floats; it sat 11.5px above the tab bar. With no tab bar it
+   stands 12px above the home-bar inset, or above a page's own bar (whose
+   height already includes the inset). Its bottom is an INLINE style. */
+html[data-duo^="compact"] [data-duo-undo],
+html[data-duo="open"] [data-duo-undo] {
+  bottom: calc(12px + max(env(safe-area-inset-bottom), var(--hh-page-bar-h, 0px))) !important;
+}
+
+/* Rule 4: top padding. The closed phone's top inset is 0 and the clock is in
+   the column, so the native shell's 44px fallback would leave a blank band.
+   RULING in the spec (owed a real-phone check). The [data-native] is there to
+   outrank index.css's `:root[data-native="true"] .pt-safe-top`. */
+html[data-duo^="compact"][data-native="true"] .pt-safe-top,
+html[data-duo^="compact"][data-native="true"] .pt-safe-screen,
+html[data-duo="open"][data-native="true"] .pt-safe-top,
+html[data-duo="open"][data-native="true"] .pt-safe-screen {
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+
+
+/* ── The side column (spec 2.4) ──────────────────────────────────────────────
+   Rendered by AppLayout only in the compact poses and the open phone
+   (r2r3 spec 2.4: each selector widened, no declaration changed), so these rules have
+   nothing to match anywhere else either way. The column's own sizes (84 wide,
+   a 50 capsule, 40×56 tabs, a 48 feedback button) are spec 2.4 constants;
+   src/duo/columnGeometry.ts holds the tab numbers the drag maths uses. */
+html[data-duo^="compact"] [data-duo-column],
+html[data-duo="open"] [data-duo-column] {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 50; /* the bottom bar's own layer */
+  width: 84px; /* the camera column (spec section 1) */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 12px);
+  pointer-events: none;
+}
+/* Right side: centred on the clock as iOS draws it, 48 from the screen edge
+   (device-facts.md): 84 − 12 = 72 of content, centred at 36 = 84 − 48. */
+html[data-duo^="compact"] [data-duo-column="right"],
+html[data-duo="open"] [data-duo-column="right"] {
+  right: 0;
+  padding-right: 12px;
+}
+/* Left side: no clock, centred in the 84 strip. */
+html[data-duo^="compact"] [data-duo-column="left"],
+html[data-duo="open"] [data-duo-column="left"] {
+  left: 0;
+}
+html[data-duo^="compact"] [data-duo-column] > *,
+html[data-duo="open"] [data-duo-column] > * {
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+/* Content pushed to the BOTTOM (never justify-content: flex-end). */
+html[data-duo^="compact"] [data-duo-column] > :first-child,
+html[data-duo="open"] [data-duo-column] > :first-child {
+  margin-top: auto;
+}
+html[data-duo^="compact"] [data-duo-feedback],
+html[data-duo="open"] [data-duo-feedback] {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  border: 1px solid var(--hh-line);
+  background: var(--hh-surface);
+  color: var(--hh-sub);
+}
+/* The capsule: 50 wide, padding 5 (a 1px hairline + 4), radius 25. */
+html[data-duo^="compact"] [data-duo-capsule],
+html[data-duo="open"] [data-duo-capsule] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 50px;
+  padding: 4px;
+  border: 1px solid var(--hh-line);
+  border-radius: 25px;
+  background: var(--hh-surface);
+  touch-action: none; /* a slide switches tabs; it never scrolls the page */
+}
+/* Each tab: 40 × 56, radius 20; hit-44 widens the tap to 44 (spec 2.4). */
+html[data-duo^="compact"] [data-duo-tab],
+html[data-duo="open"] [data-duo-tab] {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 56px;
+  border-radius: 20px;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+/* ONE highlight, moved by its top and bottom edges. */
+html[data-duo^="compact"] [data-duo-highlight],
+html[data-duo="open"] [data-duo-highlight] {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  border-radius: 20px;
+  background: var(--hh-teal-wash);
+  will-change: transform;
+}
+/* The glide (on from the second frame after mount): the leading edge on
+   --dur-glide-lead, the trailing edge on --dur-glide-trail. */
+html[data-duo^="compact"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="down"],
+html[data-duo="open"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="down"] {
+  transition:
+    bottom var(--dur-glide-lead) var(--ease-glide),
+    top var(--dur-glide-trail) var(--ease-glide);
+}
+html[data-duo^="compact"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="up"],
+html[data-duo="open"] [data-duo-capsule][data-duo-glide] [data-duo-highlight][data-dir="up"] {
+  transition:
+    top var(--dur-glide-lead) var(--ease-glide),
+    bottom var(--dur-glide-trail) var(--ease-glide);
+}
+/* Under the finger: 1:1, no transition. On lift: settle by transform.
+   These must OUTRANK the glide rules above: each carries [data-dir] so its
+   specificity ties the glide's and wins by coming later. Without it the glide
+   rule won, so the lift snapped (transform not transitioned) and the release
+   frame glided top/bottom back from the old tab (owner report 2026-12-02:
+   "once I land on an icon it jumps to it before settling on it"). */
+html[data-duo^="compact"] [data-duo-capsule][data-duo-dragging] [data-duo-highlight][data-dir],
+html[data-duo="open"] [data-duo-capsule][data-duo-dragging] [data-duo-highlight][data-dir] {
+  transition: none;
+}
+html[data-duo^="compact"] [data-duo-capsule][data-duo-settling] [data-duo-highlight][data-dir],
+html[data-duo="open"] [data-duo-capsule][data-duo-settling] [data-duo-highlight][data-dir] {
+  transition: transform var(--dur-settle) var(--ease-glide);
+}
+/* Reduce Motion: instant, every time. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-duo^="compact"] [data-duo-highlight],
+  html[data-duo="open"] [data-duo-highlight] {
+    transition-duration: 0s !important;
+  }
+}
+
+
+/* ── The open phone: two phone pages (docs/duo/iphone-duo-spec-r2r3.md 2.4) ──
+   Device constants from that spec's section 1: the header is 58 tall (the
+   inner camera's bottom edge, 21 + 37); the left page is 443.5 wide, the
+   gutter 64 (the fold band 455.5–495.5 plus 12 each side), the right page
+   359.5; the column strip 84. The page-width rules (sm:, md:) are switched
+   off in this pose by src/duo/pageMedia.ts, so each page lays itself out as
+   a phone. */
+html[data-duo="open"] {
+  /* The bottom tab bar is not rendered here either (the column replaces it). */
+  --hh-tabbar-h: 0px;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Routes outside AppLayout (sign-in, First Minute, /home/zip, 404) have no
+   frame: their flow keeps to the left page. The fixed frame below is not
+   affected by its parent's padding. */
+html[data-duo="open"] #root {
+  padding-right: calc(100% - 443.5px); /* the left page (spec section 1) */
+}
+/* The frame: AppLayout's root, fixed to the window. Row 1 the header, row 2
+   <main>; the column is fixed on its own. */
+html[data-duo="open"] div:has(> [data-duo-main]) {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 58px minmax(0, 1fr); /* the header: the inner camera's bottom edge */
+  grid-template-columns: 867px; /* the window less the 84 column strip */
+  min-height: 0;
+}
+html[data-duo="open"] [data-duo-header] {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  width: 443.5px; /* the left half: nothing reaches the inner camera (O3) */
+  padding-left: 20px;
+  background: var(--hh-bg);
+}
+/* <main>. On a screen with no pair (Ask, Settings, Add item, every route
+   outside the five), <main> itself is the LEFT page (owner ruling, question
+   2): 443.5 wide, scrolling on its own, the right page blank. With the pair
+   layout's two boxes it is a grid of three columns: the left page, the
+   empty gutter, the right page. The header gives the top clearance and each
+   page pads its own foot, so main's tab-bar padding and .pt-safe-top are
+   replaced here. [data-native] outranks index.css's
+   `:root[data-native="true"] .pt-safe-top`. */
+html[data-duo="open"][data-native="true"] [data-duo-main] {
+  grid-row: 2;
+  width: 443.5px; /* the left page (spec section 1) */
+  min-height: 0;
+  padding: 0 0 env(safe-area-inset-bottom);
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-page]) {
+  width: auto;
+  display: grid;
+  grid-template-columns: 443.5px 64px 359.5px; /* left page, gutter, right page */
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page] {
+  display: block;
+  grid-row: 1;
+  grid-column: 1;
+  min-height: 0;
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
+  grid-column: 3;
+}
+/* Ask fills its page instead of the window (ChatPage's 100dvh − 48). */
+html[data-duo="open"] [data-duo-fill] {
+  height: 100%;
+}
+
+
+/* ── The open phone: layers stay on one page (r2r3 spec 2.6) ────────────────
+   The release 1 rules above, widened to `open`, move every spanning and
+   centred layer onto its page. What only the open phone needs: nothing
+   reaches into the 58 header row (the inner camera hangs over the right
+   page's top), and a side sheet is no wider than its page. */
+html[data-duo="open"] [data-duo-span],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="bottom"],
+html[data-duo="open"] [data-slot="dialog-content"] {
+  max-height: calc(100dvh - var(--duo-layer-top, 0px));
+}
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="top"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  top: var(--duo-layer-top, 0px);
+}
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="right"],
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="left"] {
+  height: auto;
+  bottom: 0;
+  max-width: calc(100vw - var(--duo-col-l, 0px) - var(--duo-col-r, 0px));
+}
+html[data-duo="open"] [data-duo-dock] {
+  max-height: calc(100dvh - var(--duo-layer-top, 0px)) !important;
+}
+
+/* Radix menus and selects on the Duo (every pose): they place themselves
+   beside their trigger, bounded by the column strip and the page through
+   collisionPadding (src/duo/layerBounds.ts); here they are no wider than the
+   room that leaves. Release 1 never opened one; R3-1's "ui select open"
+   state found the select's list under the camera column. */
+html[data-duo] [data-slot="select-content"] {
+  max-width: var(--radix-select-content-available-width);
+}
+html[data-duo] [data-slot="select-content"] [data-radix-select-viewport] {
+  height: auto;
+  min-width: 0 !important; /* drops the popper viewport's trigger-width floor, so the cap above holds */
+}
+html[data-duo] [data-slot="dropdown-menu-content"] {
+  max-width: var(--radix-dropdown-menu-content-available-width);
+}
+/* A modal Radix menu or select turns the page's pointer events off (an
+   inline style on <body>) so a tap outside only closes it. The column turns
+   its own back on (above), so follow the page while one is open. */
+html[data-duo] body[style*="pointer-events: none"] [data-duo-column] > * {
+  pointer-events: none;
+}
+
+/* ── The open phone: the pair (r2r3 spec 2.5) ───────────────────────────────
+   The row whose page is open on the right is marked on the left (O7). Tokens
+   only; the text pairs on the wash are in src/test/themeContrast.test.ts. */
+html[data-duo="open"] [data-duo-page="left"] [data-duo-row][aria-current="true"] {
+  background: var(--hh-teal-wash);
+  border-radius: 12px;
+}
+
+/* ── Upright (r2r3 spec 2.8) ────────────────────────────────────────────────
+   One full page, today's phone layout, the fold across the middle. Scrolling
+   content may pass through the fold guard band (owner ruling, question 1);
+   nothing that stays put may rest in it, and every sheet, dialog and the
+   manual dock sits wholly in the lower half (U3, U4). */
+html[data-duo="upright"] {
+  /* The top of the lower half: the fold guard band's lower edge, 443.5 + 64
+     (device constants, docs/duo/iphone-duo-spec-r2r3.md section 1). */
+  --duo-lower-top: 507.5px;
+  /* scrollIntoView and focus scrolling stop below the camera row. */
+  scroll-padding-top: env(safe-area-inset-top);
+}
+/* The camera block hangs into the top inset (82). Page flow starts below it,
+   but the document scrolls under it: the inset is a band of page colour that
+   content passes behind and that takes no taps (the block is a hole in the
+   screen), like an iPhone's bar under the status bar. */
+html[data-duo="upright"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: env(safe-area-inset-top);
+  background: var(--hh-bg);
+  z-index: 35; /* over sticky page headers (z-20), under bars (z-40) and layers (z-50+) */
+}
+/* A page's sticky header sticks below that band, not under it. */
+html[data-duo="upright"] [data-duo-sticky] {
+  top: env(safe-area-inset-top);
+}
+/* A page shorter than the window cannot scroll, so a control resting in the
+   band could never be moved out of it: every page can scroll at least the
+   band's height (64, spec section 1). */
+html[data-duo="upright"] body::after {
+  content: "";
+  display: block;
+  height: 64px;
+}
+/* The shared ui/dialog and Ask's centred toast: centred in the lower half. */
+html[data-duo="upright"] [data-slot="dialog-content"],
+html[data-duo="upright"] [data-duo-centre] {
+  top: calc(var(--duo-lower-top) + (100dvh - var(--duo-lower-top)) / 2);
+  max-height: calc(100dvh - var(--duo-lower-top) - 32px);
+  overflow-y: auto;
+}
+/* Every ui/sheet, whatever its side, rises from the bottom no higher than
+   the lower half; its content scrolls inside. */
+html[data-duo="upright"] [data-slot="sheet-content"] {
+  top: auto;
+  bottom: 0;
+  height: auto;
+  max-height: calc(100dvh - var(--duo-lower-top));
+  overflow-y: auto;
+}
+/* Hand-rolled bottom sheets (the task edit sheet, Tune this task). */
+html[data-duo="upright"] [data-duo-span][role="dialog"] {
+  max-height: calc(100dvh - var(--duo-lower-top));
+}
+/* The manual dock sizes itself with an INLINE vh height: only !important
+   can bound it. */
+html[data-duo="upright"] [data-duo-dock] {
+  max-height: calc(100dvh - var(--duo-lower-top)) !important;
+}
+/* The dev-only /__preview harness renders a component with no page around
+   it: start it below the camera row, as a page would. */
+html[data-duo="upright"] [data-preview-scenario] {
+  padding-top: env(safe-area-inset-top);
+}

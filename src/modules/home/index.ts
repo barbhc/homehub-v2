@@ -31,8 +31,6 @@ export {
 
 export { HomeProvider, useCurrentHome, useCurrentPropertyCompat } from "./components/HomeProvider"
 export { HomeGate } from "./components/HomeGate"
-export { HomeOnboarding } from "./components/HomeOnboarding"
-export { HomeProfileOnboarding } from "./components/HomeProfileOnboarding"
 
 export {
   getHomeProfile,
@@ -46,6 +44,8 @@ export {
   type OwnershipDuration,
   type PreferredMode,
   type Climate,
+  type ClimateSource,
+  type HomeArea,
   type TopConcernKey,
 } from "./services/homeProfileService"
 

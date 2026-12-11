@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { PageContainer, PageHeader, SectionCard } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import {
@@ -7,7 +7,7 @@ import {
   type IdentifyData,
   type IdentifyMode,
 } from "@/components/smart-add/IdentifyStep"
-import { DEFAULT_IDENTIFY_DATA } from "@/components/smart-add/identifyData"
+import { DEFAULT_IDENTIFY_DATA, KIND_CATEGORY, KIND_CHIPS } from "@/components/smart-add/identifyData"
 import { ManualStep, type ManualSourceChoice } from "@/components/smart-add/ManualStep"
 import { identityWrite } from "@/components/smart-add/identifyWrite"
 import { useCurrentPropertyCompat as useCurrentProperty } from "@/modules/home"
@@ -25,7 +25,7 @@ import {
   type ParsedConfidence,
 } from "@/modules/knowledge"
 import { startParse } from "@/modules/knowledge/services/parseManualService"
-import type { WizardSession } from "@/lib/wizardSession"
+import type { ResumedSession } from "@/lib/wizardSession"
 import {
   getWizardSession,
   setWizardSession,
@@ -40,6 +40,10 @@ import { isCapacityRefusal, queueScan } from "@/lib/scanCapacity"
 import { getRooms } from "@/modules/home"
 
 type ManualClassificationGate = {
+  /** The home the manual records were created in. Replace removes them HERE,
+   *  not in whatever home is current when the button is pressed — the person
+   *  can switch homes while this prompt is up (audit 2026-10-28, Package 0). */
+  homeId: string
   choices: ManualSourceChoice[]
   manualIds: string[]
   /** Storage paths for upload-type choices only; used to clean up on Replace. */
@@ -72,8 +76,24 @@ export default function SmartAddItem() {
   // Flow A: every add starts at the lane chooser ("Appliance or device" vs
   // "Everything else") — brand+model lead in the appliance lane, name leads in
   // the simple lane. The label photo is an assist inside the appliance lane.
-  const [identifyMode, setIdentifyMode] = useState<IdentifyMode>("choice")
-  const [identifyData, setIdentifyData] = useState<IdentifyData>({ ...DEFAULT_IDENTIFY_DATA })
+  // The empty Items tab shows the same chooser and opens this screen with
+  // ?lane=appliance|simple: start in that lane. The chooser stays a state, not
+  // a route — Back from the lane returns to it here. Anything else: the chooser.
+  const [searchParams] = useSearchParams()
+  const [identifyMode, setIdentifyMode] = useState<IdentifyMode>(() => {
+    const lane = searchParams.get("lane")
+    return lane === "appliance" || lane === "simple" ? lane : "choice"
+  })
+  // ?kind= (before-friends B5): Home's "Add My Exact Models" pre-picks the one
+  // appliance she ticked under "What is it?". Read on first render only, and
+  // only in the appliance lane with a value from KIND_CHIPS (an allowlist on
+  // a query param: anything else is ignored, never cast). It sets exactly what
+  // tapping that chip sets. A resumed session still overwrites it.
+  const [identifyData, setIdentifyData] = useState<IdentifyData>(() => {
+    const kind = searchParams.get("kind")
+    const pick = searchParams.get("lane") === "appliance" ? KIND_CHIPS.find((k) => k.subType === kind) : undefined
+    return pick ? { ...DEFAULT_IDENTIFY_DATA, itemCategory: KIND_CATEGORY, subType: pick.subType } : { ...DEFAULT_IDENTIFY_DATA }
+  })
   // Downscaled nameplate photo from IdentifyStep — attached as the item photo
   // after creation. Not persisted in the wizard session (a File can't be), so
   // a resumed session simply starts without one.
@@ -86,7 +106,7 @@ export default function SmartAddItem() {
   const [actionLoading, setActionLoading] = useState(false)
   const [savingMessage, setSavingMessage] = useState<string | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
-  const [resumePrompt, setResumePrompt] = useState<WizardSession | null>(null)
+  const [resumePrompt, setResumePrompt] = useState<ResumedSession | null>(null)
   /** When the page opened: "You started this {when}" counts to here — a render
    *  must not read the clock (react-hooks/purity). */
   const [openedAt] = useState(() => Date.now())
@@ -112,11 +132,18 @@ export default function SmartAddItem() {
   const checkResume = useCallback(() => {
     const session = getWizardSession()
     if (!session || !propertyId || session.propertyId !== propertyId) return
-    // A session saved on the retired Purchase step has nothing left to resume
-    // INTO — the item exists, its manual is attached, and purchase details are
-    // the item page's Details sheet now. Send them to the item rather than to a
-    // step that no longer exists.
-    if ((session.step as string) === "purchase" && session.itemId) {
+    // Nothing left to resume INTO: the item exists and the wizard is behind it.
+    // That covers the retired Plan and Purchase steps, the two the wizard
+    // stopped using when it stopped waiting on the parse, and any step this
+    // build has never heard of. The item page is where the flow ends, so that
+    // is where Continue goes — never a screen we deleted, and never the manual
+    // step for an item whose manual is already attached.
+    //
+    // This branch existed before and could not run: the read path resolved
+    // every retired step to "manual" before the test for "purchase" could see
+    // it (Codex review 2026-10-29, finding 11). The decision is one function
+    // now, in wizardSession.ts, so resolving and testing cannot disagree.
+    if (session.resume.at === "item") {
       clearWizardSession()
       navigate(`/items/${session.itemId}`)
       return
@@ -139,18 +166,8 @@ export default function SmartAddItem() {
     setHasManual(session.hasManual)
     setHasTasks(session.hasTasks)
     setParseConfidence((session.parseConfidence as ParsedConfidence | null | undefined) ?? null)
-    // Steps retired when the wizard stopped waiting on the parse. "parsing"
-    // and "review" both mean "the manual was attached", so resuming at the
-    // manual step is honest — attaching again re-runs the read.
-    const raw = session.step as string
-    const safeStep: WizardStep =
-      raw === "parsing" || raw === "review"
-        ? "manual"
-        : raw === "add"
-          ? "identify"
-          : (session.step as WizardStep)
-    setStep(safeStep)
-    if (session.step === "identify") {
+    setStep(session.resume.step)
+    if (session.resume.step === "identify") {
       // Resume into the lane that matches the saved data (legacy sessions from
       // the manual/photo modes land in "simple" unless they carried a brand or
       // model, which belongs to the appliance lane).
@@ -419,6 +436,7 @@ export default function SmartAddItem() {
         const d = det.data
         if (d && shouldPromptDocClassification(d.docType, d.confidence)) {
           setManualDocGate({
+            homeId: propertyId,
             choices,
             manualIds,
             uploadPaths,
@@ -474,7 +492,7 @@ export default function SmartAddItem() {
     setSavingMessage("Removing previous upload…")
     try {
       // Soft-delete manual_document rows so they don't appear as active docs on the item.
-      const rowResults = await Promise.all(g.manualIds.map((id) => deleteManualDocument(propertyId ?? "", id)))
+      const rowResults = await Promise.all(g.manualIds.map((id) => deleteManualDocument(g.homeId, id)))
       const rowFailure = rowResults.find((r) => r.error)
       if (rowFailure?.error) {
         throw new Error(rowFailure.error.message)

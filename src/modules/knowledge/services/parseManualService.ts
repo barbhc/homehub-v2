@@ -2,6 +2,7 @@ import { callable, docRef } from "@/integrations/firebase"
 import { onSnapshot, getDoc, type Unsubscribe } from "firebase/firestore"
 import type { PreviewChunk, PreviewResult, PreviewTask } from "../types/previewTypes"
 import { isParseInFlightMessage, PARSE_ERR } from "../../../../shared/parse/parseErrors"
+import type { TypicalChoiceEntry } from "../../../../shared/care/manualReplaces"
 
 /**
  * Shape returned by the parse-manual edge function under `confidence`.
@@ -91,8 +92,8 @@ export const ACTIVE_PARSE_STAGES: ParseStage[] = [
   // `awaiting_capacity` counts as active HERE and not in enqueueParse's
   // server-side ACTIVE_STAGES, and the asymmetry is deliberate. To the user it
   // is pending — we said it was queued and that it would start on its own, so
-  // the item page must not fall back to "No upkeep yet — add the manual" for a
-  // manual we are holding. To the SERVER it is idle, so it must not consume the
+  // the item page must not fall back to "No upkeep yet" and Add the Manual for
+  // a manual we are holding. To the SERVER it is idle, so it must not consume the
   // in-flight slot and block them starting a different parse by hand.
   "awaiting_capacity",
   "queued", "started", "pdf_fetched", "claude_call", "claude_responded", "committing",
@@ -227,17 +228,45 @@ interface ManualParseSnapshot {
   pdfPages?: number | null
 }
 
-/** Subscribe to a manual's parse.stage. Returns an unsubscribe fn. */
+/**
+ * Subscribe to a manual's parse.stage. Returns an unsubscribe fn.
+ *
+ * `onGone` is how a waiter stops waiting. Without an error callback,
+ * `onSnapshot` swallows a fatal listener error — a permission change, a missing
+ * index, the document being deleted by another member — and the subscription
+ * simply stops producing stages. `parseManualAndWait` then never settles, and
+ * the caller that awaited it (Settings' "Rescan all") sat on "Scanning…" with
+ * every action disabled, where even the read finishing server-side could not
+ * release it. (Codex review 2026-10-29, finding 9.)
+ */
 export function watchParse(
   homeId: string,
   manualId: string,
-  onStage: (stage: ParseStage, parse: ManualParseSnapshot) => void
+  onStage: (stage: ParseStage, parse: ManualParseSnapshot) => void,
+  onGone?: (reason: string) => void,
 ): Unsubscribe {
-  return onSnapshot(docRef(`homes/${homeId}/manuals/${manualId}`), (snap) => {
-    const data = snap.data() as { parse?: ManualParseSnapshot } | undefined
-    const parse = data?.parse
-    if (parse?.stage) onStage(parse.stage, parse)
-  })
+  return onSnapshot(
+    docRef(`homes/${homeId}/manuals/${manualId}`),
+    (snap) => {
+      // Deleted while we watched: there is no stage coming, so say so rather
+      // than wait for one.
+      if (!snap.exists()) {
+        onGone?.(PARSE_ERR.vanished)
+        return
+      }
+      const data = snap.data() as { parse?: ManualParseSnapshot } | undefined
+      const parse = data?.parse
+      if (parse?.stage) onStage(parse.stage, parse)
+    },
+    (err) => {
+      // "[read]", not "[parse]": scanCopy.test.ts checks every prose string in
+      // src for the parse vocabulary, and it is right to — this product says
+      // "read the manual" everywhere a person can see, and a log is the one
+      // place a developer is most likely to copy a word from.
+      console.error(`[read] lost the watch on ${homeId}/${manualId}:`, err)
+      onGone?.(PARSE_ERR.watchLost)
+    },
+  )
 }
 
 /**
@@ -288,26 +317,33 @@ export async function parseManualAndWait(
     // Snapshots arrive in order, so once the followed run has been seen, a
     // different requestId can only be a NEWER run — never a stale cached one.
     let seenOurs = false
-    const unsub = watchParse(opts.homeId, manualId, (stage, parse) => {
+    // Held in an object, not a `const`, because `onSnapshot` can fire
+    // SYNCHRONOUSLY from cache: settle() may run before watchParse has
+    // returned, and a const would be in its temporal dead zone.
+    const sub: { off?: Unsubscribe; wanted: boolean } = { wanted: true }
+    const settle = (result: ParseManualResult) => {
+      if (settled) return
+      settled = true
+      sub.wanted = false
+      sub.off?.()
+      if (!result.ok) onStage?.("error")
+      resolve(result)
+    }
+    sub.off = watchParse(opts.homeId, manualId, (stage, parse) => {
       if (settled) return
       if (parse.requestId !== follow) {
         if (!seenOurs || !parse.requestId) return
         if (parse.mode === opts.mode) {
           follow = parse.requestId
         } else {
-          settled = true
-          unsub()
-          onStage?.("error")
-          resolve({ ok: false, error: PARSE_ERR.superseded })
+          settle({ ok: false, error: PARSE_ERR.superseded })
           return
         }
       }
       seenOurs = true
       onStage?.(toUiStage(stage))
       if (stage === "done") {
-        settled = true
-        unsub()
-        resolve({
+        settle({
           ok: true,
           chunks: parse.summary?.chunks ?? 0,
           tasks: parse.summary?.tasks ?? 0,
@@ -317,11 +353,18 @@ export async function parseManualAndWait(
           confidence: coerceConfidence(parse.summary?.confidence),
         })
       } else if (stage === "error") {
-        settled = true
-        unsub()
-        resolve({ ok: false, error: parse.error?.message ?? "The scan failed" })
+        settle({ ok: false, error: parse.error?.message ?? "The scan failed" })
       }
-    })
+    },
+    // The watch ended with no stage coming — the manual was deleted, or the
+    // listener died. Either way this promise must end: a caller awaiting it
+    // (Settings' "Rescan all") otherwise waits for a stage that can never
+    // arrive, with every action on the screen disabled.
+    (reason) => settle({ ok: false, error: reason }),
+    )
+    // settle() may have run from a synchronous first snapshot, before the
+    // unsubscribe existed. Honour it now that it does.
+    if (!sub.wanted) sub.off()
   })
 }
 
@@ -337,7 +380,10 @@ export type PreviewManualResult = PreviewResult | { ok: false; error: string }
 
 /** The worker's normalized previewDraft is snake_case already; the only rename
  *  the review UI needs is instructions_override → instructions_text. */
-function draftToPreview(draft: { chunks?: unknown[]; tasks?: unknown[] }, pdfPages?: number | null): PreviewResult {
+function draftToPreview(
+  draft: { chunks?: unknown[]; tasks?: unknown[]; requestId?: unknown },
+  pdfPages?: number | null,
+): PreviewResult {
   const chunks = (Array.isArray(draft.chunks) ? draft.chunks : []).map((raw) => {
     const c = (raw ?? {}) as Record<string, unknown>
     return {
@@ -356,7 +402,15 @@ function draftToPreview(draft: { chunks?: unknown[]; tasks?: unknown[] }, pdfPag
       instructions_text: (t.instructions_override ?? t.instructions_text ?? null) as string | null,
     } as unknown as PreviewTask
   })
-  return { ok: true, chunks, tasks, pdfPages: pdfPages ?? null }
+  return {
+    ok: true,
+    chunks,
+    tasks,
+    pdfPages: pdfPages ?? null,
+    // Read, not cast: it comes off a member-writable doc, and a non-string is
+    // the same as absent (the server then falls back to its own draft's id).
+    draftRequestId: typeof draft.requestId === "string" ? draft.requestId : null,
+  }
 }
 
 /**
@@ -370,7 +424,7 @@ function draftToPreview(draft: { chunks?: unknown[]; tasks?: unknown[] }, pdfPag
 export async function readPreviewDraft(homeId: string, manualId: string): Promise<PreviewResult | null> {
   const snap = await getDoc(docRef(`homes/${homeId}/manuals/${manualId}`))
   const data = snap.data()
-  const draft = data?.previewDraft as { chunks?: unknown[]; tasks?: unknown[] } | undefined
+  const draft = data?.previewDraft as { chunks?: unknown[]; tasks?: unknown[]; requestId?: unknown } | undefined
   if (!draft) return null
   const pdfPages = (data?.parse as { pdfPages?: number | null } | undefined)?.pdfPages ?? null
   return draftToPreview(draft, pdfPages)
@@ -388,7 +442,7 @@ export async function previewManualParse(
   if (!res.ok) return { ok: false, error: res.error }
   const snap = await getDoc(docRef(`homes/${homeId}/manuals/${manualId}`))
   const data = snap.data()
-  const draft = data?.previewDraft as { chunks?: unknown[]; tasks?: unknown[] } | undefined
+  const draft = data?.previewDraft as { chunks?: unknown[]; tasks?: unknown[]; requestId?: unknown } | undefined
   if (!draft) return { ok: false, error: "Preview produced no draft" }
   // Written by the worker at the pdf_fetched stage — the same snapshot, so no
   // extra read.
@@ -401,20 +455,37 @@ export type CommitReviewedResult =
   | { ok: false; error: string }
 
 const commitManualDraftCallable = callable<
-  { homeId: string; manualId: string; chunks: PreviewChunk[]; tasks: PreviewTask[] },
+  { homeId: string; manualId: string; chunks: PreviewChunk[]; tasks: PreviewTask[]; draftRequestId?: string; typicalChoices?: TypicalChoiceEntry[] },
   { ok: boolean; chunks?: number; tasks?: number; error?: string }
 >("commitManualDraft")
 
 /** Commit the user-reviewed (possibly edited) chunks + tasks. commitDraft seeds
- *  recurring instances server-side — no follow-up generateTaskInstances needed. */
+ *  recurring instances server-side — no follow-up generateTaskInstances needed.
+ *
+ *  `draftRequestId` is the run the review was opened on. The server refuses the
+ *  save if its draft is a different run, so a review left open across a newer
+ *  read reports that instead of committing stale rows over the new result.
+ *
+ *  `typicalChoices` (before-friends PR D): her Replace / Keep Both answer per
+ *  manual task that matched a typical task. The server applies them in the
+ *  same commit; none sent is exactly the behaviour before PR D. */
 export async function commitReviewedDraft(
   homeId: string,
   manualId: string,
   chunks: PreviewChunk[],
-  tasks: PreviewTask[]
+  tasks: PreviewTask[],
+  draftRequestId?: string | null,
+  typicalChoices: TypicalChoiceEntry[] = [],
 ): Promise<CommitReviewedResult> {
   try {
-    const data = await commitManualDraftCallable({ homeId, manualId, chunks, tasks })
+    const data = await commitManualDraftCallable({
+      homeId,
+      manualId,
+      chunks,
+      tasks,
+      ...(draftRequestId ? { draftRequestId } : {}),
+      ...(typicalChoices.length > 0 ? { typicalChoices } : {}),
+    })
     if (!data?.ok) return { ok: false, error: data?.error ?? "Save failed" }
     return { ok: true, chunks: data.chunks ?? 0, tasks: data.tasks ?? 0 }
   } catch (err) {

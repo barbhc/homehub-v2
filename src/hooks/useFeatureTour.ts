@@ -6,6 +6,7 @@ import "@/styles/tour.css"
 import { useAuth } from "@/modules/auth"
 import { getPreference, setPreference, PREF_TOUR_COMPLETED } from "@/lib/userPreferences"
 import { tourSteps, type TourStep } from "@/lib/tourSteps"
+import { getDuoPose } from "@/duo/duoPose"
 
 /**
  * Mobile bottom nav means `side: "bottom"` popovers would land off-screen.
@@ -13,12 +14,18 @@ import { tourSteps, type TourStep } from "@/lib/tourSteps"
  * don't cover the icon they're pointing to.
  */
 function adaptStepsForViewport(steps: TourStep[]): TourStep[] {
-  const isMobile = typeof window !== "undefined"
-    && window.matchMedia("(max-width: 767px)").matches
+  // iPhone Duo, closed, Split View or open: the anchors are in the side
+  // column, so the popover floats beside it, toward the content
+  // (docs/duo/iphone-duo-spec.md 2.3). The open phone is 951 wide but two
+  // phone pages, so it answers "phone" here too (r2r3 spec 2.3).
+  const pose = getDuoPose()
+  const isMobile = pose === "open" || (typeof window !== "undefined"
+    && window.matchMedia("(max-width: 767px)").matches)
   if (!isMobile) return steps
+  const side = pose === "compactR" || pose === "open" ? "left" : pose === "compactL" ? "right" : "top"
   return steps.map((s) => ({
     ...s,
-    popover: s.popover ? { ...s.popover, side: "top", align: "center" } : s.popover,
+    popover: s.popover ? { ...s.popover, side, align: "center" } : s.popover,
   }))
 }
 
@@ -119,6 +126,9 @@ export function useFeatureTour() {
         allowClose: true,
         overlayColor: "rgba(0, 0, 0, 0.55)",
         stagePadding: 6,
+        // iPhone Duo, closed or Split View: driver.js's 10 would leave a
+        // left-side column's popover 6px inside the 84 strip (spec 2.3).
+        ...(getDuoPose()?.startsWith("compact") ? { popoverOffset: 18 } : {}),
         stageRadius: 10,
         popoverClass: "homehub-tour-popover",
         nextBtnText: "Next",

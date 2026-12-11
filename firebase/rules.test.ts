@@ -13,14 +13,15 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, resolve } from "node:path"
-import { afterAll, beforeAll, beforeEach, describe, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import {
   assertFails,
   assertSucceeds,
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing"
-import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch } from "firebase/firestore"
+import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, type Firestore } from "firebase/firestore"
+import { createManualUnderHashClaim, manualHashClaimId } from "../src/modules/knowledge/services/manualHashClaim"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -134,6 +135,59 @@ describe("assignee-must-be-member guard", () => {
         title: "x", isActive: true, defaultAssignee: OUTSIDER, deletedAt: null,
       })
     )
+  })
+})
+
+describe("task-template provenance stamps (decision C step 1)", () => {
+  const TPL = `homes/${HOME}/taskTemplates/prov1`
+  const stampBy = (by: string, uid: string | null, value: unknown = "essential") => ({ by, uid, at: new Date(), via: "updateTaskSchedule", value })
+  const seedTpl = async (extra: Record<string, unknown> = {}) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), TPL), {
+        title: "Clean the filter", isActive: true, defaultAssignee: null, deletedAt: null, priorityTier: "recommended",
+        fieldSources: { careType: stampBy("manual", null, "maintenance") },
+        manualSuggestion: { priorityTier: "recommended", careType: "maintenance", remindEnabled: null, schedule: { scheduleType: "monthly", intervalDays: null, season: null }, manualId: "m1", at: new Date() },
+        ...extra,
+      })
+    })
+
+  it("a member stamps their OWN edit, and a second member stamps theirs", async () => {
+    await seedTpl()
+    await assertSucceeds(setDoc(doc(asMember(), TPL), { priorityTier: "essential", fieldSources: { priorityTier: stampBy("user", MEMBER) } }, { merge: true }))
+    await assertSucceeds(setDoc(doc(asOwner(), TPL), { remindEnabled: true, fieldSources: { remindEnabled: stampBy("user", OWNER, true) } }, { merge: true }))
+  })
+
+  it("a member cannot stamp another member's uid", async () => {
+    await seedTpl()
+    await assertFails(setDoc(doc(asMember(), TPL), { priorityTier: "essential", fieldSources: { priorityTier: stampBy("user", OWNER) } }, { merge: true }))
+    await assertFails(setDoc(doc(asMember(), TPL), { fieldSources: { priorityTier: { by: "user", value: "essential" } } }, { merge: true }))
+  })
+
+  it("a client cannot speak for the manual: no 'manual' stamps, no manualSuggestion writes", async () => {
+    await seedTpl()
+    await assertFails(setDoc(doc(asMember(), TPL), { fieldSources: { priorityTier: stampBy("manual", null) } }, { merge: true }))
+    await assertFails(setDoc(doc(asMember(), TPL), { manualSuggestion: { priorityTier: "essential" } }, { merge: true }))
+    await assertFails(setDoc(doc(asMember(), `homes/${HOME}/taskTemplates/prov-new`), {
+      title: "x", isActive: true, defaultAssignee: null, deletedAt: null, manualSuggestion: { priorityTier: "essential" },
+    }))
+  })
+
+  it("system stamps (defaults, the library) carry no uid; stamps may be left as they are", async () => {
+    await seedTpl()
+    await assertSucceeds(setDoc(doc(asMember(), TPL), { careType: "cleaning", fieldSources: { careType: stampBy("system", null, "cleaning") } }, { merge: true }))
+    await assertFails(setDoc(doc(asMember(), TPL), { fieldSources: { careType: stampBy("system", MEMBER, "cleaning") } }, { merge: true }))
+    // An edit to anything else leaves the parser's stamp and suggestion alone — allowed.
+    await assertSucceeds(setDoc(doc(asMember(), TPL), { title: "Rinse the filter" }, { merge: true }))
+    await assertSucceeds(updateDoc(doc(asMember(), TPL), { "fieldSources.priorityTier": stampBy("user", MEMBER) }))
+  })
+
+  it("a new template a member creates may carry their stamps; an outsider writes nothing", async () => {
+    await assertSucceeds(setDoc(doc(asMember(), `homes/${HOME}/taskTemplates/prov-mine`), {
+      title: "Mine", isActive: true, defaultAssignee: null, deletedAt: null,
+      fieldSources: { careType: stampBy("user", MEMBER, "cleaning"), schedule: stampBy("system", null, { scheduleType: "as_needed", intervalDays: null, season: null }) },
+    }))
+    await seedTpl()
+    await assertFails(setDoc(doc(asOutsider(), TPL), { fieldSources: { priorityTier: stampBy("user", OUTSIDER) } }, { merge: true }))
   })
 })
 
@@ -581,6 +635,68 @@ describe("manual-scan charge ledger (parseCharges) — server-only", () => {
   })
 })
 
+describe("the shared library (sharedParses, sharedGuides) — server-only", () => {
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "sharedParses/k1"), { result: "{}", version: 1 })
+      await setDoc(doc(ctx.firestore(), "sharedGuides/k1"), { kind: "ready", draft: "{}", version: 1, withdrawn: false })
+    })
+  })
+
+  it("no client can read, list, plant or withdraw an entry", async () => {
+    for (const c of ["sharedParses", "sharedGuides"]) {
+      await assertFails(getDoc(doc(asOwner(), `${c}/k1`)))
+      await assertFails(getDocs(collection(asMember(), c)))
+      await assertFails(setDoc(doc(asOwner(), `${c}/k2`), { result: "{}", version: 1 }))
+      await assertFails(updateDoc(doc(asOwner(), `${c}/k1`), { withdrawn: true }))
+      await assertFails(getDoc(doc(asAnon(), `${c}/k1`)))
+    }
+  })
+})
+
+describe("step-by-step guides — members read, only the server writes", () => {
+  const G = `homes/${HOME}/guides/tpl-1`
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore()
+      await setDoc(doc(db, G), { templateId: "tpl-1", status: "ready", title: "Descale the machine", phases: [] })
+      await setDoc(doc(db, `${G}/readers/web-1`), { url: "https://www.example.com/a", title: "A", blocks: [] })
+      await setDoc(doc(db, `${G}/reports/${MEMBER}_step-1`), { uid: MEMBER, stepId: "step-1" })
+      await setDoc(doc(db, "config/guides"), { enabled: true, enabledHomes: [HOME] })
+      await setDoc(doc(db, "config/makerSources"), { brands: {} })
+    })
+  })
+
+  it("a member reads the guide and its stored web text; an outsider reads neither", async () => {
+    await assertSucceeds(getDoc(doc(asMember(), G)))
+    await assertSucceeds(getDoc(doc(asMember(), `${G}/readers/web-1`)))
+    await assertSucceeds(getDocs(collection(asOwner(), `homes/${HOME}/guides`)))
+    await assertFails(getDoc(doc(asOutsider(), G)))
+    await assertFails(getDoc(doc(asOutsider(), `${G}/readers/web-1`)))
+    await assertFails(getDoc(doc(asAnon(), G)))
+  })
+
+  it("no member can write a guide or its web text — a guide on screen is the one the checks passed", async () => {
+    await assertFails(setDoc(doc(asOwner(), `homes/${HOME}/guides/tpl-2`), { status: "ready", phases: [] }))
+    await assertFails(updateDoc(doc(asOwner(), G), { status: "ready", title: "Something else" }))
+    await assertFails(deleteDoc(doc(asOwner(), G)))
+    await assertFails(setDoc(doc(asMember(), `${G}/readers/web-2`), { url: "https://evil.example", blocks: [] }))
+    await assertFails(updateDoc(doc(asMember(), `${G}/readers/web-1`), { title: "B" }))
+  })
+
+  it("reports are neither readable nor writable from a client — they name who reported", async () => {
+    await assertFails(getDoc(doc(asMember(), `${G}/reports/${MEMBER}_step-1`)))
+    await assertFails(getDocs(collection(asOwner(), `${G}/reports`)))
+    await assertFails(setDoc(doc(asMember(), `${G}/reports/${MEMBER}_step-2`), { uid: MEMBER, stepId: "step-2" }))
+  })
+
+  it("the guide switches and the maker allow-list are server-only", async () => {
+    await assertFails(getDoc(doc(asOwner(), "config/guides")))
+    await assertFails(getDoc(doc(asOwner(), "config/makerSources")))
+    await assertFails(setDoc(doc(asOwner(), "config/guides"), { enabled: true, enabledHomes: "all" }))
+  })
+})
+
 describe("growth gate (invite codes)", () => {
   const NEWCOMER = "newcomer-uid"
   const asNewcomer = () => testEnv.authenticatedContext(NEWCOMER).firestore()
@@ -709,5 +825,70 @@ describe("growth gate (invite codes)", () => {
     await setGate(true)
     await assertSucceeds(getDoc(doc(asMember(), `homes/${HOME}`)))
     await assertSucceeds(setDoc(doc(asMember(), `homes/${HOME}/items/i-gate`), { displayName: "Kettle", deletedAt: null }))
+  })
+})
+
+describe("manual hash claims (Codex finding 4): one manual per item + file", () => {
+  const ITEM = "rice-cooker"
+  const HASH = "a".repeat(64)
+  const CLAIM = `homes/${HOME}/manualHashes/${ITEM}_${HASH}`
+  const manualFields = (sourceRef: string) => ({
+    itemUnitId: ITEM, title: "Rice Cooker.pdf", sourceType: "upload", sourceRef, contentHash: HASH,
+    role: "primary", parsedAt: null, parse: null, draft: null, deletedAt: null,
+  })
+  const claimBatch = (db: Firestore, manualId: string, claim: Record<string, unknown>) =>
+    writeBatch(db)
+      .set(doc(db, `homes/${HOME}/manuals/${manualId}`), manualFields(`p/${manualId}.pdf`))
+      .set(doc(db, CLAIM), claim)
+      .commit()
+
+  it("TWO members adding the same PDF at the same moment end with ONE manual", async () => {
+    // The real thing: two clients, two transactions, one emulator. Neither has
+    // seen the other's write when it starts.
+    const [a, b] = await Promise.all([
+      createManualUnderHashClaim(asOwner(), HOME, ITEM, HASH, manualFields("p/owner.pdf")),
+      createManualUnderHashClaim(asMember(), HOME, ITEM, HASH, manualFields("p/member.pdf")),
+    ])
+    expect([a.kind, b.kind].sort()).toEqual(["created", "twin"])
+    expect(a.manualId).toBe(b.manualId)
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const manuals = await getDocs(collection(ctx.firestore(), `homes/${HOME}/manuals`))
+      expect(manuals.size).toBe(1)
+      const claim = await getDoc(doc(ctx.firestore(), CLAIM))
+      expect(claim.get("manualId")).toBe(a.manualId)
+    })
+  })
+
+  it("a removed manual's claim is taken over by the next add of that file", async () => {
+    const first = await createManualUnderHashClaim(asMember(), HOME, ITEM, HASH, manualFields("p/1.pdf"))
+    await assertSucceeds(setDoc(doc(asMember(), `homes/${HOME}/manuals/${first.manualId}`), { deletedAt: serverTimestamp() }, { merge: true }))
+    const second = await createManualUnderHashClaim(asMember(), HOME, ITEM, HASH, manualFields("p/2.pdf"))
+    expect(second.kind).toBe("created")
+    expect(second.manualId).not.toBe(first.manualId)
+  })
+
+  it("an outsider can neither read nor write a home's claims", async () => {
+    await assertFails(getDoc(doc(asOutsider(), CLAIM)))
+    await assertFails(claimBatch(asOutsider(), "m-out", { manualId: "m-out", itemUnitId: ITEM, contentHash: HASH, claimedAt: serverTimestamp() }))
+  })
+
+  it("the claim's id must be the item and hash it claims, with nothing extra", async () => {
+    const ok = { manualId: "m1", itemUnitId: ITEM, contentHash: HASH, claimedAt: serverTimestamp() }
+    await assertFails(claimBatch(asMember(), "m1", { ...ok, contentHash: "b".repeat(64) }))
+    await assertFails(claimBatch(asMember(), "m1", { ...ok, extra: true }))
+    await assertFails(claimBatch(asMember(), "m1", { ...ok, claimedAt: Timestamp.fromMillis(0) }))
+    await assertSucceeds(claimBatch(asMember(), "m1", ok))
+  })
+
+  it("a claim must name a manual that exists once the write lands", async () => {
+    await assertFails(setDoc(doc(asMember(), CLAIM), { manualId: "no-such-manual", itemUnitId: ITEM, contentHash: HASH, claimedAt: serverTimestamp() }))
+  })
+
+  it("a LIVE manual's claim is never re-pointed, and claims are never deleted", async () => {
+    const held = await createManualUnderHashClaim(asMember(), HOME, ITEM, HASH, manualFields("p/1.pdf"))
+    expect(held.kind).toBe("created")
+    await assertFails(claimBatch(asMember(), "m2", { manualId: "m2", itemUnitId: ITEM, contentHash: HASH, claimedAt: serverTimestamp() }))
+    await assertFails(deleteDoc(doc(asOwner(), CLAIM)))
+    expect(manualHashClaimId(ITEM, HASH)).toBe(`${ITEM}_${HASH}`)
   })
 })

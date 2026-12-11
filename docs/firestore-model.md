@@ -65,6 +65,8 @@ homes/{homeId}                       ← home
   manuals/{manualId}                 ← manual_document  (+ parse state machine, §8)
     chunks/{chunkId}                 ← knowledge_chunk  (hard-delete+reinsert on re-parse)
     entities/{entityId}              ← manual_entity
+  manualHashes/{itemUnitId}_{hash}   ← v2-only: one claim per item + uploaded file
+                                        (manualHashClaim.ts; never deleted, a stale one is taken over)
   taskTemplates/{tplId}              ← task_template + schedule_rule (inlined) +
                                         task_template_supply (inlined supplies[])
   taskInstances/{instId}             ← task_instance  (+ denormalized display fields, §5)
@@ -121,15 +123,62 @@ FK columns (v1 `*_id`) become either the doc's **path parent** or a stored **ref
 | 8 | `knowledge_chunk` | `homes/{homeId}/manuals/{manualId}/chunks/{chunkId}` | `manual_id`→path (+field) | `chunkType`, `contentLevel`, `content`, `tags`, `scenarios`, `sourcePages`, `sectionCategory`, `appliesTo`, `externalKey` |
 | 9 | `chat_faq` | `homes/{homeId}/chatFaqs/{faqId}` | `home_id`→path, `item_unit_id`→field | `question`, `answer` |
 | 10 | `manual_entity` | `homes/{homeId}/manuals/{manualId}/entities/{entityId}` | `manual_id`→path | `entityType`, `name`, `value`, `metadata` |
-| 11 | `task_template` | `homes/{homeId}/taskTemplates/{tplId}` | `home_id`→path; `room_id`,`item_unit_id`,`instructions_chunk_id`,`manual_id`,`default_assignee`→fields | + inlined `schedule` (schedule_rule) + inlined `supplies[]` (task_template_supply); `symptomTags`, `reCheckTriggers`, `steps`, `sourcePage`, `externalKey`, `sectionCategory`, `appliesTo` |
+| 11 | `task_template` | `homes/{homeId}/taskTemplates/{tplId}` | `home_id`→path; `room_id`,`item_unit_id`,`instructions_chunk_id`,`manual_id`,`default_assignee`→fields | + inlined `schedule` (schedule_rule) + inlined `supplies[]` (task_template_supply); `symptomTags`, `reCheckTriggers`, `steps`, `sourcePage`, `externalKey`, `sectionCategory`, `appliesTo`, `lastDoneClaimedOn` (v2-only: the owner's "I've been doing this already" date from Review tasks — a claim, never a completion; the cadence rule counts from the later of it and the latest completion), `replacedByManualId` (v2-only, before-friends PR D: set with `isActive: false` + `deletedAt` when she chose Replace for a manual's task over this typical task) |
 | 12 | `schedule_rule` | inlined on template as `schedule: {…}` | `task_template_id`→parent | `scheduleType`, `intervalDays`, `anchorDate`, `season`, `windowDaysBefore`, `windowDaysAfter` |
-| 13 | `task_instance` | `homes/{homeId}/taskInstances/{instId}` | `home_id`→path; `task_template_id`,`item_unit_id`,`assigned_to`→fields | + **denormalized display fields** (§5); `status`, `dueDate`, `window*`, `snoozedUntil`, `priorityScore`, `isSafetyCritical`, `completedAt`, `completionNotes`, `completionPhotos` |
+| 13 | `task_instance` | `homes/{homeId}/taskInstances/{instId}` | `home_id`→path; `task_template_id`,`item_unit_id`,`assigned_to`→fields | + **denormalized display fields** (§5); `status`, `dueDate`, `window*`, `snoozedUntil`, `priorityScore`, `isSafetyCritical`, `completedAt`, `completionNotes`, `completionPhotos`, `dueSource` (v2-only, see below) |
 | 14 | `supply_item` | `supplyCatalog/{supplyItemId}` | (global) | `name`, `category`, `oemPartNumber`, `brand`, `model`, `spec` |
 | 15 | `shopping_list_item` | `homes/{homeId}/shoppingList/{itemId}` | `home_id`→path; `supply_item_id`,`source_task_instance_id`→fields | `name`, `quantity`, `status` |
 | 16 | `supply_option` | `supplyCatalog/{supplyItemId}/options/{supplyOptionId}` | `supply_item_id`→path | `optionType`, `seller`, `url`, `isPreferred` |
 | 17 | `cleaning_session` | `homes/{homeId}/cleaningSessions/{sessionId}` | `home_id`→path, `room_id`→field | `name`, `startedAt`, `endedAt` |
 | 18 | `web_retrieval` | `webRetrievals/{id}` | (global) | server-only cache |
 | 19 | `care_note` | `homes/{homeId}/careNotes/{noteId}` | `home_id`→path; `room_id`,`item_unit_id`,`task_template_id`→fields | `scope`, `chunkType`, `title`, `content`, `source`, `sourceUrl` |
+
+**`dueSource` rule (2026-10-28).** `taskInstances.dueSource` says who set `dueDate`: `"cadence_rule"`
+when the cadence rule did (`writeCadencePlan`, `src/modules/care/services/cadenceChangeService.ts` —
+"from when you last did it", decision doc §B), `null`/absent otherwise. `rollForwardNeverStarted`
+skips `"cadence_rule"` dates, because a past one is the rule's honest answer, shown to the owner
+before she saved. **Any writer that moves an existing instance's `dueDate` must set `dueSource` in
+the same write — `"cadence_rule"` if the date came from the rule, else `null`** — or a stale
+marker would shield a date the rule never chose (or a missing one expose one it did).
+
+**Field provenance rule (2026-10-29, decision C step 1).** `taskTemplates` record, per field, who set
+the current value of the four fields a re-scan used to overwrite — and the manual's latest suggestion
+for them — so a later re-scan can "keep mine, show differences"
+(`docs/decisions/task-consistency-decisions.md` §C). Canonical code: `shared/tasks/fieldProvenance.ts`.
+
+```
+fieldSources: {                       // each key optional; absent or null = unknown
+  priorityTier?:  FieldSource | null,
+  schedule?:      FieldSource | null, // value = { scheduleType, intervalDays, season }
+  remindEnabled?: FieldSource | null,
+  careType?:      FieldSource | null,
+}
+FieldSource = { by: "manual" | "user" | "system", uid: string | null /* iff "user" */,
+                at: Timestamp, via: <writer name>, value: <the value stamped> }
+manualSuggestion: { priorityTier, careType, remindEnabled,
+                    schedule: { scheduleType, intervalDays, season }, manualId, at } | null
+```
+
+- **Who is who.** `user` = a signed-in member acted on that field of that task: an editor, a row she
+  ticked in a confirm-first sweep, a value offered on screen that she accepted (a proposed reminder, a
+  library backstop), or a task she created with values she picked. `manual` = the parser
+  (`commitDraft`): the model's value after the deterministic taxonomy, or a review row left as the
+  draft had it. `system` = a rule or default nobody chose for this task: a learned house rule
+  re-applied at parse time, the classifier backfill, the library's defaults on a task added from it, a
+  routine's fixed kind/tier, a placeholder schedule written at creation.
+- **Every writer of those four fields stamps exactly the fields it changes, in the same write.** A
+  re-saving editor (Review tasks) compares each row with the stored task and stamps only what moved.
+  `manualSuggestion` is written only by `commitDraft` (worker and reviewed commit); the reviewed commit
+  (`commitManualDraft`) takes the manual's values from the `previewDraft` the review was opened from;
+  a reviewed row with no draft counterpart writes no `manualSuggestion`, so a matched task keeps the
+  one an earlier parse recorded (a new task gets `null`). A seasonal row's season the reviewer set is
+  stored as hers (`schedule` stamped `user` when it differs from the manual's).
+- **Reading.** `sourceOf(tpl, field)` trusts a stamp only while its `value` equals the stored field;
+  missing, malformed or stale stamps are **unknown**. So a writer that forgets to stamp (an ops script,
+  the v1 import, an older functions build) fails safe — never into a wrong "you chose this". Nothing
+  reads provenance yet; existing tasks are not backfilled (open owner question for step 2).
+- **Rules** (`templateProvenanceOk`, §6): a client may keep, clear, stamp its own `user` edit (its own
+  uid) or a `system` default; never another member's uid, never `manual`, never `manualSuggestion`.
 
 **Link / auxiliary tables (present in `types.ts` beyond the core 19):**
 
@@ -313,6 +362,14 @@ v1 has **78 RLS policies**, but the effective model is simpler than the count su
 - **Assignee-must-be-member** (v1 trigger `enforce_assignee_membership`): enforced in rules on
   `taskInstances` create/update — `assignedTo == null || exists(members/{assignedTo})`. Same guard on
   `taskTemplates.defaultAssignee`.
+- **Template provenance** (`templateProvenanceOk`, 2026-10-29): on `taskTemplates` create/update a
+  changed `fieldSources.<field>` stamp must be the caller's own `user` stamp (`uid ==
+  request.auth.uid`) or a `system` stamp with no uid (or be cleared); `manual` stamps and
+  `manualSuggestion` are Admin-SDK-only (the parser). See §2 "Field provenance rule".
+- **Manual hash claims** (`manualHashClaimOk`, Codex finding 4): `manualHashes/{claimId}` holds
+  exactly `manualId`, `itemUnitId`, `contentHash`, `claimedAt == request.time`; the id must be
+  `{itemUnitId}_{contentHash}`; the named manual must exist after the write (`existsAfter`). An
+  update is allowed only when the claimed manual is gone or soft-deleted; delete is denied.
 - **Self-only:** `users/{uid}` writes are `request.auth.uid == uid`; `users/{uid}/private/**` is
   self-only for read too. Member docs: the client creates exactly one — its own owner row when it
   creates the home (every other join is `acceptInvite`); self may update own row (`isPrimary`, never
@@ -363,7 +420,7 @@ parse: {
   stageAt: Timestamp,        // written on EVERY transition (staleness detection)
   requestId: string,         // per enqueue; worker claims via transaction, ignores stale deliveries
   mode: "commit" | "preview" | "fill_gaps",
-  model: string,             // pickParseModel result (Sonnet 5 default → Opus 5.5 for gas/safety)
+  model: string,             // pickParseModel result (Sonnet 5.5 default → Opus 5.5 for gas/safety)
   attempt: number,
   error: { message: string, stage: string, at: Timestamp } | null,
   summary: { chunks: number, tasks: number, confidence: ParsedConfidence } | null,  // at "done"

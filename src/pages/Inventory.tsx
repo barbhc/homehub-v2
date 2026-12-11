@@ -1,13 +1,18 @@
-import { Link } from "react-router-dom"
-import { PageContainer, PageHeader, EmptyState, StaleDataNote } from "@/components/layout"
-import { Button } from "@/components/ui/button"
-import { Plus } from "lucide-react"
+import { useNavigate } from "react-router-dom"
+import { PageContainer, StaleDataNote } from "@/components/layout"
+import { AddLaneChooser } from "@/components/smart-add/AddLaneChooser"
+import { HouseNotesCard } from "@/components/notes/ItemsNotes"
 import { useCurrentHome } from "@/modules/home"
 import { RefinedItems } from "@/components/home/RefinedItems"
 import { ItemsLoadError, ItemsSkeleton } from "@/components/home/ItemsSkeleton"
 import { useNotes } from "@/components/notes/useNotes"
 import { getHomeNotes } from "@/modules/care"
 import { DesktopItems } from "@/components/home/DesktopItems"
+import { WarrantiesView } from "@/pages/WarrantiesPage"
+import { useItemsView } from "@/hooks/usePageView"
+import { useId } from "react"
+import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { segmentPanelProps } from "@/components/ui/segmentIds"
 import { useHomeItems } from "@/lib/useHomeItems"
 import { pageLoadState } from "@/lib/homeLoadingGate"
 import { useFadeAfterSkeleton } from "@/hooks/useFadeAfterSkeleton"
@@ -23,6 +28,7 @@ const NO_ITEMS: ItemUnit[] = []
 const NO_ROOMS: Room[] = []
 
 export default function Inventory() {
+  const navigate = useNavigate()
   const { home } = useCurrentHome()
   const homeId = home?.home_id ?? null
   // Items + rooms, cached like Home: a revisit paints at once, a relaunch paints
@@ -34,6 +40,15 @@ export default function Inventory() {
   // Notes load on their own: a failed notes read must never cost the item list.
   const homeNotes = useNotes(homeId ? `home-notes:${homeId}` : null, () => getHomeNotes(homeId!))
   const retry = () => void refresh()
+  // Items | Warranties (?view=). Each tree draws its own header and control;
+  // the Warranties view is mounted HERE, once, below both, from the items
+  // already read. With no items there is no control and no view to switch to.
+  const [itemsView] = useItemsView()
+  // Each tree's control has ids of its own; the one Warranties panel is
+  // labelled by the tree on screen.
+  const phoneIds = useId()
+  const desktopIds = useId()
+  const isDesktop = useIsDesktop()
 
   // What to show is decided by what we HOLD, never by SWR's isLoading (true
   // while a warm snapshot revalidates) — see pageLoadState.
@@ -70,52 +85,36 @@ export default function Inventory() {
       )}
 
       {items.length === 0 ? (
-        <>
-          {/* The empty state keeps its pre-redesign header ("Inventory" + "Add
-              Item"). It no longer shows while loading — ItemsSkeleton is the
-              redesigned page — but retitling the empty state is the owner's
-              call, so it is left as it was. */}
-          <PageHeader
-            title="Inventory"
-            action={
-              <Button asChild className="gap-2" size="sm">
-                <Link to="/inventory/add">
-                  <Plus className="h-4 w-4" aria-hidden />
-                  Add Item
-                </Link>
-              </Button>
-            }
-          />
-          <EmptyState
-          title="No items yet"
-          description="Start with one appliance you'd hate to have break — the boiler, the washer, the fridge."
-          teach="Photograph the label with the model number on it. Homehub finds the manual, reads it, and shows you the care it specifies before anything becomes a reminder."
-          action={
-            /* "See a sample home" sat here until round 18. Removed at the
-               owner's request while the sample page is redesigned (BACKLOG §4b):
-               it still renders the pre-round-18 layout, so pointing a signed-in
-               user at it from the empty state means showing them a stale version
-               of the product they are already inside.
-
-               The route and the onboarding escape hatch both stay — this is one
-               door closed for the duration, not the page retired. */
-            <Button asChild size="sm">
-              <Link to="/inventory/add">Add your first item</Link>
-            </Button>
-          }
-        />
-        </>
+        // No items: the add screen's own lane chooser, headed for a first item
+        // (owner, 2026-11-21). It replaced "No items yet" — two add buttons and
+        // a promise that Homehub finds and reads the manual — and a pick opens
+        // the add screen in that lane. House notes stay below it.
+        <div className="mx-auto w-full max-w-lg pt-2.5 lg:mx-0">
+          <h1 className="text-[1.75rem] font-extrabold tracking-[-0.7px]" style={{ color: "var(--hh-ink)" }}>Items</h1>
+          <div className="mt-4">
+            <AddLaneChooser heading="Add your first item" onPick={(lane) => navigate(`/inventory/add?lane=${lane}`)} />
+          </div>
+          <div className="mt-6"><HouseNotesCard notes={homeNotes.notes} error={homeNotes.error} /></div>
+        </div>
       ) : (
         <>
         {/* Redesigned Items — list (mobile) · card grid (desktop) */}
         <div className="lg:hidden -mx-6">
           <div className="mx-auto w-full max-w-[460px]">
-            <RefinedItems items={items} rooms={rooms} notes={homeNotes.notes} notesError={homeNotes.error} />
+            <RefinedItems items={items} rooms={rooms} notes={homeNotes.notes} notesError={homeNotes.error} idBase={phoneIds} />
           </div>
         </div>
         <div className="hidden lg:block">
-          <DesktopItems items={items} rooms={rooms} notes={homeNotes.notes} notesError={homeNotes.error} />
+          <DesktopItems items={items} rooms={rooms} notes={homeNotes.notes} notesError={homeNotes.error} idBase={desktopIds} />
         </div>
+        {itemsView === "warranties" && (
+          // The phone list's gutter on phones; Warranties' own readable width at lg+.
+          <div {...segmentPanelProps(isDesktop ? desktopIds : phoneIds, "warranties")} className="-mx-6 lg:mx-0">
+            <div className="mx-auto w-full max-w-[460px] px-5 lg:mx-0 lg:max-w-3xl lg:px-0">
+              <WarrantiesView items={items} rooms={rooms} />
+            </div>
+          </div>
+        )}
         </>
       )}
     </PageContainer>

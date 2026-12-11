@@ -34,6 +34,7 @@ import {
   type ParsedTask,
 } from "../../../../shared/parse/parseCore.js"
 import { DocId } from "../lib/validate.js"
+import { SEASONS } from "../schedule/cadence.js"
 
 export const MAX_DRAFT_ROWS = 500
 
@@ -105,13 +106,41 @@ export const DraftTask = z.object({
     ),
   ),
   // The reviewer's own answers — not parser fields (see commitManualDraft).
+  // A seasonal row's season: the review asks for it when none is known, and
+  // only ever offers these four. Without it here zod stripped it and the
+  // commit re-derived the season from the title, discarding her choice.
+  season: oneOf(SEASONS),
   remind_enabled: z.boolean().nullish().transform((v) => v ?? null),
   last_done_on: z.unknown().optional(), // absent on every row the reviewer didn't date
 }) satisfies z.ZodType<ParsedTask>
+
+export const MAX_TYPICAL_CHOICES = 50
+
+export const TypicalChoiceInput = z.object({
+  /** The manual task's title, exactly as sent in `tasks`. */
+  title: z.string().min(1).max(300),
+  /** The typical (care-library) task template it matched. */
+  templateId: DocId,
+  choice: z.enum(["replace", "keep_both"]),
+})
+export type TypicalChoiceInput = z.infer<typeof TypicalChoiceInput>
 
 export const CommitManualDraftRequest = z.object({
   homeId: DocId,
   manualId: DocId,
   chunks: z.array(DraftChunk).max(MAX_DRAFT_ROWS),
   tasks: z.array(DraftTask).max(MAX_DRAFT_ROWS),
+  /** The parse run whose draft this review was opened on (`previewDraft.requestId`).
+   *  The server refuses the save when the server's draft is a different run, so
+   *  a review left open across a newer read cannot commit its old rows over the
+   *  new result. Optional: a draft written before this shipped carries no run
+   *  id, and a tab holding one must still be able to save. */
+  draftRequestId: z.string().min(1).max(200).optional(),
+  /** Before-friends PR D: her answer, per manual task, to "this matches your
+   *  typical task" — Replace (the typical task is retired in the same commit)
+   *  or Keep Both (the manual task is created despite the near-duplicate
+   *  check). Optional: an old client sends none, and gets today's behaviour.
+   *  Each entry is checked against the item's templates before it is trusted
+   *  (commitManualDraft `validTypicalChoices`); this only fixes the shape. */
+  typicalChoices: z.array(TypicalChoiceInput).max(MAX_TYPICAL_CHOICES).optional(),
 })

@@ -84,11 +84,13 @@ async function fakeEnqueue(page: Page, db: Firestore): Promise<{ count: () => nu
   return { count: () => calls }
 }
 
-/** What the tray pill says is being read, as a number — 0 when it says nothing. */
+/** What the Items tab says is being read, as a number — 0 when it says nothing.
+ *  (Owner 2026-11-20: the floating pill is gone; the tab carries the count and says it aloud.) */
 async function trayReading(page: Page): Promise<number> {
-  const pill = page.getByRole("button", { name: /\d+ reading/ })
-  if ((await pill.count()) === 0) return 0
-  return Number((await pill.first().textContent())?.match(/(\d+) reading/)?.[1] ?? 0)
+  const tab = page.getByRole("link", { name: /^Items$/ }).filter({ visible: true }).first()
+  const id = await tab.getAttribute("aria-describedby")
+  const says = id ? ((await page.locator(`#${id}`).textContent()) ?? "") : ""
+  return Number(says.match(/(\d+) reading/)?.[1] ?? 0)
 }
 
 /** Every role=dialog in the DOM, hidden or not. */
@@ -163,8 +165,9 @@ function describeAt(label: string, viewport: { width: number; height: number }) 
       await expect(rail).toHaveCount(1, { timeout: 15_000 })
       await expect(rail).not.toHaveAttribute("aria-valuenow")
 
-      // HH-161 (supersedes HH-118): ONE indicator. The pill counts THIS read
-      // on this item's own page, and the same count everywhere else. At least
+      // One count, everywhere: the Items tab counts THIS read on this item's
+      // own page, and the same everywhere else (owner 2026-11-20, superseding
+      // HH-161's pill). At least
       // one here (a read another spec left running in the shared emulator may
       // add to it), and the same number on another page.
       await expect.poll(() => trayReading(page), { timeout: 15_000 }).toBeGreaterThanOrEqual(1)
@@ -201,15 +204,16 @@ function describeAt(label: string, viewport: { width: number; height: number }) 
         w.__hhBoth = 0
         new MutationObserver(() => {
           const t = document.body.textContent ?? ""
-          if (t.includes("No upkeep yet — add the manual") && t.includes("Reading the manual")) w.__hhBoth! += 1
+          if (t.includes("No upkeep yet") && t.includes("Reading the manual")) w.__hhBoth! += 1
         }).observe(document.body, { subtree: true, childList: true, characterData: true })
       })
       await page.getByRole("dialog").getByRole("button", { name: "Scan the manual" }).click()
       await expect(allDialogs(page)).toHaveCount(0, { timeout: 30_000 })
       await expect(page.getByRole("progressbar", { name: "Reading the manual", includeHidden: true })).toHaveCount(1, { timeout: 15_000 })
 
-      await expect(page.getByText("No upkeep yet — add the manual")).toHaveCount(0)
-      await expect(page.getByRole("button", { name: "Add the manual", exact: true })).toHaveCount(0)
+      await expect(page.getByText("No upkeep yet")).toHaveCount(0)
+      await expect(page.getByTestId("no-upkeep-card")).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Add the Manual", exact: true })).toHaveCount(0)
       // …said once (the rail above is the only one) and never beside the offer.
       await expect(page.getByText("Reading the manual", { exact: true })).toHaveCount(1)
       expect(await page.evaluate(() => (window as unknown as { __hhBoth?: number }).__hhBoth ?? 0)).toBe(0)

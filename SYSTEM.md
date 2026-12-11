@@ -16,8 +16,8 @@ Every claim below was read at source; file:line references are the evidence. Whe
 | Build | Vite 7.3, TypeScript 5.9 (`npm run build` = `tsc -b && vite build`) |
 | Styling | Tailwind CSS 4.1, Radix UI 1.4, `class-variance-authority`, `lucide-react` |
 | Data fetching | SWR 2.4 + per-domain hooks/services under `src/modules/*/services` |
-| Backend | Firebase Cloud Functions **2nd gen, Node 20**, region `us-central1` (`firebase/functions/`) |
-| AI | `@anthropic-ai/sdk` 0.78. Models in use: `claude-sonnet-5` (thinking disabled on text/chat routes; omitted on forced-tool routes), `claude-haiku-4-5`, `claude-opus-5-5` (manual-parse escalation; extraction tool with tool_choice auto + checked call, streamed, server-side fallback beta `server-side-fallback-2026-07-01`). Per-model request rules: `shared/parse/modelParams.ts`. Prompt caching (5-minute `ephemeral` breakpoints): Ask's request is built by `buildChatRequest` (`shared/chat/chatMessages.ts`) with the manual PDFs leading the first user turn behind one breakpoint; the parse's PDF gets one only when `config/spend.parseCacheBreakpoint` is true. Every Claude response is logged as a `claude usage` line with its input / cache-write / cache-read / output tokens (`firebase/functions/src/lib/claudeUsage.ts`) |
+| Backend | Firebase Cloud Functions **2nd gen, Node 22**, region `us-central1` (`firebase/functions/`) |
+| AI | `@anthropic-ai/sdk` 0.78. Models in use: `claude-sonnet-5-5` (since 2026-12, from Sonnet 5: manual-parse default and Ask; rejects forced tool use and `thinking: disabled`, so its extraction takes the same tool_choice auto + checked call, streamed, server-side-fallback request as Opus, its other tool routes use a structured output, and its text/chat routes send `thinking: {type: "between_tools"}`), `claude-haiku-5-5` (since 2026-12; thinking disabled on text routes, omitted on forced-tool routes; `max_tokens` caps ~1.5× Haiku 4.5's for the new tokenizer), `claude-opus-5-5` (manual-parse escalation; extraction tool with tool_choice auto + checked call, streamed, server-side fallback beta `server-side-fallback-2026-07-01`). A manual-parse reply that cannot be used — no tool call, or `chunks`/`tasks` not arrays (`MalformedExtractionError`) — gets one in-process retry, on any model (`MAX_EXTRACTION_CALLS` = 2, `firebase/functions/src/parse/anthropic.ts`). Per-model request rules: `shared/parse/modelParams.ts`. Prompt caching (5-minute `ephemeral` breakpoints): Ask's request is built by `buildChatRequest` (`shared/chat/chatMessages.ts`) with the manual PDFs leading the first user turn behind one breakpoint; the parse's PDF gets one only when `config/spend.parseCacheBreakpoint` is true. Every Claude response is logged as a `claude usage` line with its input / cache-write / cache-read / output tokens (`firebase/functions/src/lib/claudeUsage.ts`) |
 | PDF | `pdfjs-dist` 4.10 (client render, worker from a blob URL), Claude document blocks (server parse) |
 | Native shell | Capacitor 8.4 iOS — push-notifications, camera, apple-sign-in |
 | Monitoring | PostHog (`posthog-js`, `src/lib/analytics.ts:27`) and Sentry (`@sentry/react` 10.65, `src/main.tsx:45`) — **both live**, with Sentry source maps uploaded at build time by `@sentry/vite-plugin`. See Gap #1 for how all of it can silently vanish |
@@ -77,7 +77,7 @@ Two server-side gates, used consistently:
 |---|---|---|---|---|---|
 | `enqueueParse` | onCall | yes | per-home | yes | indirect (queues worker) |
 | `parseWorker` | onTaskDispatched | internal (Cloud Tasks) | n/a | n/a | **yes** — Claude |
-| `commitManualDraft` | onCall | yes | per-home | — | no |
+| `commitManualDraft` | onCall | yes | per-home | — | no — takes optional `typicalChoices` (before-friends PR D, Zod in `draftSchemas.ts`; each checked against the item's library templates) and may retire a typical task in the same commit |
 | `rollForwardNeverStarted` | onSchedule (30 5 * * *) | internal | n/a | n/a | no |
 | `graduateFeedback` | onSchedule | internal | n/a | n/a | unverified |
 | `sendTestPush` | onCall | yes | — | — | no |
@@ -122,6 +122,7 @@ All app data is path-tenanted under `homes/{homeId}/…`; membership at `homes/{
 | `homes/{homeId}/invites/{id}` | member | member | Acceptance is **not** a client write — `acceptInvite` (Admin SDK) |
 | `homes/{homeId}/taskInstances`, `taskTemplates` | member | member + assignee-must-be-member guard | `assigneeIsMember()` |
 | `taskFeedback`, `parseFeedback` | member read/create | **update/delete denied** | append-only ledgers |
+| `homes/{homeId}/manualHashes/{itemUnitId}_{hash}` | member | create: member, exact shape, id = item + hash, named manual exists after; update: only when the claimed manual is gone or removed; **delete denied** | `manualHashClaimOk()` — one manual per item + uploaded file (Codex finding 4, 2026-11-19) |
 | `rooms`, `items`, `careNotes`, `chatFaqs`, `shoppingList`, `tierChangeLog`, `serviceProviders`, `houseRules`, `manuals/**`, `cleaningSessions/**`, `chatConversations/**`, `troubleshootingCases/**` | member | member | flat member-CRUD |
 | `users/{uid}` | `get` any signed-in; **`list` denied** | self only | `list` closed against name/avatar enumeration |
 | `users/{uid}/private/**` | self | self | prefs, FCM tokens |
@@ -136,6 +137,8 @@ All app data is path-tenanted under `homes/{homeId}/…`; membership at `homes/{
 | collectionGroup `members` | signed-in **where `uid == auth.uid`** | — | serves "find all my memberships" |
 
 **Care library (2026-09-06, `feat/care-library`):** three fields ride on existing member-writable docs, no rules change — `homes/{homeId}.careFacts` (the setup answers, `CareFacts` in `shared/care/library.ts`) and `.dismissedCare` (dismissed home-level suggestion keys); `items/{id}.dismissedCare` (per-item dismissals); library-added `taskTemplates` carry `externalKey: "library:<key>"` + `metadata.library` so provenance is visible on the row. The library itself is pure client/shared code — no function, key, or quota.
+
+**Task level (2026-11-20, `feat/task-level`, D4):** four fields ride on existing member-writable docs, no rules change and no server code — `homes/{homeId}.taskLevel` (`"essential" | "recommended" | "everything"`; written as `"recommended"` at creation, absent on older homes which behave as `"everything"`), `homes/{homeId}.taskLevelHidden` (how many tasks the level hides; readers query the marks only when it is above zero), and on `taskTemplates/{id}` `hiddenByLevel` (left off Home and Tasks) and `levelKept` (kept by hand, never hidden). Rule: `shared/tasks/taskLevel.ts`. The only writer of the marks is `src/modules/care/services/taskLevelService.ts` (`setTaskLevel`, one batch with the level). Readers: `src/lib/homeReads.ts` and `src/modules/care/services/weekAgenda.ts`. The push sweep does not read them: only Essential notifies by default and Essential is never hidden.
 
 **Storage** (`storage.rules`): new uploads are keyed `homes/{homeId}/…` and `get` requires a member doc in that home via cross-service `firestore.exists()` (`:66-68`). Writes stay path+uid scoped (`:73-91`) so they remain emulator-verifiable. Legacy objects keep their old paths and remain readable by any signed-in non-anonymous user, narrowed to `prefix != 'homes'` (`:108-110`) — see Gap #3.
 
@@ -162,7 +165,7 @@ PASS  unauthenticated reads it          -> 403
 
 **Unit costs** (`AI_UNIT_COST`): `enqueueParse` 10 · `ingestReference`/`classifyExistingTasks`/`ocr` 3 · `detectDocType`/`identityResolve` 2 · everything else 1, including `brandFromModel` (productLookup's brand-only Brave search) · **`chatQuery` 1 + 5 per attached manual PDF** (`chatQueryUnits`, ≤ 2 PDFs → max 11).
 
-**Manual scans across processes:** the charge made in `enqueueParse` / `retryAwaitingCapacity` is recorded in the server-only ledger **`parseCharges/{requestId}`** (`held → vendor → billed | refunded`, `lib/parseCharges.ts`) so the worker and the stalled-parse sweep can refund a run that never got a Claude answer, exactly once.
+**Manual scans across processes:** the charge made in `enqueueParse` / `retryAwaitingCapacity` is recorded in the server-only ledger **`parseCharges/{requestId}`** (`held → vendor → billed | refunded`, `lib/parseCharges.ts`) so the worker and the stalled-parse sweep can refund a run that never got a Claude answer, exactly once. One charge covers every Claude call the scan makes: the unusable-reply retry is a second paid call inside the same 10 units (priced ≈ $0.55 against a measured $0.14–0.47 a call), each call has its own `claude usage` line (`call: 1`, `call: 2`), and a scan that got any answer from Claude — usable or not — is `billed`, never refunded (`onReply`, `runParse.ts`).
 
 **Non-AI caps:** `proxyPdf` — `enforceCallLimits` on the same usage doc: 10/min and 100/day per user (`DAILY_CALL_CAP`), no AI units.
 

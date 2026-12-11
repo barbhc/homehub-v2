@@ -5,7 +5,7 @@
  * (the planner guarantees this); chunks are hard-delete + reinsert (lossless);
  * tasks are upsert-by-externalKey (preserves instance/completion history).
  */
-import { Timestamp, type Firestore } from "firebase-admin/firestore"
+import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore"
 import {
   planTaskReconciliation,
   extKey,
@@ -15,9 +15,17 @@ import {
   type ReconcileExisting,
 } from "../../../../shared/parse/parseCore.js"
 import type { ParseItemFacts } from "./parseTypes.js"
-import { addCadence, seasonForTask, seasonalNextDue } from "../schedule/cadence.js"
+import { addCadence, seasonForTask, seasonalNextDue, type Season } from "../schedule/cadence.js"
 import { applyHouseRules, type HouseRuleLike } from "../../../../shared/tasks/houseRules.js"
 import { storedCount } from "../lib/validate.js"
+import {
+  PROVENANCE_FIELDS,
+  sameValue,
+  stampFor,
+  type FieldSources,
+  type ManualSuggestion,
+  type ProvenanceValues,
+} from "../../../../shared/tasks/fieldProvenance.js"
 
 /** normalizeChunkRow output (snake_case) → Firestore chunk doc (camelCase). */
 type NormalizedChunk = ReturnType<typeof import("../../../../shared/parse/parseCore.js").normalizeChunkRow>
@@ -33,19 +41,82 @@ export interface CommitInput {
    *  leaves it null so the tier default applies. */
   tasks: (NormalizedTaskRow & {
     remind_enabled?: boolean | null
+    /** A seasonal row's season as the reviewer set it (commitManualDraft).
+     *  seasonForTask() reads it ahead of the title inference; absent or null
+     *  (the worker path, or a review that never asked) → the title decides. */
+    season?: Season | null
     /** "I've been doing this already" from the review screen — the date the
      *  user says they last did this work. Already validated by the caller
      *  (parseLastDone); null means anchor on today, the shipped behaviour. */
     last_done_on?: string | null
+    /**
+     * Provenance (decision C, step 1): the MANUAL's own version of this row,
+     * when the row is not it. commitManualDraft sends the reviewed row and
+     * sets this to the draft row the parser wrote (as an untouched review
+     * row would have come back), or null when no draft row matches — then
+     * the manual's suggestion is unknown. Absent on the worker path, where
+     * the row IS the manual's suggestion.
+     */
+    manual_suggestion_row?: SuggestionRow | null
+    /**
+     * Before-friends PR D: her answer to "this matches your typical task",
+     * already checked by commitManualDraft (`validTypicalChoices`) against the
+     * item's templates. Absent on the worker path and on any row she was not
+     * asked about — then the row is treated exactly as before.
+     */
+    typical_choice?: TypicalChoiceApplied | null
   })[]
+  /** The member whose review is being committed (commitManualDraft). Absent
+   *  on the worker path: nobody chose anything there. */
+  reviewerUid?: string | null
   /** "today" anchor for schedules/instances — injectable for deterministic tests. */
   now: Date
+}
+
+/** A typical-task choice the caller has validated: the template exists in this
+ *  home, is on this item, is not deleted, and came from the care library. */
+export interface TypicalChoiceApplied {
+  templateId: string
+  /** The library entry's key, added to the item's `dismissedCare` on Replace. */
+  libraryKey: string
+  choice: "replace" | "keep_both"
+  /** The template's `updateTime` when the caller validated it. Replace writes
+   *  only if it is unchanged since, so a template edited, moved or retired in
+   *  between fails the save visibly instead of being retired on stale facts. */
+  templateUpdateTime: Timestamp
+}
+
+/** The fields of a task row provenance reads. */
+export interface SuggestionRow {
+  title: string
+  tags?: string[] | null
+  description?: string | null
+  care_type: string
+  priority_tier: string
+  schedule_type: string
+  interval_days: number | null
+  season?: string | null
+  remind_enabled?: boolean | null
+}
+
+/** A row's four values exactly as templateDoc() stores them. */
+function rowValues(t: SuggestionRow): ProvenanceValues {
+  return {
+    priorityTier: t.priority_tier,
+    careType: t.care_type,
+    remindEnabled: t.remind_enabled ?? null,
+    schedule: { scheduleType: t.schedule_type, intervalDays: t.interval_days ?? null, season: seasonForTask(t) },
+  }
 }
 
 export interface CommitResult {
   /** Incoming tasks declined because this item already had a near-identical
    *  task from a DIFFERENT manual. Counted, never silent. */
   duplicatesSkipped?: number
+  /** Typical tasks retired because she chose Replace (PR D). */
+  typicalReplaced?: number
+  /** Manual tasks created beside a typical task because she chose Keep Both. */
+  typicalKeptBoth?: number
   chunks: number
   tasks: number
   matched: number
@@ -67,23 +138,121 @@ function priorityScoreFor(tier: string): number {
   return tier === "essential" ? 100 : tier === "recommended" ? 50 : 10
 }
 
+/** How long a commit claim is trusted before another attempt may take it over.
+ *  Longer than commitManualDraft's 120s timeout and the worker's attempt
+ *  deadline, so an attempt that is still alive is never displaced — and one
+ *  that died between claiming and committing stops blocking its own retry
+ *  instead of wedging the manual for good. */
+export const COMMIT_CLAIM_TTL_MS = 5 * 60 * 1000
+
+/** Another attempt holds the commit. Thrown rather than returned because every
+ *  caller must do something visible with it: the review says so, the worker
+ *  retries. */
+export class CommitInProgressError extends Error {
+  constructor(readonly heldBy: string) {
+    super("This manual is already being saved. Give it a moment and try again.")
+    this.name = "CommitInProgressError"
+  }
+}
+
+/** `parse.commitClaim` as stored — member-writable data, so it is read, never
+ *  cast: anything that is not {requestId: string, at: Timestamp} is no claim. */
+function readClaim(raw: unknown): { requestId: string; atMs: number } | null {
+  if (!raw || typeof raw !== "object") return null
+  const r = raw as { requestId?: unknown; at?: unknown }
+  if (typeof r.requestId !== "string" || !r.requestId) return null
+  return { requestId: r.requestId, atMs: r.at instanceof Timestamp ? r.at.toMillis() : 0 }
+}
+
+type ClaimOutcome =
+  | { kind: "claimed" }
+  | { kind: "already_committed"; result: CommitResult }
+  | { kind: "in_progress"; heldBy: string }
+
+/**
+ * Take exclusive ownership of this manual's commit, atomically.
+ *
+ * What this replaced was a plain read of `parse.committedRequestId` followed,
+ * hundreds of lines later, by a batch write of it. Two saves of the same review
+ * therefore both read "nothing committed yet" and both inserted every task, so
+ * the household saw each upkeep task twice (Codex review 2026-10-29, finding 2).
+ * Reading and stamping in one transaction is what makes "exactly one of us
+ * commits" true instead of merely likely.
+ *
+ * The claim expires on purpose: an attempt that dies after claiming must not
+ * wedge the manual, because silently losing a paid parse is worse than the
+ * duplicate this guards against.
+ */
+async function claimCommit(
+  db: Firestore,
+  manualRef: FirebaseFirestore.DocumentReference,
+  requestId: string,
+  nowMs: number,
+): Promise<ClaimOutcome> {
+  return db.runTransaction<ClaimOutcome>(async (tx) => {
+    const snap = await tx.get(manualRef)
+    if (snap.get("parse.committedRequestId") === requestId) {
+      return {
+        kind: "already_committed",
+        result: {
+          chunks: storedCount(snap.get("parse.summary.chunks")) ?? 0,
+          tasks: storedCount(snap.get("parse.summary.tasks")) ?? 0,
+          matched: 0,
+          inserted: 0,
+          flagged: 0,
+          deleted: 0,
+        },
+      }
+    }
+    const held = readClaim(snap.get("parse.commitClaim"))
+    if (held && nowMs - held.atMs < COMMIT_CLAIM_TTL_MS) return { kind: "in_progress", heldBy: held.requestId }
+    tx.set(manualRef, { parse: { commitClaim: { requestId, at: Timestamp.fromMillis(nowMs) } } }, { merge: true })
+    return { kind: "claimed" }
+  })
+}
+
+/** Hand the claim back so this request's own retry is not locked out for the
+ *  whole TTL. Only ever clears OUR claim — an attempt that took over after ours
+ *  expired keeps its own. */
+async function releaseCommitClaim(
+  db: Firestore,
+  manualRef: FirebaseFirestore.DocumentReference,
+  requestId: string,
+): Promise<void> {
+  try {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(manualRef)
+      if (readClaim(snap.get("parse.commitClaim"))?.requestId !== requestId) return
+      tx.set(manualRef, { parse: { commitClaim: null } }, { merge: true })
+    })
+  } catch (e) {
+    // The caller is already failing; a failed release only costs the TTL.
+    console.error(`[commitDraft] could not release commit claim on ${manualRef.path}:`, e)
+  }
+}
+
 export async function commitDraft(db: Firestore, input: CommitInput): Promise<CommitResult> {
-  const { homeId, manualId, item, requestId, chunks, now } = input
+  const { homeId, manualId, requestId, now } = input
   const manualRef = db.doc(`homes/${homeId}/manuals/${manualId}`)
 
-  // Idempotency: a redelivered task whose requestId already committed is a no-op.
-  const manualSnap = await manualRef.get()
-  const committed = manualSnap.get("parse.committedRequestId")
-  if (committed === requestId) {
-    return {
-      chunks: storedCount(manualSnap.get("parse.summary.chunks")) ?? 0,
-      tasks: storedCount(manualSnap.get("parse.summary.tasks")) ?? 0,
-      matched: 0,
-      inserted: 0,
-      flagged: 0,
-      deleted: 0,
-    }
+  const claim = await claimCommit(db, manualRef, requestId, now.getTime())
+  if (claim.kind === "already_committed") return claim.result
+  if (claim.kind === "in_progress") throw new CommitInProgressError(claim.heldBy)
+
+  try {
+    return await executeCommit(db, input, manualRef)
+  } catch (e) {
+    await releaseCommitClaim(db, manualRef, requestId)
+    throw e
   }
+}
+
+async function executeCommit(
+  db: Firestore,
+  input: CommitInput,
+  manualRef: FirebaseFirestore.DocumentReference,
+): Promise<CommitResult> {
+  const { homeId, manualId, item, requestId, chunks, now } = input
 
   // ── Apply the home's learned house rules + climate to the extracted rows,
   // BEFORE reconciliation (Phase B). Suppressed titles never become templates;
@@ -101,7 +270,14 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
       season: d.get("season") ?? null,
     }))
   const freezeRiskFalse = (await db.doc(`homes/${homeId}`).get()).get("freezeRisk") === false
-  const ruled = applyHouseRules(input.tasks, activeRules, { freezeRiskFalse })
+  // Each row carries its pre-rule self through applyHouseRules (which spreads
+  // the row), so provenance can tell a house rule's rewrite from the manual's
+  // value and from the reviewer's edit.
+  const ruled = applyHouseRules(
+    input.tasks.map((t) => ({ ...t, preRule: t as SuggestionRow })),
+    activeRules,
+    { freezeRiskFalse },
+  )
   const tasks = ruled.kept
 
   const nowTs = Timestamp.fromDate(now)
@@ -166,7 +342,44 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
 
   const batch = db.batch()
 
-  const templateDoc = (t: NormalizedTaskRow & { remind_enabled?: boolean | null }) => ({
+  /**
+   * Who set each of the four fields this commit writes, and the manual's
+   * suggestion for them (decision C, step 1 — shared/tasks/fieldProvenance.ts).
+   * Recorded only: what is WRITTEN is unchanged, so a re-scan still
+   * overwrites the task's values exactly as before. Per field:
+   *  - a house rule rewrote it (written ≠ the row before rules) → "system";
+   *  - the manual's suggestion is unknown → null (unknown);
+   *  - it is the manual's value → "manual";
+   *  - otherwise the reviewer changed it in the review → "user" (their uid).
+   */
+  const provenanceOf = (t: (typeof tasks)[number]): { fieldSources: FieldSources<Timestamp>; manualSuggestion?: ManualSuggestion<Timestamp> } => {
+    const written = rowValues(t)
+    const pre = rowValues(t.preRule)
+    const suggested =
+      t.manual_suggestion_row === undefined ? pre : t.manual_suggestion_row === null ? null : rowValues(t.manual_suggestion_row)
+    const fieldSources: Record<string, unknown> = {}
+    for (const f of PROVENANCE_FIELDS) {
+      const value = written[f]
+      fieldSources[f] = !sameValue(f, value, pre[f])
+        ? stampFor(f, { by: "system" }, "houseRule", value, nowTs)
+        : suggested === null
+          ? null
+          : sameValue(f, value, suggested[f])
+            ? stampFor(f, { by: "manual" }, "commitDraft", value, nowTs)
+            : input.reviewerUid
+              ? stampFor(f, { by: "user", uid: input.reviewerUid }, "parseReview", value, nowTs)
+              : null
+    }
+    // An unknown suggestion (a reviewed row with no draft counterpart) writes
+    // NO manualSuggestion, so a matched task keeps the one an earlier parse
+    // recorded — the manual's last known word is still the best we have. A
+    // new task gets null (unknown) at insert.
+    return suggested
+      ? { fieldSources: fieldSources as FieldSources<Timestamp>, manualSuggestion: { ...suggested, manualId, at: nowTs } }
+      : { fieldSources: fieldSources as FieldSources<Timestamp> }
+  }
+
+  const templateDoc = (t: (typeof tasks)[number]) => ({
     scopeType: "item_unit" as const,
     itemUnitId: item.itemUnitId,
     roomId: null,
@@ -217,13 +430,21 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
       windowDaysBefore: 7,
       windowDaysAfter: 14,
     },
+    ...provenanceOf(t),
     updatedAt: nowTs,
   })
+
+  /** Rows this commit actually writes that carry a typical-task choice. A
+   *  choice on a row that is NOT written (a house rule dropped it, or another
+   *  task suppresses it) does nothing: retiring the typical task then would
+   *  leave the item with neither. */
+  const chosenWritten: TypicalChoiceApplied[] = []
 
   // matches: UPDATE in place (keep instances), re-stamp externalKey, reset missedScans.
   for (const m of plan.matches) {
     const t = tasks[m.incomingIndex]
     batch.set(templatesCol.doc(m.existingId), templateDoc(t), { merge: true })
+    if (t.typical_choice) chosenWritten.push(t.typical_choice)
   }
 
   // Tasks this ITEM already has from OTHER manuals. Reconciliation above is
@@ -240,26 +461,30 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
     .where("itemUnitId", "==", item.itemUnitId)
     .where("deletedAt", "==", null)
     .get()
-  const otherTitles = otherSnap.docs
+  const others = otherSnap.docs
     .filter((d) => d.get("manualId") !== manualId)
-    .map((d) => String(d.get("title") ?? ""))
-    .filter(Boolean)
+    .map((d) => ({ id: d.id, title: String(d.get("title") ?? "") }))
+    .filter((o) => o.title)
 
-  const isCrossManualDuplicate = (title: string) =>
-    otherTitles.some((existingTitle) => titleSimilarity(title, existingTitle) >= TITLE_MATCH_THRESHOLD)
+  // A row she answered about (Replace or Keep Both) is not a duplicate of the
+  // typical task she answered about — she has seen both and said what she
+  // wants. Every other template still suppresses it exactly as before.
+  const isCrossManualDuplicate = (title: string, answeredTemplateId: string | null) =>
+    others.some((o) => o.id !== answeredTemplateId && titleSimilarity(title, o.title) >= TITLE_MATCH_THRESHOLD)
 
   // inserts: new template + (for recurring) an initial scheduled instance w/ denorm.
   let inserted = 0
   let duplicatesSkipped = 0
   for (const i of plan.inserts) {
     const t = tasks[i]
-    if (isCrossManualDuplicate(t.title)) {
+    if (isCrossManualDuplicate(t.title, t.typical_choice?.templateId ?? null)) {
       duplicatesSkipped++
       continue
     }
     const tplRef = templatesCol.doc()
-    batch.set(tplRef, { ...templateDoc(t), createdAt: nowTs, userModifiedAt: null, deletedAt: null })
+    batch.set(tplRef, { manualSuggestion: null, ...templateDoc(t), createdAt: nowTs, userModifiedAt: null, deletedAt: null })
     inserted++
+    if (t.typical_choice) chosenWritten.push(t.typical_choice)
     // Seasonal tasks anchor to their season (winterize → next fall), NOT the
     // parse date — else a winterize task lands "due today" in July. Unknown-season
     // seasonal tasks get no due-now instance (the template still exists; it can be
@@ -320,6 +545,56 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
     }
   }
 
+  // Replace (PR D), in THIS batch, so the manual's task and the typical task's
+  // retirement land together or not at all — never an item with neither.
+  //  - the template: inactive AND deleted. `deletedAt` is what stops it
+  //    suppressing this manual's task on every later re-read (the suppression
+  //    query above reads `deletedAt == null` and never looked at `isActive`);
+  //    `replacedByManualId` says why it went.
+  //  - its OPEN instances are soft-deleted; done ones stay, so her history
+  //    keeps them (getCompletionHistory reads the instances' own titles).
+  //  - its library key joins the item's `dismissedCare`, so the item page does
+  //    not offer the typical task again a moment later.
+  // Each write is conditional on the doc being unchanged since we read it: a
+  // completion landing in between fails the whole save (and says so) rather
+  // than soft-deleting an instance that has just been done.
+  let typicalReplaced = 0
+  let typicalKeptBoth = 0
+  const replacedIds = new Set<string>()
+  const dismissKeys = new Set<string>()
+  for (const c of chosenWritten) {
+    if (c.choice === "keep_both") {
+      typicalKeptBoth++
+      continue
+    }
+    if (replacedIds.has(c.templateId)) continue
+    replacedIds.add(c.templateId)
+    // Conditional on the snapshot commitManualDraft validated (same home,
+    // this item, a library task, not deleted): anything changed since, the
+    // template removed included, fails the whole batch and the save says so.
+    batch.update(
+      templatesCol.doc(c.templateId),
+      { isActive: false, deletedAt: nowTs, replacedByManualId: manualId, updatedAt: nowTs },
+      { lastUpdateTime: c.templateUpdateTime },
+    )
+    const inst = await instancesCol.where("taskTemplateId", "==", c.templateId).get()
+    for (const d of inst.docs) {
+      const status = d.get("status")
+      if ((status === "scheduled" || status === "snoozed") && d.get("deletedAt") == null) {
+        batch.update(d.ref, { deletedAt: nowTs, updatedAt: nowTs }, { lastUpdateTime: d.updateTime })
+      }
+    }
+    dismissKeys.add(c.libraryKey)
+    typicalReplaced++
+  }
+  // One item write for every key, however many were replaced.
+  if (dismissKeys.size > 0) {
+    batch.update(db.doc(`homes/${homeId}/items/${item.itemUnitId}`), {
+      dismissedCare: FieldValue.arrayUnion(...dismissKeys),
+      updatedAt: nowTs,
+    })
+  }
+
   // flags: increment missed_scans (keep the task).
   for (const f of plan.flags) {
     batch.set(templatesCol.doc(f.existingId), { missedScans: f.missedScans, updatedAt: nowTs }, { merge: true })
@@ -336,7 +611,9 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
     {
       parsedAt: nowTs,
       draft: null,
-      parse: { committedRequestId: requestId },
+      // The claim is released by the same write that records the commit, so
+      // there is no window where this manual is committed but still claimed.
+      parse: { committedRequestId: requestId, commitClaim: null },
       updatedAt: nowTs,
     },
     { merge: true }
@@ -357,6 +634,16 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
     await delBatch.commit()
   }
 
+  if (typicalReplaced > 0 || typicalKeptBoth > 0) {
+    console.info("[commitDraft] applied typical-task choices", {
+      homeId,
+      itemUnitId: item.itemUnitId,
+      manualId,
+      replaced: [...replacedIds],
+      typicalKeptBoth,
+    })
+  }
+
   if (duplicatesSkipped > 0) {
     console.info("[commitDraft] skipped cross-manual duplicates", {
       itemUnitId: item.itemUnitId,
@@ -371,6 +658,8 @@ export async function commitDraft(db: Firestore, input: CommitInput): Promise<Co
     matched: plan.matches.length,
     inserted,
     duplicatesSkipped,
+    typicalReplaced,
+    typicalKeptBoth,
     flagged: plan.flags.length,
     deleted: plan.deletes.length,
   }

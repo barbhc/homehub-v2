@@ -7,7 +7,7 @@ kept running untouched until the Phase 7 switch). **The plan is law:** read
 
 ## Stack
 React 19 + Vite 7 + Tailwind 4 (UI tree ported from v1 — **recreate zero screens**) ·
-Firebase: Auth, Firestore, Storage, Functions 2nd gen (Node 20), Cloud Tasks, Cloud Scheduler ·
+Firebase: Auth, Firestore, Storage, Functions 2nd gen (Node 22), Cloud Tasks, Cloud Scheduler ·
 Hosting: Firebase Hosting (default per plan; owner may revisit before cutover).
 
 ## Commands
@@ -48,14 +48,17 @@ npm run test:e2e:journey:emu   # walk the 5 core journeys with step screenshots
 ## Non-negotiables (full list + rationale in the implementation plan)
 1. One matcher: `titleSimilarity`/`TITLE_MATCH_THRESHOLD` imported from `shared/parse/parseCore`.
 2. Extraction = the `EXTRACTION_TOOL` call built by `buildExtractionRequest(model)` — always.
-   `tool_choice` is FORCED on every model that accepts it (Sonnet 5 — the default — and Haiku,
-   with `samplingParamsFor(model)`). Only models that 400 on forced tool use
-   (`rejectsForcedToolChoice`; in production, Opus 5.5, the gas/safety escalation) send the
-   same tool with `tool_choice: "auto"` + a steering system line, and a reply without the tool
-   call throws `NoToolCallError` (one retry) — never a text-JSON fallback. (Structured outputs
-   was tried for Opus: "compiled grammar is too large".) Either way the result must be the tool
-   call's `input`, and it must pass `runParse`'s `chunks`/`tasks` array guard before it is
-   normalized.
+   `tool_choice` is FORCED on every model that accepts it (Haiku, and the retired Sonnet 5 default,
+   with `samplingParamsFor(model)`). Models that 400 on forced tool use (`rejectsForcedToolChoice`;
+   in production BOTH parse models since 2026-12: Sonnet 5.5, the default, and Opus 5.5, the
+   gas/safety escalation) send the same tool with `tool_choice: "auto"` + a steering system line,
+   and a reply without the tool call throws `NoToolCallError`. Either way the result must be the tool call's `input`, and it
+   must pass the `chunks`/`tasks` array guard (`readExtraction`, called by `runParse`) before it
+   is normalized; a reply that fails it throws `MalformedExtractionError`. An unusable reply of
+   either kind gets ONE in-process retry (`MAX_EXTRACTION_CALLS`, in `parse/anthropic.ts`) —
+   never a text-JSON fallback, and never a lenient parse of a string the model garbled. The tool
+   schema stays permissive: `strict: true` (Sonnet 5, 2026-11-17) and structured outputs (Opus,
+   2026-09-23) both answer "compiled grammar is too large" for the full extraction shape.
 3. `planTaskReconciliation` stays pure; never delete completion-bearing tasks.
 4. Never commit breadcrumb/`_error` drafts.
 5. Prompt changes go through `scripts/parse-eval/run.ts` (unpiped) vs goldens BEFORE deploy.
@@ -179,7 +182,11 @@ any of the gates.
 **Deploy reality:** merging ships NOTHING. `ci.yml` is the only workflow — there
 is no deploy job. Hosting is a manual
 `npx firebase-tools deploy --only hosting --project homehub-2068d`, and the iOS
-shell loads the live site, so that push is what reaches testers. Always verify
+shell loads the live site, so that push is what reaches testers. The same command
+also publishes the landing site, https://homehubapp.web.app (hosting target
+`landing`, built from `public/beta.html` by `npm run build:landing`), so an edit
+to `/beta` reaches both links in one deploy; `--only hosting:app` or
+`--only hosting:landing` deploys one. Always verify
 by fetching the production bundle and grepping it, never by the deploy's exit
 code. The shell's build number never changes, so it is not evidence of anything.
 

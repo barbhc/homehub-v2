@@ -3,6 +3,7 @@ export {
   createCareNote,
   updateCareNote,
   deleteCareNote,
+  setCareNotePinned,
   getHomeNotes,
   promoteLegacyItemNote,
   clearLegacyItemNote,
@@ -59,6 +60,18 @@ export {
   type CompletionHistoryEntry,
   type TierChangeHistoryEntry,
 } from "./services/taskService"
+
+export {
+  readCompletionDetails,
+  hasCompletionDetails,
+  saveCompletionDetails,
+  completionSummary,
+  formatCost,
+  parseCost,
+  EMPTY_COMPLETION_DETAILS,
+  type CompletionDetails,
+  type CompletionWho,
+} from "./services/completionDetails"
 
 export {
   getScheduleRulesByTemplate,

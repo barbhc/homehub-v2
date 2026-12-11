@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync, readdirSync, statSync } from "node:fs"
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs"
 import { basename, resolve, join } from "node:path"
 
 /**
@@ -56,7 +56,10 @@ const RETIRED_COMPONENTS = [
   // HH-161: one reading indicator. The manual row's countdown bar ("~28 sec
   // remaining") was an ESTIMATE beside a read whose position the worker never
   // reports; the read is shown by the pill and the Upkeep card, honestly.
-  "ManualParseProgress", // -> ScanningLine in CareBlock + ParseTrayPill
+  "ManualParseProgress", // -> ScanningLine in CareBlock + the Items tab count (scanStatus)
+  // Owner 2026-11-20: nothing floats over a page. The read is a count on the
+  // Items tab and a line on the item's row (components/manuals/scanStatus.ts, ScanTray.tsx).
+  "ParseTrayPill",
   // #229's follow-up (2026-09-30): the pre-redesign item page's task area and
   // sidebar, exported by item-detail/index.ts and rendered by nothing. Their
   // jobs live in CareBlock (Upkeep), the task page and NotesSection now. The
@@ -69,6 +72,20 @@ const RETIRED_COMPONENTS = [
   "SidebarActions",         // desktop scroll-to sidebar -> DesktopItemDetail's own header
   "CompleteTaskPopover",    // -> the task page's check-off (RefinedTaskDetail)
   "TaskEditPopover",        // -> TaskEditSheet
+  // Before-sharing cleanup (owner, 2026-11-21): one place per thing.
+  "ServiceProvidersSection", // Settings' second providers list + form -> a link to /providers
+  "LevelUnlockBanner",       // "New features unlocked" on Home -> none
+  "RoomNotesLink",           // "+ Add a note" on every Items room heading -> House notes' "By room"
+  "HomeProfileOnboarding",   // OnboardingProfile's step form -> Settings → Home profile
+  // Home, next (owner, 2026-11-21; design/home-next.md): Home's five rows were
+  // Tasks' first five. Home now shows ONE task and what Tasks can't show.
+  "ThisWeekList",           // the week list on Home -> HomeSections' NextUp (one card) + the Tasks tab
+  "TimelyWarrantyLine",     // the warranty line under it -> HomeSections' Heads up
+  "RecallCard",             // the desktop recall rail -> HomeSections' Heads up
+  "AskModule",              // the Ask bar's three links to one page -> HomeSections' AskField
+  // The settings menu (owner, 2026-11-21; design/settings-your-home.md, audit
+  // finding 11): everyone gets the derived level, so there is nothing to pick.
+  "InterfaceLevelSection",  // Settings' Simple / Standard / Advanced picker -> none
 ]
 
 /** Pages that were whole retired flows. None may exist or be routed. */
@@ -81,13 +98,19 @@ const RETIRED_PAGES = [
   "CarePage",      // /care -> Tasks (/maintenance)
   "SchedulePage",  // /schedule -> Tasks (/maintenance)
   "CleaningPage",  // /cleaning -> Clean (/clean)
+  // Before-sharing cleanup (owner, 2026-11-21): both routes now redirect to /home.
+  "OnboardingProfile", // /onboarding/profile, five skippable steps -> Settings → Home profile
+  "SampleHome",        // /sample, the pre-round-18 sample home -> none
 ]
 
 /** Their paths: nothing may route them again, whatever the component is called. */
 const RETIRED_ROUTES = ["/faq", "/tasks", "/care", "/schedule", "/cleaning"]
 
-/** Wizard steps that no longer have a screen. */
-const RETIRED_STEPS = ["plan", "purchase"]
+/** Wizard steps that no longer have a screen. `parsing` and `review` joined
+ *  the list on 2026-10-29: nothing had written them since the wizard stopped
+ *  waiting on the parse, but the union still offered them, which is what made
+ *  the dead resume branch below look live. */
+const RETIRED_STEPS = ["plan", "purchase", "parsing", "review"]
 
 function walk(dir: string): string[] {
   const out: string[] = []
@@ -149,6 +172,11 @@ describe("the add-item flow has one way in and no way into an old screen", () =>
     }
   })
 
+  it("sends /sample and /onboarding/profile to Home (owner, 2026-11-21)", () => {
+    expect(app.text).toContain('<Route path="/sample" element={<Navigate to="/home" replace />} />')
+    expect(app.text).toContain('<Route path="/onboarding/profile" element={<Navigate to="/home" replace />} />')
+  })
+
   it("has no /setup route — that was a second, retired wizard", () => {
     expect(app.text).not.toMatch(/path=":id\/setup"/)
   })
@@ -160,12 +188,19 @@ describe("the add-item flow has one way in and no way into an old screen", () =>
     expect(app.text).toContain('path="/tasks/:taskInstanceId"')
   })
 
-  it("only SmartAddItem creates items, so there is one add flow to keep honest", () => {
+  it("only SmartAddItem and Home's appliance chips create items — two known ways in, nothing else", () => {
+    // The second one is deliberate (design/day-one-home.md, owner 2026-11-19):
+    // a tap on "Furnace" adds an item with no label, its typical care, and the
+    // label later. Any third creator is a new add flow and needs the same review.
+    // Since before-friends B2 both of Home's "What's in your home?" cards (the
+    // empty-Home card and the appliances card) make that item through one
+    // helper, createApplianceItem in dayOneData.ts.
     const creators = sources
       .filter((s) => /\bcreateItemUnit\s*\(/.test(s.text))
       .map((s) => s.path)
       .filter((p) => !p.includes("/services/") && !p.includes("/hooks/") && !p.includes("/modules/"))
-    expect(creators).toEqual(["src/pages/SmartAddItem.tsx"])
+      .sort()
+    expect(creators).toEqual(["src/components/home/dayOneData.ts", "src/pages/SmartAddItem.tsx"])
   })
 })
 
@@ -201,18 +236,52 @@ describe("a saved wizard session cannot resume into a deleted screen", () => {
   it("does not offer a retired step in its type", () => {
     const type = wizard.text.slice(
       wizard.text.indexOf("export type WizardStep"),
-      wizard.text.indexOf("const RETIRED_STEPS"),
+      wizard.text.indexOf("export const PAST_THE_WIZARD"),
     )
     for (const step of RETIRED_STEPS) {
       expect(type, `WizardStep still offers "${step}"`).not.toContain(`"${step}"`)
     }
   })
 
-  it("normalises a stored retired step forward instead of trusting it", () => {
-    // The failure this prevents is invisible in a fresh install: the session
-    // lives in localStorage, so only someone who used the app BEFORE the
-    // rebuild hits it — which is exactly the beta testers.
-    expect(wizard.text).toMatch(/RETIRED_STEPS\.has\([^)]*\)\s*\?\s*"manual"/)
+  it("never resolves a stored step to a wizard screen", () => {
+    // This assertion is the INVERSE of the one it replaces, because the one it
+    // replaces pinned a bug. It required
+    //   RETIRED_STEPS.has(step) ? "manual"
+    // — resolving a retired step forward on read — which is precisely what
+    // made SmartAddItem's "send this session to its item page" branch dead
+    // code: the step it tested for had already been rewritten. The user saw
+    // "Add the manual" again for an item whose manual was attached, and the
+    // guard reported green. (Codex review 2026-10-29, finding 11.)
+    //
+    // A step is now CLASSIFIED, never rewritten, by resumeTarget().
+    expect(wizard.text).not.toMatch(/RETIRED_STEPS/)
+    expect(wizard.text).toMatch(/export function resumeTarget/)
+    expect(wizard.text).toMatch(/return \{ at: "item" \}/)
+  })
+
+  it("the resume decision lives in exactly one place", () => {
+    // Resolving a step and testing for it were two halves of one decision in
+    // two files, and they disagreed for months. Nothing that reads the wizard
+    // session may classify a step again.
+    //
+    // Scoped to session readers on purpose: a first pass matched any `===
+    // "review"` in the app and flagged TaskCleanupSweep's own unrelated phase
+    // machine. A guard that reports innocent files teaches people to ignore it.
+    const readers = sources.filter(
+      (s) => !s.path.endsWith("src/lib/wizardSession.ts") && /from "@\/lib\/wizardSession"/.test(s.text),
+    )
+    expect(readers.length, "no file reads the wizard session — this guard has nothing to check").toBeGreaterThan(0)
+    const classifying = readers
+      .filter((s) => RETIRED_STEPS.some((step) => new RegExp(`===\\s*"${step}"|"${step}"\\s*===`).test(s.text)))
+      .map((s) => s.path)
+    expect(classifying, "a retired step is being tested for outside wizardSession.ts").toEqual([])
+  })
+
+  it("the behaviour itself is pinned, not just the source text", () => {
+    // The real guard: a text match cannot tell a rule from its inverse, which
+    // is how the assertion above shipped backwards.
+    expect(sources.map((s) => s.path)).not.toContain("src/lib/wizardSession.test.ts")
+    expect(existsSync(join(SRC, "lib/wizardSession.test.ts"))).toBe(true)
   })
 })
 
@@ -255,3 +324,76 @@ describe("the manual step is one component, not two that drift", () => {
     expect(offenders).toEqual([])
   })
 })
+
+describe("Clean and Warranties are views, not pages (design/tasks-items-views.md)", () => {
+  const app = sources.find((s) => s.path === "src/App.tsx")!.text
+
+  it("App routes /clean and /warranties only through the redirects, and lazy-loads neither old page", () => {
+    expect(app).toContain("{viewRedirectRoutes()}")
+    expect(app).not.toMatch(/import\("@\/pages\/(DeepClean|WarrantiesPage)"\)/)
+    expect(app).not.toMatch(/path="\/(clean|warranties)" element/)
+  })
+
+  it("nothing links to the old addresses", () => {
+    // Home's files were rebuilt in a parallel branch and briefly allowed here;
+    // Home now uses WARRANTIES_PATH, so there are no exceptions.
+    const offenders = sources
+      .filter((s) => s.path !== "src/lib/viewRedirects.ts")
+      .filter((s) => /["'`]\/(clean|warranties)["'`?]/.test(s.text))
+      .map((s) => s.path)
+    expect(offenders).toEqual([])
+  })
+})
+
+describe("Settings is a menu, and what left it has one address (design/settings-your-home.md)", () => {
+  const app = sources.find((s) => s.path === "src/App.tsx")!.text
+
+  it("App routes the menu and its pages, Rooms under Items and own tasks under Tasks", () => {
+    expect(app).toContain('<Route path="/settings" element={<Settings />} />')
+    expect(app).toContain('<Route path="/settings/:pane" element={<Settings />} />')
+    expect(app).toContain('<Route path="/maintenance/custom" element={<OwnTasksPage />} />')
+    // `rooms` is named before `:id`, or /inventory/rooms would open as an item.
+    // (Full paths since the iPhone Duo's pair layout made /inventory's children
+    // siblings, docs/duo/iphone-duo-spec-r2r3.md 2.5; src/routes.test.tsx
+    // renders /inventory/rooms and pins that it opens RoomsPage.)
+    expect(app.indexOf('<Route path="/inventory/rooms" element={<RoomsPage />} />')).toBeGreaterThan(-1)
+    expect(app.indexOf('<Route path="/inventory/rooms" element={<RoomsPage />} />')).toBeLessThan(app.indexOf('<Route path="/inventory/:id" element={<InventoryDetail />} />'))
+  })
+
+  it("Your week and Your reminders are parked: kept as files, routed by nothing", () => {
+    for (const page of ["YourWeek", "YourReminders"]) {
+      expect(existsSync(join(SRC, "pages", `${page}.tsx`)), `${page}.tsx is kept`).toBe(true)
+      expect(app, `App.tsx routes ${page}`).not.toMatch(new RegExp(`<${page}\\b`))
+      expect(app, `App.tsx loads ${page}`).not.toContain(`@/pages/${page}"`)
+      const importers = sources
+        .filter((s) => new RegExp(`import[^\\n]*["'\`]@/pages/${page}["'\`]|import\\(["'\`]@/pages/${page}["'\`]\\)`).test(s.text))
+        .map((s) => s.path)
+      expect(importers, `${page} is parked but imported by: ${importers.join(", ")}`).toEqual([])
+    }
+    expect(app).not.toMatch(/path="\/(week|reminders)" element/)
+  })
+
+  it("nothing links to an anchor of the old one-page Settings", () => {
+    // The anchors still land (settingsHashRedirect), but the app itself names
+    // each page by its address, through lib/settingsPaths.
+    const offenders = sources
+      .filter((s) => /["'`]\/settings#/.test(s.text))
+      .map((s) => s.path)
+    expect(offenders).toEqual([])
+  })
+
+  it("nothing reads or writes the stored interface choice (Simple / Standard / Advanced)", () => {
+    // Comments are stripped, so the note in useUserLevel saying nothing reads
+    // the old keys does not count as reading them.
+    const readers = sources
+      .filter((s) => /homehub:interface-level|interface_level|InterfaceOverride|interfaceLevel|useInterfaceLevelSync/.test(s.text))
+      .map((s) => s.path)
+    expect(readers).toEqual([])
+  })
+
+  it("Settings.tsx is the shell, not the page it used to be", () => {
+    const settings = readFileSync(join(SRC, "pages", "Settings.tsx"), "utf8")
+    expect(settings.split("\n").length).toBeLessThan(150)
+  })
+})
+

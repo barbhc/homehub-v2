@@ -352,6 +352,9 @@ const S = {
   ...(await lib("push/sendPush")),
   ...(await lib("media/proxyPdf")),
   ...(await lib("ai/ocr")),
+  ...(await lib("guides/requestGuide")),
+  ...(await lib("guides/reportGuideStep")),
+  ...(await lib("guides/guideWorker")),
 }
 
 /** The payloads the app actually sends (src/ call sites), plus the same with
@@ -398,6 +401,12 @@ const VALID = [
   ["FindManualRequest", [{ brand: "GE", model: "CGS750P2M3S1" }]],
   ["SendTestPushRequest", [null, undefined, {}]],
   ["OcrRequest", [{ image: "/9j/4AAQSkZJRgABAQ==", mediaType: "image/jpeg" }, { image: "data:image/png;base64,iVBORw0KGgo=" }, { image: "AAAA", mediaType: "image/heic" }]],
+  ["RequestGuideRequest", [{ homeId: "h1", templateId: "t1" }]],
+  ["ReportGuideStepRequest", [
+    { homeId: "h1", templateId: "t1", stepId: "menu" },
+    { homeId: "h1", templateId: "t1", stepId: "fill-2", note: "My machine has no lever" },
+  ]],
+  ["GuideTaskPayloadSchema", [{ homeId: "h1", templateId: "t1", jobId: "0b6f4b8e-3a8c-4d0e-9a51-6f1c2d3e4f50" }]],
   ["ProxyPdfQuery", [
     { url: "https://firebasestorage.googleapis.com/v0/b/homehub-2068d.firebasestorage.app/o/homes%2Fh1%2Fmanuals%2Fm.pdf?alt=media&token=abc" },
     { url: "https://media3.bosch-home.com/Documents/manual.pdf", v: "2" },
@@ -428,10 +437,10 @@ test("census: every onCall / onRequest / onTaskDispatched export parses its inpu
     for (const m of src.matchAll(/export const (\w+) = on(Call|Request|TaskDispatched)\(/g)) {
       const rest = src.slice(m.index + m[0].length)
       const body = rest.slice(0, rest.search(/\nexport |$/))
-      handlers.push({ name: m[1], kind: m[2], parses: /parseCallableInput\(|parseHttpInput\(|parseTaskPayload\(|handleCompleteTask\(/.test(body) })
+      handlers.push({ name: m[1], kind: m[2], parses: /parseCallableInput\(|parseHttpInput\(|parseTaskPayload\(|parseGuideTaskPayload\(|handleCompleteTask\(/.test(body) })
     }
   }
-  assert.equal(handlers.length, 21, handlers.map((h) => h.name).join(", "))
+  assert.equal(handlers.length, 24, handlers.map((h) => h.name).join(", "))
   const skipped = handlers.filter((h) => !h.parses).map((h) => h.name)
   assert.deepEqual(skipped, [], "a handler that destructures its input without a schema")
 })
@@ -520,6 +529,18 @@ test("commitManualDraft: a real reviewed draft parses — and normalizes to EXAC
   assert.equal(parsed.data.tasks[0].last_done_on, "2026-09-01")
 })
 
+test("commitManualDraft: the reviewer's season survives validation; null or absent reads as none", () => {
+  const sent = reviewedDraft()
+  sent.tasks.push({ ...sent.tasks[0], title: "Second row", season: null })
+  sent.tasks[0].season = "fall"
+  const parsed = CommitManualDraftRequest.safeParse(sent)
+  assert.equal(parsed.success, true, JSON.stringify(parsed.error?.issues?.slice(0, 3)))
+  assert.equal(parsed.data.tasks[0].season, "fall", "zod used to strip it")
+  assert.equal(parsed.data.tasks.at(-1).season, undefined)
+  const absent = CommitManualDraftRequest.safeParse(reviewedDraft())
+  assert.equal(absent.data.tasks[0].season, undefined)
+})
+
 test("commitManualDraft: a model glitch in page metadata drops that metadata, not the whole reviewed save", () => {
   const sent = reviewedDraft()
   sent.tasks[0].diagram_pages = [{ page: "22", caption: null }]
@@ -540,6 +561,7 @@ test("commitManualDraft: anything the review sheet cannot produce is refused", (
     ["missing chunk content", (d) => delete d.chunks[0].content],
     ["nested scenario garbage", (d) => (d.chunks[0].scenarios = [{ condition: 1 }])],
     ["slash in manualId", (d) => (d.manualId = "m1/chunks/x")],
+    ["a season the review never offers", (d) => (d.tasks[0].season = "autumn")],
   ]) {
     const d = structuredClone(base)
     mutate(d)

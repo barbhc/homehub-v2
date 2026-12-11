@@ -16,6 +16,7 @@ import { groundInText } from "../../../../shared/products/groundExtraction.js"
 import { defineSecret } from "firebase-functions/params"
 import { getFirestore } from "firebase-admin/firestore"
 import { makeCallClaudeText, type CallClaudeText } from "./claude.js"
+import { MODEL_HAIKU } from "../../../../shared/parse/modelParams.js"
 import { requireAnyMembership } from "../lib/membership.js"
 import { chargeAiQuota } from "../lib/quota.js"
 import { z } from "zod"
@@ -25,11 +26,11 @@ import { visionFullText } from "../lib/externalResponses.js"
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY")
 const GOOGLE_VISION_API_KEY = defineSecret("GOOGLE_VISION_API_KEY")
 const REGION = "us-central1"
-// Haiku 4.5 (multimodal) — same model alias for both the text parse and
+// Claude Haiku (multimodal; MODEL_HAIKU) — same model alias for both the text parse and
 // the image fallback keeps cost and behavior consistent. The previous
 // claude-3-5-haiku-20241022 was RETIRED by Anthropic — every OCR call 404'd
 // at the API and surfaced as "label reader is having trouble".
-const OCR_MODEL = "claude-haiku-4-5"
+const OCR_MODEL = MODEL_HAIKU
 // Anthropic rejects images over ~5MB binary (~6.7MB base64); the client sends
 // ~1600px JPEGs (100s of KB), so hitting this means an unpatched client.
 const MAX_FALLBACK_BASE64 = 6_500_000
@@ -127,7 +128,7 @@ function parseExtraction(content: string): Extraction {
  *  wrapper can degrade to raw-text-only. */
 export async function runOcrExtract(callClaude: CallClaudeText, text: string): Promise<Extraction> {
   if (!text.trim()) return EMPTY_EXTRACTION
-  const content = await callClaude({ model: OCR_MODEL, maxTokens: 400, content: [{ type: "text", text: buildPrompt(text) }] })
+  const content = await callClaude({ model: OCR_MODEL, maxTokens: 600, content: [{ type: "text", text: buildPrompt(text) }] })
   return groundInText(parseExtraction(content), text)
 }
 
@@ -141,7 +142,7 @@ export async function runOcrImageExtract(
 ): Promise<Extraction> {
   const content = await callClaude({
     model: OCR_MODEL,
-    maxTokens: 400,
+    maxTokens: 600,
     content: [
       { type: "image", source: { type: "base64", media_type: mediaType, data: base64 } },
       { type: "text", text: buildImagePrompt() },

@@ -29,6 +29,8 @@ vi.mock("@/modules/care", async () => {
     computeNextDueDate: dates.computeNextDueDate,
   }
 })
+// The task page names the signed-in person ("You") when a member has no name.
+vi.mock("@/modules/auth", () => ({ useAuth: () => ({ user: { id: "uid-me", email: "me@example.com", user_metadata: {} }, loading: false }) }))
 vi.mock("@/modules/home", () => {
   const ctx = { home: { home_id: "home-1", name: "Home" } }
   return {
@@ -36,6 +38,8 @@ vi.mock("@/modules/home", () => {
     getHomeMembers: vi.fn(async () => ({ data: [], error: null })),
   }
 })
+// The reminder switch reads the notification style (no AuthProvider here); these tests use the default style.
+vi.mock("@/hooks/usePushMode", () => ({ usePushMode: () => ({ mode: "curated+essential" }) }))
 vi.mock("@/modules/knowledge", () => ({ getManualsByItem: vi.fn(async () => ({ data: [], error: null })) }))
 vi.mock("@/hooks/useManualManagement", () => ({ resolveManualUrl: vi.fn() }))
 vi.mock("@/components/care/TaskFeedbackSheet", () => ({ TaskFeedbackSheet: () => null }))
@@ -52,7 +56,7 @@ const { default: TaskDetail } = await import("./TaskDetail")
 const detail = (id: string, title: string) => ({
   taskInstanceId: id, taskTemplateId: `tpl-${id}`, title, tier: "essential", careType: "maintenance",
   justification: null, estimatedMinutes: 10, dueDate: "2026-09-29", assignedTo: null, notes: null,
-  steps: null, supplies: [], scheduleType: "monthly", intervalDays: null, neverCompleted: false,
+  steps: null, supplies: [], scheduleType: "monthly", intervalDays: null, neverCompleted: false, lastCompletion: null,
   manualPage: null, itemUnitId: null, itemName: null, roomName: null,
   schedule: { scheduleType: "monthly", intervalDays: null, season: null }, remindEnabled: null,
 })

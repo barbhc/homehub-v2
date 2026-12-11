@@ -50,12 +50,15 @@ env:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04 (seen 2026-11-17) and the pinned
+    # Playwright 1.59.1 cannot install browsers there. Playwright stays pinned for
+    # baseline comparability, so the image is pinned instead. Revisit together.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx tsc -b
@@ -117,7 +120,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run typecheck
 
@@ -125,12 +128,15 @@ jobs:
   # end-to-end (auth + home so far, growing per migrated module). Needs Java (the
   # Firestore emulator) + firebase-tools + a browser for the e2e.
   emulator:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04 (seen 2026-11-17) and the pinned
+    # Playwright 1.59.1 cannot install browsers there. Playwright stays pinned for
+    # baseline comparability, so the image is pinned instead. Revisit together.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - uses: actions/setup-java@v4
         with:
@@ -183,6 +189,11 @@ jobs:
         run: npm run test:rules:emu
       - name: Parse-worker integration tests
         run: npm run test:worker:emu
+      # The legacy-Storage migration (docs/storage-legacy-migration.md): dry run,
+      # interrupted + resumed apply, rollback, and the app's own read paths after
+      # it — Auth + Firestore + Storage emulators, demo-homehub (the client pins it).
+      - name: Storage legacy-migration tests
+        run: npm run test:migration:emu
 
       # ONE emulator boot for all three browser suites. They used to be three
       # separate `emulators:exec` invocations, each paying a fresh JVM start.

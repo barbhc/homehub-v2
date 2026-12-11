@@ -67,7 +67,7 @@ export const PAGES: Setup[] = [
     name: "home",
     open: async (page) => {
       await gotoStable(page, "/home")
-      // Home opens with the first task's row expanded (Mark done / Snooze / See details).
+      // Home opens with the first task's row open as the task card (Mark done / Snooze / arrow).
       await page.getByRole("button", { name: "Mark done" }).filter(visible).first().waitFor({ timeout: 20_000 })
     },
   },
@@ -83,7 +83,7 @@ export const PAGES: Setup[] = [
     open: async (page) => {
       await gotoStable(page, "/maintenance")
       await page.getByText(TASK_TITLE).filter(visible).first().click()
-      await page.getByRole("button", { name: /View full guide/ }).filter(visible).first().click()
+      await page.getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
       await page.waitForURL(/\/tasks\//, { timeout: 15_000 })
       await page.getByRole("button", { name: /Tune this task/ }).waitFor({ state: "visible", timeout: 20_000 })
     },
@@ -132,20 +132,27 @@ export const PAGES: Setup[] = [
   {
     name: "settings",
     open: async (page) => {
+      // The menu (design/settings-your-home.md). Its rows' values are read on
+      // their own; audit the page once the slow ones (the providers and
+      // members counts) are in, or the run judges whichever half arrived.
       await gotoStable(page, "/settings")
       await page.getByText(/appearance/i).filter(visible).first().waitFor({ timeout: 20_000 })
-      // The sections load independently; audit the page once the slow ones
-      // (rooms, providers, manuals) are in, or the run judges whichever half
-      // happened to arrive.
-      for (const ready of ["Living Room", "Sears Appliance Repair", "Carrier Infinity Furnace"]) {
+      for (const ready of [/\d+ saved/, "Just you", "E2E Test Home"]) {
         await page.getByText(ready).filter(visible).first().waitFor({ timeout: 20_000 })
       }
     },
   },
   ...(
     [
-      ["your week", "/week", /week/i],
-      ["reminders", "/reminders", /reminder/i],
+      // Your week and Your reminders are parked (their addresses redirect), so
+      // they are no longer judged. In their place: the pages Settings' rows
+      // open, and the two that left Settings for Items and Tasks.
+      ["your home", "/your-home", /In a pinch/i],
+      ["notifications", "/settings/notifications", /Notifications/],
+      ["task level", "/settings/task-level", /Recommended too/],
+      ["members", "/settings/members", /E2E Tester/],
+      ["rooms", "/inventory/rooms", /Living Room/],
+      ["your own tasks", "/maintenance/custom", /Shows in/],
       ["providers", "/providers", /Ace Heating & Air/],
 
       ["notes", "/inventory/notes", /note/i],
@@ -160,16 +167,17 @@ export const PAGES: Setup[] = [
   {
     name: "deep clean",
     open: async (page) => {
-      await gotoStable(page, "/clean")
-      // The hub's "This week" rows load after the guides; judge them too.
-      await page.getByRole("button", { name: /Mark done/ }).filter(visible).first().waitFor({ timeout: 20_000 })
+      // Tasks → Cleaning (design/tasks-items-views.md). Its old "This week"
+      // rows are gone; the guides load after the hero, so wait for one.
+      await gotoStable(page, "/maintenance?view=cleaning")
+      await page.getByText("Clean the Bosch 800 Series Dishwasher").filter(visible).first().waitFor({ timeout: 20_000 })
     },
   },
   ...([false, true] as const).map((session): Setup => ({
     // Deep Clean's setup (rooms, time budget), then the session checklist.
     name: session ? "deep clean session" : "deep clean setup",
     open: async (page) => {
-      await gotoStable(page, "/clean")
+      await gotoStable(page, "/maintenance?view=cleaning")
       await page.getByRole("button", { name: /Start cleaning/ }).filter(visible).first().click()
       await page.getByRole("button", { name: "Whole Home" }).filter(visible).first().waitFor({ timeout: 20_000 })
       if (session) {
@@ -223,7 +231,7 @@ export const PAGES: Setup[] = [
   // seeded emulator cannot reach on demand: the shared failure states — most
   // pages answer an offline read from cache, so InlineError's "Try again" is
   // never on screen — the add wizard's identify step, and lookup suggestions.
-  ...(["load-states", "identify-appliance-filled", "item-suggestions-two"] as const).map((id): Setup => ({
+  ...(["load-states", "codex-failure-lines", "identify-appliance-filled", "item-suggestions-two"] as const).map((id): Setup => ({
     name: `preview: ${id}`,
     open: async (page) => {
       await gotoStable(page, "/__preview")

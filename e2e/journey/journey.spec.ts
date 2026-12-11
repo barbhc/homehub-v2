@@ -108,48 +108,102 @@ async function signInSeeded(page: Page) {
 
 test.describe("journey walks", () => {
   test("J1 — onboarding: brand-new person to first item", async ({ page }) => {
+    // The first list is THIS MONTH's, so the walk pins the page clock to the
+    // approved mock's day (Wed 18 Nov 2026) to assert the mock's rows in any
+    // month — with setFixedTime (not install), so timers keep running.
+    await page.clock.setFixedTime(new Date("2026-11-18T10:00:00"))
     await page.goto("/")
-    await snap(page, "J1", "landing", "Marketing page: hero copy, Get started, Sign in — no errors",
-      page.getByRole("heading", { name: /Everything your home needs/i }).first())
+    await snap(page, "J1", "landing", "Marketing page: hero copy and one Get started button (no email box), Sign in top right — no errors",
+      page.getByRole("heading", { name: /See what your home needs this month/i }).first())
 
+    // account-after-list (design/account-after-list.md): Get started goes
+    // straight to the zip. No account, no invite code — and nothing is written
+    // until "Keep your list" makes the account.
+    await page.getByRole("link", { name: "Get started" }).first().click()
+    const zipField = page.getByLabel("Zip code")
+    await expect(zipField.filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByLabel(/invite code/i)).toHaveCount(0)
+    await snap(page, "J1", "zip", "Step 1 of 3, signed out: Where's home? — one line on why, five digits only, 'never your street', Skip for now; no invite-code field",
+      zipField)
+    await zipField.fill("94110")
+    await page.getByRole("button", { name: /^Continue$/ }).click()
+
+    // Step 2: only the facts that change this month's list, each with its source.
+    await expect(page.getByText("94110 · San Francisco County")).toBeVisible({ timeout: 20_000 })
+    const freeze = page.getByRole("listitem").filter({ hasText: "Pipes rarely freeze here" })
+    await expect(freeze).toContainText("A typical winter's coldest night is 35 to 40°F.")
+    await expect(page.getByText("FEMA risk index for San Francisco County.")).toBeVisible()
+    // must-be-true 5: one tap, with Undo.
+    await freeze.getByRole("button", { name: "Not true here" }).click()
+    await expect(page.getByText("You changed this. Winterizing stays on.")).toBeVisible()
+    await page.getByRole("button", { name: "Undo" }).click()
+    await expect(page.getByText("Pipes rarely freeze here")).toBeVisible()
+    await page.getByRole("radio", { name: /Condo/ }).click()
+    await snap(page, "J1", "area", "Step 2 of 3: 94110 · San Francisco County — 'Pipes rarely freeze here' (USDA 10b) and 'Earthquake risk is high' (FEMA), each with Not true here; Condo picked",
+      page.getByText("What your area means for upkeep"))
+    await page.getByRole("button", { name: "See this month" }).click()
+
+    // Step 3: the mock's three rows; nothing is saved until Add.
+    await expect(page.getByText("Worth doing this month")).toBeVisible({ timeout: 20_000 })
+    const rows = page.getByTestId("first-list-row")
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText("Test the smoke alarms")
+    await expect(rows.nth(1)).toContainText("Replace the air filter")
+    await expect(rows.nth(2)).toContainText("Check the water heater's quake straps")
+    await expect(page.getByTestId("not-on-your-list")).toContainText("Winterizing: it rarely freezes here.")
+    await rows.nth(2).getByRole("radio", { name: "Yes" }).click()
+    await snap(page, "J1", "first-list", "Step 3 of 3: Worth doing this month — alarms ✓, air filter asks, quake straps answered Yes; 'Not on your list' names winterizing and the roof; '2 picked, not added yet'; Add 2 tasks",
+      page.getByRole("button", { name: "Add 2 tasks" }))
+    await page.getByRole("button", { name: "Add 2 tasks" }).click()
+
+    // Keep your list: the account ask, over the list it saves.
+    const sheet = page.getByTestId("keep-list-sheet")
+    await expect(sheet.getByRole("heading", { name: "Keep your list" })).toBeVisible({ timeout: 10_000 })
+    await expect(sheet.getByRole("button", { name: "Continue with Apple" })).toBeVisible()
+    await snap(page, "J1", "keep-your-list", "Keep your list sheet over the list: 'Make a free account to save these 2 tasks.' — Continue with Apple, Continue with email, Terms line",
+      sheet.getByRole("button", { name: "Continue with email" }), { viewportOnly: true })
+    await sheet.getByRole("button", { name: "Continue with email" }).click()
     // Fresh account every run — the emulator is cleared+seeded per invocation,
     // and a unique address keeps re-runs against a warm emulator honest too.
     const email = `journey-${Date.now()}@homehub.test`
-    await page.goto("/signup")
-    await snap(page, "J1", "signup", "Auth card in create-account mode: email+password, Apple, magic link",
-      page.getByRole("button", { name: /^create account$/i }).first())
-    await page.locator('input[type="email"]').fill(email)
-    await page.locator('input[type="password"]').fill("JourneyWalk!2026")
-    await page.getByRole("button", { name: /^create account$/i }).click()
+    await sheet.getByLabel("Email").fill(email)
+    await sheet.getByLabel("Password", { exact: true }).fill("JourneyWalk!2026")
+    await expect(sheet.getByLabel(/name/i)).toHaveCount(0)
+    await snap(page, "J1", "keep-email", "Email in the same sheet: Other ways, Email, Password (no name field), Create account, 'Already have an account? Sign in'",
+      sheet.getByRole("button", { name: "Create account" }), { viewportOnly: true })
+    await sheet.getByRole("button", { name: "Create account" }).click()
 
-    // First landing signed-in with no home → "Set up your home".
-    await expect(page.getByText("Set up your home").filter(visible).first()).toBeVisible({ timeout: 20_000 })
-    await snap(page, "J1", "home-setup", "Set up your home: name field, no invite-code field (the seed turns the gate OFF; a missing flag would now mean ON)")
-    await page.getByPlaceholder(/My House, Downtown Apartment/).fill("Journey Test Home")
-    await page.getByRole("button", { name: /^Continue$/ }).click()
-
-    // Home profile (5 questions, skippable) follows; honor the skip path.
-    await page
-      .waitForURL(/\/onboarding\/profile/, { timeout: 10_000 })
-      .then(async () => {
-        await snap(page, "J1", "profile", "Home profile questions — every one skippable ('Suggest, never assume')",
-          page.getByRole("button", { name: /skip for now/i }).first())
-        await page.getByRole("button", { name: /skip for now/i }).click()
-      })
-      .catch(() => {/* profile step not offered — fine, the funnel continues */})
-
-    // HH-93: finishing (or skipping) the profile no longer drops you into the
-    // add form — it ASKS. Both doors are real; this walk takes the first.
-    const fork = page.getByText("Your home profile is set").filter(visible).first()
-    await expect(fork).toBeVisible({ timeout: 20_000 })
-    await snap(page, "J1", "profile-done", "Where next? — 'Add your first item' or 'Take me to my home page' (asked, not assumed)", fork)
-    await page.getByRole("link", { name: /Add your first item/i }).filter(visible).first().click()
-    await page.waitForURL(/\/inventory\/add/, { timeout: 20_000 })
+    // must-be-true 11 + D8's Home fix: the tasks are on This week the same
+    // day. The next step (design/day-one-home.md) is "What's in your home?" —
+    // a tap shows care and writes nothing; the label is its second way in,
+    // and the camera opens only on tap.
+    await page.waitForURL(/\/home/, { timeout: 20_000 })
+    // Home, next (design/home-next.md): the first task as Next up, the other one
+    // tap away in Tasks ("1 more this week"), each task's next round under
+    // Coming up, In a pinch asking for the basics.
+    await expect(page.getByTestId("next-up-title").filter(visible).first()).toHaveText("Test the smoke alarms", { timeout: 20_000 })
+    await expect(page.getByRole("link", { name: /1 more this week/ }).filter(visible)).toBeVisible()
+    await expect(page.getByText("Let's set up your home")).toHaveCount(0)
+    // A home with tasks is not the empty-Home card's (before-friends mock 1).
+    await expect(page.getByTestId("empty-home-card")).toHaveCount(0)
+    const nextCard = page.getByTestId("appliances-card").filter(visible).first()
+    await expect(nextCard).toContainText("What's in your home?")
+    await expect(page.getByTestId("coming-up").filter(visible).first()).toBeVisible()
+    await expect(page.getByTestId("in-a-pinch").filter(visible).first()).toContainText("Water shutoff")
+    // B4 (D5): the card's footer is Add My Exact Models now, not "Snap a label instead".
+    await expect(nextCard.getByText(/Snap a label instead/)).toHaveCount(0)
+    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch rows saying Add — no set-up hero, no tour yet",
+      nextCard)
+    await nextCard.getByRole("button", { name: "Add My Exact Models" }).click()
+    // Nothing selected, nothing made: the add screen's appliance lane.
+    await page.waitForURL(/\/inventory\/add\?lane=appliance$/, { timeout: 20_000 })
+    await expect(page.locator("#identify-brand").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    await page.getByRole("button", { name: /^Back$/ }).filter(visible).first().click()
 
     // First item through the simple lane. REGRESSION GUARD (2026-08-21): the
     // Name field must be on the MAIN COLUMN — it was trapped inside the
     // collapsed "Add more details" accordion, dead-ending every simple add.
-    await snap(page, "J1", "lane-chooser", "Two-lane start: Appliance or device / Everything else",
+    await snap(page, "J1", "lane-chooser", "Two-lane start (Back from the appliance lane): Appliance or device / Everything else",
       page.getByRole("button", { name: /Everything else/ }).first())
     await page.getByRole("button", { name: /Everything else/ }).click()
     const name = page.locator("#identify-name")
@@ -165,9 +219,13 @@ test.describe("journey walks", () => {
     await expect(page.getByText("Journey Kettle").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     // One tree (HH-159): the page renders its phone layout OR its desktop one,
     // so the Upkeep door is in the DOM once, not once per layout.
-    await expect(page.getByRole("button", { name: "Add the manual", exact: true, includeHidden: true })).toHaveCount(1)
-    await snap(page, "J1", "item-page", "Item page: the new item by name first; Upkeep leads “No upkeep yet — add the manual” with one Add the manual door (HH-91)",
-      page.getByRole("button", { name: /Add the manual/ }).filter(visible).first())
+    await expect(page.getByRole("button", { name: "Add the Manual", exact: true, includeHidden: true })).toHaveCount(1)
+    // Before-friends mock 2 (superseding HH-91's "No upkeep yet — add the
+    // manual"): the card says "No upkeep yet", lists the kind's typical care
+    // when the library has any, and Add the Manual is its one filled button.
+    await expect(page.getByTestId("no-upkeep-card").filter(visible).first()).toContainText("No upkeep yet")
+    await snap(page, "J1", "item-page", "Item page: the new item by name first; Upkeep says “No upkeep yet”, offers the kind's typical care (Add or Don't Add) when there is any, and one Add the Manual door",
+      page.getByRole("button", { name: "Add the Manual", exact: true }).filter(visible).first())
 
     // Home now knows the item exists but has no upkeep — the nudge names the
     // next step (add a manual) instead of celebrating an empty schedule.
@@ -184,16 +242,133 @@ test.describe("journey walks", () => {
     const tour = page.locator(".homehub-tour-popover")
     await expect(tour).toBeVisible({ timeout: 15_000 })
     await expect(tour.locator(".driver-popover-title")).toHaveText("Welcome")
-    await snap(page, "J1", "product-tour", "First-run tour popover, step 1 of 5, titled “Welcome” and pointing at Home in the nav — says the app shows upkeep here and that phone notifications are separate",
+    await expect(tour.locator(".driver-popover-description")).toHaveText(
+      "Home is what your house needs from you: what's due now, what's coming up, and a place to ask questions.")
+    await snap(page, "J1", "product-tour", "First-run tour popover, step 1 of 5, titled “Welcome” and pointing at Home in the nav — says Home is what's due now, what's coming up, and a place to ask questions (owner's words, 2026-11-24)",
       tour, { viewportOnly: true })
     await page.keyboard.press("Escape")
     await expect(tour).toHaveCount(0)
-    const upkeepHero = page.getByText(/No upkeep yet/i).filter(visible).first()
-    await expect(upkeepHero).toBeVisible({ timeout: 15_000 })
-    // HH-80: the profile was skipped, and its banner still yields to this.
+    // With an item and the first minute's tasks, Home is a working home: its
+    // week, no "No upkeep yet", no label card, and no profile nag (the zip and
+    // home type answered what the old five questions were for).
+    const week = page.getByText("Test the smoke alarms").filter(visible).first()
+    await expect(week).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(/No upkeep yet/i)).toHaveCount(0)
+    await expect(page.getByTestId("snap-label-card")).toHaveCount(0)
+    await expect(page.getByTestId("appliances-card")).toHaveCount(0)
     await expect(page.getByText("Finish your home profile")).toHaveCount(0)
-    await snap(page, "J1", "home-after-first-item", "Home: “No upkeep yet — add a manual” names the next step (Pick an item / Add another item) — not a profile nag, and not an empty schedule dressed as calm (HH-80)",
-      upkeepHero)
+    // The first minute saved a zip, so Home's zip row (mock m5) is not rendered.
+    await expect(page.getByTestId("zip-row")).toHaveCount(0)
+    await snap(page, "J1", "home-after-first-item", "Home after the first item: This week with the first minute's tasks; the appliance and label cards gone (one question about the home instead); no profile nag",
+      week)
+  })
+
+  /**
+   * J1, the empty-Home path (before-friends mock 1, plan B6): Not now on the
+   * starter list leaves a home with nothing in it, and Home asks "What's in
+   * your home?" in the old set-up hero's place. Its own fresh account (its
+   * sentinel): specs in one run share seeded state.
+   */
+  test("J1 — empty Home: Not now on the starter list, then What's in your home?", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-11-18T10:00:00"))
+    await page.goto("/onboarding/first")
+    const zipField = page.getByLabel("Zip code")
+    await expect(zipField.filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    await zipField.fill("94110")
+    await page.getByRole("button", { name: /^Continue$/ }).click()
+    await expect(page.getByText("94110 · San Francisco County")).toBeVisible({ timeout: 20_000 })
+    await page.getByRole("radio", { name: /Condo/ }).click()
+    await page.getByRole("button", { name: "See this month" }).click()
+    await expect(page.getByText("Worth doing this month")).toBeVisible({ timeout: 20_000 })
+    // Not now on the list: nothing is added, and the sheet asks to keep the area and home type.
+    await page.getByRole("button", { name: "Not now" }).click()
+    const sheet = page.getByTestId("keep-list-sheet")
+    await expect(sheet.getByRole("heading", { name: "Keep your area and home type" })).toBeVisible({ timeout: 10_000 })
+    await sheet.getByRole("button", { name: "Continue with email" }).click()
+    await sheet.getByLabel("Email").fill(`journey-empty-${Date.now()}@homehub.test`)
+    await sheet.getByLabel("Password", { exact: true }).fill("JourneyWalk!2026")
+    await sheet.getByRole("button", { name: "Create account" }).click()
+    await page.waitForURL(/\/home/, { timeout: 20_000 })
+
+    // must-be-true 1: the card in the welcome card's place; the old hero and
+    // the monthly card are not rendered at all.
+    const card = page.getByTestId("empty-home-card").filter(visible).first()
+    await expect(card).toContainText("What's in your home?", { timeout: 20_000 })
+    await expect(page.getByText("Let's set up your home")).toHaveCount(0)
+    await expect(page.getByText("Add your first item")).toHaveCount(0)
+    await expect(page.getByText("This month at your home")).toHaveCount(0)
+    await expect(card.getByText(/Snap a label/)).toHaveCount(0)
+    await expect(card.getByRole("button", { name: "Carbon monoxide (CO) alarms" })).toBeVisible()
+    await expect(card.getByRole("button", { name: "See Suggested Care" })).toBeDisabled()
+    await snap(page, "J1", "empty-home-pick", "Empty Home after Not now on the starter list: 'What's in your home?' — Safety (Smoke alarms, Carbon monoxide (CO) alarms, Fire extinguisher), Heating and water, Appliances with More…; See Suggested Care disabled; Add My Exact Models outlined; Not now — no 'Let's set up your home', no monthly card",
+      card)
+
+    // Not now (seventeen fixes, mock m3): Home's own top around the one row —
+    // the greeting and date, Ask with its starters, the row in Next up's
+    // place, then In a pinch. Kept across a reload; a tap brings the card back.
+    await card.getByRole("button", { name: "Not now" }).click()
+    const collapsed = page.getByTestId("empty-home-collapsed").filter(visible).first()
+    await expect(collapsed).toContainText("Tell us what's in your home")
+    await expect(collapsed).toContainText("You can add a model or manual anytime in Items.")
+    await expect(page.getByTestId("empty-home-card")).toHaveCount(0)
+    await expect(page.getByText(/^Good (morning|afternoon|evening)/).filter(visible).first()).toBeVisible()
+    // Ask: the field on a phone, the Ask Homehub button on desktop.
+    await expect(page.getByPlaceholder("Ask about your home…").or(page.getByRole("link", { name: "Ask Homehub" })).filter(visible).first()).toBeVisible()
+    await expect(page.getByTestId("ask-starters").filter(visible).first()).toBeVisible()
+    await expect(page.getByTestId("in-a-pinch").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    // Not rendered at all: Next up, Coming up, All quiet, the profile banner.
+    await expect(page.getByTestId("next-up")).toHaveCount(0)
+    await expect(page.getByText("Coming up", { exact: true })).toHaveCount(0)
+    await expect(page.getByText(/All quiet/)).toHaveCount(0)
+    await expect(page.getByText("Finish your home profile")).toHaveCount(0)
+    // The tour still waits: the row halts it (data-tour-halt), well past its ~600 ms start.
+    await page.waitForTimeout(2_500)
+    await expect(page.locator(".homehub-tour-popover")).toHaveCount(0)
+    await snap(page, "J1", "empty-home-collapsed", "Not now: the greeting and date, Ask with two starter chips, then the row 'Tell us what's in your home' ('You can add a model or manual anytime in Items.', chevron) where Next up goes, then In a pinch; no Next up, Coming up, All quiet or profile banner; no tour")
+    await page.reload()
+    await expect(page.getByTestId("empty-home-collapsed").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId("empty-home-collapsed").filter(visible).first().getByRole("button").click()
+    const again = page.getByTestId("empty-home-card").filter(visible).first()
+    await expect(again).toBeVisible()
+
+    // Pick: smoke, carbon monoxide (CO), water heater, dishwasher (the mock's four).
+    for (const chip of ["Smoke alarms", "Carbon monoxide (CO) alarms", "Water heater", "Dishwasher"]) {
+      await again.getByRole("button", { name: chip }).click()
+      await expect(again.getByRole("button", { name: chip })).toHaveAttribute("aria-pressed", "true")
+    }
+    await expect(again.getByRole("button", { name: "See Suggested Care" })).toBeEnabled()
+    await snap(page, "J1", "empty-home-ticked", "Four chips ticked (filled, with a check): Smoke alarms, Carbon monoxide (CO) alarms, Water heater, Dishwasher; See Suggested Care on",
+      again)
+    await again.getByRole("button", { name: "See Suggested Care" }).click()
+
+    // Care: one row each, nothing scheduled until its own Add.
+    const care = page.getByTestId("empty-home-care").filter(visible).first()
+    await expect(care.getByRole("heading", { name: "Suggested for your home" })).toBeVisible({ timeout: 20_000 })
+    const careRows = care.getByTestId("empty-home-row")
+    await expect(careRows).toHaveCount(5) // 94110 is earthquake country: the water heater's quake straps too
+    await expect(careRows.nth(0)).toContainText("Test the smoke alarms")
+    await expect(careRows.nth(1)).toContainText("Check the carbon monoxide (CO) alarm's date")
+    await expect(careRows.nth(2)).toContainText("Flush the water heater")
+    await expect(careRows.nth(4)).toContainText("Clean the dishwasher filter")
+    await care.getByRole("button", { name: "Add Test the smoke alarms" }).click()
+    await expect(careRows.nth(0)).toContainText("Added", { timeout: 20_000 })
+    await care.getByRole("button", { name: "Add Clean the dishwasher filter" }).click()
+    await expect(careRows.nth(4)).toContainText("Added", { timeout: 20_000 })
+    await expect(care).toContainText("Your answers are saved with your home. Change them anytime in Your Home.")
+    await snap(page, "J1", "empty-home-care", "Suggested for your home: smoke test and dishwasher filter read ✓ Added; the carbon monoxide (CO) check (with its why), the water heater flush and quake straps still offer Add; the saved-answers line; Done filled; Edit what you have",
+      care)
+
+    // Done: the normal Home, with the two tasks she added and no second "What's in your home?".
+    await care.getByRole("button", { name: "Done" }).click()
+    await expect(page.getByTestId("next-up-title").filter(visible).first()).toHaveText("Test the smoke alarms", { timeout: 20_000 })
+    await expect(page.getByTestId("empty-home-care")).toHaveCount(0)
+    await expect(page.getByTestId("empty-home-card")).toHaveCount(0)
+    await expect(page.getByTestId("appliances-card")).toHaveCount(0)
+    // D10: the tour waits for the next visit to Home; it does not start in this one.
+    await page.waitForTimeout(1_500)
+    await expect(page.locator(".homehub-tour-popover")).toHaveCount(0)
+    await snap(page, "J1", "empty-home-done", "After Done: the normal Home — 'Test the smoke alarms' as Next up; no set-up card, no appliances card; the tour has not started in this visit (D10)",
+      page.getByTestId("next-up-title").filter(visible).first())
   })
 
   /**
@@ -345,17 +520,21 @@ test.describe("journey walks", () => {
     await page.waitForURL(/\/items\//, { timeout: 30_000 })
     const itemHeading = page.getByRole("heading", { name: "LG DLGX3901B" }).filter(visible).first()
     await expect(itemHeading).toBeVisible({ timeout: 20_000 })
-    // HH-161 (supersedes HH-118): ONE reading indicator, and it shows HERE too
-    // — the pill, on the item whose manual is being read. (This used to match
-    // "item scanning", which the pill never said, and then assert the ABSENCE
-    // of a count the stub could not produce.) The seeded Sharp microwave waits
-    // for its review, so the pill may add "· 1 ready to review".
-    const pill = page.getByRole("button", { name: /\d+ (reading|queued|ready to review)/ })
-    await expect(pill).toHaveText(/(^|· )1 reading( ·|$)/, { timeout: 15_000 })
+    // Owner 2026-11-20 (supersedes HH-161's pill): nothing floats over the
+    // page. The read is counted on the Items tab, which says it aloud; the
+    // seeded Sharp microwave waits for its review, so it may add
+    // ", 1 ready to review".
+    await expect(page.getByRole("button", { name: /\d+ (reading|queued|ready to review)/ })).toHaveCount(0)
+    const itemsTab = page.getByRole("link", { name: /^Items$/ }).filter(visible).first()
+    await expect.poll(async () => {
+      const id = await itemsTab.getAttribute("aria-describedby")
+      return id ? ((await page.locator(`#${id}`).textContent()) ?? "") : ""
+    }, { timeout: 15_000 }).toMatch(/(^|, )1 reading(,|$)/)
     // …and the page body says it once, inside Upkeep, where the tasks will
-    // land — never "No upkeep yet — add the manual" under a manual being read.
+    // land — never "No upkeep yet" under a manual being read.
     await expect(page.getByText("Reading the manual", { exact: true })).toHaveCount(1)
-    await expect(page.getByText("No upkeep yet — add the manual")).toHaveCount(0)
+    await expect(page.getByText("No upkeep yet")).toHaveCount(0)
+    await expect(page.getByTestId("no-upkeep-card")).toHaveCount(0)
     await snap(page, "J2", "living-item-page",
       "Landed on the item page the moment the manual was attached — the wizard did not wait for the read (no Reading screen, no review step). The Upkeep card carries the read (“Reading the manual”, the keeps-going line, one sweeping rail — no page count yet, the worker has not fetched the PDF) and the pill above the tab bar says “1 reading” on this item's own page; nothing about the read sits above “‹ Items”",
       itemHeading)
@@ -401,6 +580,13 @@ test.describe("journey walks", () => {
     // And it does not claim a manual it may not have.
     await expect(page.getByText(/This manual is cleaning/)).toHaveCount(0)
 
+    // Before-friends PR D: Replace or Keep Both belongs to a FRESH read's
+    // review only. Re-reviewing stored tasks has nothing to replace, so the
+    // question is not rendered at all (e2e/emu/item-replace-typical.spec.ts
+    // walks the review that does ask).
+    await expect(page.getByTestId("typical-replace")).toHaveCount(0)
+    await expect(page.getByRole("radio", { name: "Keep Both" })).toHaveCount(0)
+
     await snap(page, "J3", "review-one-screen",
       "Sections by kind, Setup last. The dishwasher's only task is ITEM cleaning, so the summary reads “Nothing here goes into Tasks.” with no notify line, the Cleaning row carries its cadence chip and NO bell (the Cleaning header, not the row, says it lives on the item page) — and nothing claims these are already saved while the primary button is what saves them",
       summary, { viewportOnly: true })
@@ -434,11 +620,12 @@ test.describe("journey walks", () => {
     await signInSeeded(page)
 
     await page.goto("/home")
-    // Home, focused (design/home-focus.md): one list, the first task open —
-    // pills, a prep line when it needs something, Mark done + Snooze.
-    const openRow = page.locator('[data-testid="week-row"][data-open="true"]').filter(visible).first()
+    // Home, focused (design/home-focus.md): one list, the first task open as
+    // the task card (design/task-card.md): status line, title, item and
+    // minutes, a supply line when it needs something, Mark done + Snooze.
+    const openRow = page.getByTestId("next-up-card").filter(visible).first()
     await expect(openRow).toBeVisible({ timeout: 20_000 })
-    await snap(page, "J4", "home-week", "Home: 'This week' with the first task open — pills, Mark done + Snooze, See details; no stat band, no drawer",
+    await snap(page, "J4", "home-week", "Home: 'This week' with the first task open as the task card — 'Essential · Been a while' above the title, item and minutes as text (no pills), Mark done + Snooze the same size, an arrow to the task page; no stat band, no drawer",
       openRow)
 
     await page.goto("/maintenance")
@@ -448,12 +635,13 @@ test.describe("journey walks", () => {
     await snap(page, "J4", "agenda", "Tasks: urgency lenses, calendar, 'Worth doing' safety nudge — calm language throughout",
       page.getByText("Worth doing").filter(visible).first())
 
-    // Desktop rows expand in place; "View full guide" opens the detail page.
+    // Desktop rows open in place into the task card; its arrow opens the detail page.
     await page.getByText("Replace HVAC furnace filter").filter(visible).first().click()
-    await expect(page.getByRole("button", { name: /View full guide/ }).filter(visible).first()).toBeVisible({ timeout: 10_000 })
-    await snap(page, "J4", "row-expanded", "Expanded row: Mark done, Snooze, View full guide — actions where the task lives",
-      page.getByRole("button", { name: /View full guide/ }).filter(visible).first())
-    await page.getByRole("button", { name: /View full guide/ }).filter(visible).first().click()
+    const openArrow = page.getByRole("button", { name: "Open Replace HVAC furnace filter" }).filter(visible).first()
+    await expect(openArrow).toBeVisible({ timeout: 10_000 })
+    await snap(page, "J4", "row-expanded", "Open row as the task card: status line, title, item and minutes, Mark done + Snooze the same size, an arrow to the task page — no steps inline",
+      openArrow)
+    await openArrow.click()
     await page.waitForURL(/\/tasks\//, { timeout: 15_000 })
     // The tune-this-task control exists ONLY on the detail page — without it as
     // the anchor this shot lands on the still-mounted Tasks list (it did).

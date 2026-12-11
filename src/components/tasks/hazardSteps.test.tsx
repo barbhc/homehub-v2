@@ -38,10 +38,14 @@ vi.mock("@/modules/care", async () => {
     computeNextDueDate: dates.computeNextDueDate,
   }
 })
+// The task page names the signed-in person ("You") when a member has no name.
+vi.mock("@/modules/auth", () => ({ useAuth: () => ({ user: { id: "uid-me", email: "me@example.com", user_metadata: {} }, loading: false }) }))
 vi.mock("@/modules/home", () => ({
   getHomeMembers: vi.fn(async () => ({ data: [], error: null })),
   useCurrentHome: () => ({ home: { home_id: "home-1" } }),
 }))
+// The reminder switch reads the notification style (no AuthProvider here); these tests use the default style.
+vi.mock("@/hooks/usePushMode", () => ({ usePushMode: () => ({ mode: "curated+essential" }) }))
 vi.mock("@/modules/knowledge", () => ({ getManualsByItem: vi.fn(async () => ({ data: [], error: null })) }))
 vi.mock("@/hooks/useManualManagement", () => ({ resolveManualUrl: vi.fn() }))
 vi.mock("@/components/care/TaskFeedbackSheet", () => ({ TaskFeedbackSheet: () => null }))
@@ -81,7 +85,7 @@ const detailOf = (id: string, title: string, steps: string[], description: strin
   taskInstanceId: id, taskTemplateId: `tt-${id}`, title, tier: "essential", careType: "maintenance",
   justification: null, description, estimatedMinutes: 15, dueDate: localToday(), assignedTo: null,
   notes: numbered(steps), steps, supplies: [], scheduleType: "annual", intervalDays: null,
-  neverCompleted: false, manualPage: null, itemUnitId: null, itemName: null, roomName: null,
+  neverCompleted: false, lastCompletion: null, manualPage: null, itemUnitId: null, itemName: null, roomName: null,
   schedule: { scheduleType: "annual", intervalDays: null, season: null }, remindEnabled: null,
 })
 // Hazard named ONLY in the template's description — the item page classifies
@@ -155,27 +159,31 @@ describe("Tasks row — phone (RefinedWeek)", () => {
     screen.getAllByTestId("phone-task-row").find((r) => within(r).queryByText(title))!
   /** The phone row toggles on a tap expressed as pointerdown+pointerup with no move. */
   const expand = async (title: string) => {
-    const target = screen.getByText(title).closest("div")!.parentElement!
+    // The title sits inside the row's button; pointer events bubble to the row.
+    const target = screen.getByText(title)
     fireEvent.pointerDown(target, { clientX: 10, pointerId: 1 })
     fireEvent.pointerUp(target, { clientX: 10, pointerId: 1 })
     await within(rowOf(title)).findByRole("button", { name: /^snooze$/i })
     await waitFor(() => expect(within(rowOf(title)).queryByText("Loading…")).toBeNull())
   }
 
-  it("a hazardous task's open row shows the pro notice and NOT its steps", async () => {
+  // The task card (2026-11-21): an open row never shows steps — they live on
+  // the task's page, behind the row's arrow. A hazardous task's supply slot
+  // says to book a technician instead.
+  it("a hazardous task's open row says to book a technician and shows NO steps", async () => {
     renderApp(<RefinedWeek homeId="home-1" />)
     await screen.findByText(GAS_TITLE)
     await expand(GAS_TITLE)
-    expect(within(rowOf(GAS_TITLE)).getByText(PRO_NOTICE)).toBeInTheDocument()
+    expect(within(rowOf(GAS_TITLE)).getByText("Schedule a visit with a technician.")).toBeInTheDocument()
     expectNoGasSteps()
   })
 
-  it("a DIY task's open row still shows its steps", async () => {
+  it("a DIY task's open row shows no steps either; its arrow opens the task's page", async () => {
     renderApp(<RefinedWeek homeId="home-1" />)
     await screen.findByText(DIY_TITLE)
     await expand(DIY_TITLE)
-    expectDiySteps(rowOf(DIY_TITLE))
-    expect(screen.queryByText(PRO_NOTICE)).toBeNull()
+    for (const s of DIY_STEPS) expect(within(rowOf(DIY_TITLE)).queryByText(s)).toBeNull()
+    expect(within(rowOf(DIY_TITLE)).getByRole("button", { name: `Open ${DIY_TITLE}` })).toBeInTheDocument()
   })
 })
 
@@ -188,20 +196,20 @@ describe("Tasks row — desktop (DesktopTasks)", () => {
     await waitFor(() => expect(within(rowOf(title)).queryByText("Loading…")).toBeNull())
   }
 
-  it("a hazardous task's open row shows the pro notice and NOT its steps", async () => {
+  it("a hazardous task's open row says to book a technician and shows NO steps", async () => {
     renderApp(<DesktopTasks homeId="home-1" />)
     await screen.findByText(GAS_TITLE)
     await expand(GAS_TITLE)
-    expect(within(rowOf(GAS_TITLE)).getByText(PRO_NOTICE)).toBeInTheDocument()
+    expect(within(rowOf(GAS_TITLE)).getByText("Schedule a visit with a technician.")).toBeInTheDocument()
     expectNoGasSteps()
   })
 
-  it("a DIY task's open row still shows its steps", async () => {
+  it("a DIY task's open row shows no steps either; its arrow opens the task's page", async () => {
     renderApp(<DesktopTasks homeId="home-1" />)
     await screen.findByText(DIY_TITLE)
     await expand(DIY_TITLE)
-    expectDiySteps(rowOf(DIY_TITLE))
-    expect(screen.queryByText(PRO_NOTICE)).toBeNull()
+    for (const s of DIY_STEPS) expect(within(rowOf(DIY_TITLE)).queryByText(s)).toBeNull()
+    expect(within(rowOf(DIY_TITLE)).getByRole("button", { name: `Open ${DIY_TITLE}` })).toBeInTheDocument()
   })
 })
 

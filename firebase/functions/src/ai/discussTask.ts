@@ -10,6 +10,7 @@
  * is the injectable, emulator-testable core (a fixture CallClaudeTool → no API).
  */
 import { onCall, HttpsError } from "firebase-functions/v2/https"
+import { MODEL_SONNET } from "../../../../shared/parse/modelParams.js"
 import { defineSecret } from "firebase-functions/params"
 import { getFirestore, type Firestore } from "firebase-admin/firestore"
 import { makeCallClaudeTool, type CallClaudeTool } from "./claude.js"
@@ -20,7 +21,7 @@ import { isDocIdSegment, parseCallableInput } from "../lib/validate.js"
 
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY")
 const REGION = "us-central1"
-const MODEL = "claude-sonnet-5"
+const MODEL = MODEL_SONNET
 const MAX_SIBLING_CHUNKS = 4
 
 export interface DiscussInput {

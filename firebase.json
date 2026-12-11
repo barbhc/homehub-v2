@@ -10,82 +10,147 @@
     {
       "source": "firebase/functions",
       "codebase": "default",
-      "runtime": "nodejs20",
+      "runtime": "nodejs22",
       "predeploy": [
         "npm --prefix \"$RESOURCE_DIR\" run bundle"
       ]
     }
   ],
-  "hosting": {
-    "public": "dist",
-    "predeploy": [
-      "npm --prefix \"$PROJECT_DIR\" run build:hosting"
-    ],
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**",
-      "**/*.map"
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ],
-    "headers": [
-      {
-        "//": "HTML shell + service workers must always revalidate so a hosting deploy reaches the WKWebView (which loads the live site) on the next launch \u2014 not up to an hour later.",
-        "source": "**",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          },
-          {
-            "key": "Content-Security-Policy",
-            "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; frame-src 'self' https://homehub-2068d.firebaseapp.com; script-src 'self' https://apis.google.com https://us-assets.i.posthog.com 'sha256-nBYvwwoocFCdt7t58ueWcxxuyxlSuaH3BJq/9r3b0vQ=' 'sha256-nT2Z8Qkq/ImNdQT54T3oQTGdhqbWcUvwVHWd7DWDIfA=' 'sha256-jHskRunvF5BDjabE9uEfaE32CJBBozPPU2cbs+KOul8='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://*.run.app https://firebasestorage.googleapis.com https://us.i.posthog.com https://us-assets.i.posthog.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io"
-          },
-          {
-            "key": "X-Content-Type-Options",
-            "value": "nosniff"
-          },
-          {
-            "key": "Referrer-Policy",
-            "value": "strict-origin-when-cross-origin"
-          },
-          {
-            "key": "Permissions-Policy",
-            "value": "camera=(self), microphone=(), geolocation=(), payment=()"
-          }
-        ]
-      },
-      {
-        "//": "Hashed build assets are content-addressed (name changes every build) \u2192 safe to cache forever. Placed last so it wins over the ** rule for /assets/.",
-        "source": "/assets/**",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "public, max-age=31536000, immutable"
-          }
-        ]
-      },
-      {
-        "//": "ENFORCING, with the two inline <script> blocks pinned by SHA-256 hash rather than 'unsafe-inline' \u2014 the promotion this block previously asked for (shipped Report-Only in PR #94, with a note to promote it once reports were clean and swap 'unsafe-inline' for hashes at the same time). Verified against the real production build in a browser BEFORE enforcing, which is how two breakages were caught that no policy-text assertion would find: posthog-js loads its runtime from us-assets.i.posthog.com (a different host from its api_host), and the font stylesheet's onload= swap was blocked because CSP hashes never cover inline event handlers \u2014 it is a hashed <script> now. src/test/csp.test.ts recomputes the hashes from index.html and fails if they drift; a stale hash is silent in production and costs the pre-paint theme or the boot-splash timeout. The Report-Only twin is retired: it allowed 'unsafe-inline' and lacked the PostHog assets host, so it only produced violations this policy correctly permits.",
-        "source": "**",
-        "headers": [
-          {
-            "key": "X-Content-Type-Options",
-            "value": "nosniff"
-          },
-          {
-            "key": "Referrer-Policy",
-            "value": "strict-origin-when-cross-origin"
-          }
-        ]
-      }
-    ]
-  },
+  "hosting": [
+    {
+      "target": "app",
+      "public": "dist",
+      "predeploy": [
+        "npm --prefix \"$PROJECT_DIR\" run build:hosting"
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**",
+        "**/*.map"
+      ],
+      "rewrites": [
+        {
+          "source": "/beta",
+          "destination": "/beta.html"
+        },
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "//": "HTML shell + service workers must always revalidate so a hosting deploy reaches the WKWebView (which loads the live site) on the next launch \u2014 not up to an hour later.",
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; frame-src 'self' https://homehub-2068d.firebaseapp.com https://www.youtube-nocookie.com; script-src 'self' https://apis.google.com https://us-assets.i.posthog.com 'sha256-nBYvwwoocFCdt7t58ueWcxxuyxlSuaH3BJq/9r3b0vQ=' 'sha256-nT2Z8Qkq/ImNdQT54T3oQTGdhqbWcUvwVHWd7DWDIfA=' 'sha256-jHskRunvF5BDjabE9uEfaE32CJBBozPPU2cbs+KOul8='; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://*.googleapis.com https://*.cloudfunctions.net https://*.run.app https://firebasestorage.googleapis.com https://us.i.posthog.com https://us-assets.i.posthog.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            },
+            {
+              "key": "Permissions-Policy",
+              "value": "camera=(self), microphone=(), geolocation=(), payment=()"
+            }
+          ]
+        },
+        {
+          "//": "Hashed build assets are content-addressed (name changes every build) \u2192 safe to cache forever. Placed last so it wins over the ** rule for /assets/.",
+          "source": "/assets/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=31536000, immutable"
+            }
+          ]
+        },
+        {
+          "//": "ENFORCING, with the two inline <script> blocks pinned by SHA-256 hash rather than 'unsafe-inline' \u2014 the promotion this block previously asked for (shipped Report-Only in PR #94, with a note to promote it once reports were clean and swap 'unsafe-inline' for hashes at the same time). Verified against the real production build in a browser BEFORE enforcing, which is how two breakages were caught that no policy-text assertion would find: posthog-js loads its runtime from us-assets.i.posthog.com (a different host from its api_host), and the font stylesheet's onload= swap was blocked because CSP hashes never cover inline event handlers \u2014 it is a hashed <script> now. src/test/csp.test.ts recomputes the hashes from index.html and fails if they drift; a stale hash is silent in production and costs the pre-paint theme or the boot-splash timeout. The Report-Only twin is retired: it allowed 'unsafe-inline' and lacked the PostHog assets host, so it only produced violations this policy correctly permits.",
+          "source": "**",
+          "headers": [
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "landing",
+      "//": "The landing site, https://homehubapp.web.app: public/beta.html as its home page, built into dist-landing/ by scripts/ops/build-landing.ts (og:url/og:image point at this site; /privacy and /terms link to the app's site). `firebase deploy --only hosting` uploads it with the app, so an edit to /beta reaches both links. Static: no scripts, so its CSP allows none.",
+      "public": "dist-landing",
+      "predeploy": [
+        "npm --prefix \"$PROJECT_DIR\" run build:landing"
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "redirects": [
+        {
+          "source": "/privacy",
+          "destination": "https://homehub-2068d.web.app/privacy",
+          "type": 301
+        },
+        {
+          "source": "/terms",
+          "destination": "https://homehub-2068d.web.app/terms",
+          "type": 301
+        }
+      ],
+      "rewrites": [
+        {
+          "source": "/beta",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "Referrer-Policy",
+              "value": "strict-origin-when-cross-origin"
+            },
+            {
+              "key": "Permissions-Policy",
+              "value": "camera=(), microphone=(), geolocation=(), payment=()"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "emulators": {
     "auth": {
       "port": 9099

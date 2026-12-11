@@ -1,5 +1,5 @@
 /**
- * Homehub v2 Cloud Functions (2nd gen, Node 20).
+ * Homehub v2 Cloud Functions (2nd gen, Node 22).
  *
  * Phase 3: parse pipeline — enqueueParse callable + parseWorker (onTaskDispatched,
  *   timeoutSeconds 1800). Worker logic lives in the testable runParse core.
@@ -38,3 +38,9 @@ export { searchProductImages } from "./products/searchProductImages.js"
 export { findManual } from "./products/findManual.js"
 export { checkRecalls } from "./products/checkRecalls.js"
 export { proxyPdf } from "./media/proxyPdf.js"
+// Step-by-step guides (docs/guides-technical-spec.md). Nothing runs until
+// config/guides.enabled is true; a home is off only with guides/_access.enabled false.
+export { requestGuide } from "./guides/requestGuide.js"
+export { guideWorker } from "./guides/guideWorker.js"
+export { guideSweep } from "./guides/guideSweep.js"
+export { reportGuideStep } from "./guides/reportGuideStep.js"

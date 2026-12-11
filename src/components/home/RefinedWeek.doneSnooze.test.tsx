@@ -16,7 +16,7 @@ import { act, fireEvent, render as rtlRender, screen, waitFor, within } from "@t
 import { SWRConfig } from "swr"
 import { RefinedWeek } from "./RefinedWeek"
 import { DONE_UNDO_MS } from "./tasks/shared"
-import { clearDoneQueue, failedDones, resetDoneQueueForTests, writeAllDonesNow } from "./tasks/doneQueue"
+import { failedDones, parkDoneQueue, resetDoneQueueForTests, writeAllDonesNow } from "./tasks/doneQueue"
 import { addDays, localToday } from "../../../shared/dates/calendar"
 
 const render = (ui: React.ReactElement) =>
@@ -38,7 +38,15 @@ vi.mock("@/modules/care", () => ({
   previewNextDue: (...a: unknown[]) => svc.previewNextDue(...a),
   getTaskDetail: (...a: unknown[]) => svc.getTaskDetail(...a),
 }))
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
+// useSearchParams: the Upkeep | Cleaning control reads ?view= (none here → Upkeep).
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  // The Duo row mark and view (src/duo) read the location; off the Duo they answer null.
+  useLocation: () => ({ pathname: "/maintenance", search: "", hash: "", state: null, key: "default" }),
+  // The list ends in a link ("Add your own task"); these tests are about the rows above it.
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}))
 // Who is signed in — the queue stamps every Done with it.
 const session = vi.hoisted(() => ({ auth: { currentUser: { uid: "user-a" } as { uid: string } | null } }))
 vi.mock("@/integrations/firebase", () => ({ auth: session.auth, db: {}, callable: vi.fn(() => vi.fn()) }))
@@ -64,7 +72,7 @@ beforeEach(() => {
   resetDoneQueueForTests()
   session.auth.currentUser = { uid: "user-a" }
   svc.getWeekAgenda.mockResolvedValue({ data: [TASK], error: null, withheld: { beyondHorizon: 0, nextDueDate: null, itemCleaning: 0 } })
-  svc.getTaskDetail.mockResolvedValue({ data: { steps: [], infoBlurb: null }, error: null })
+  svc.getTaskDetail.mockResolvedValue({ data: { title: "", steps: [], infoBlurb: null, supplies: [] }, error: null })
   svc.markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
   svc.snoozeTaskInstance.mockResolvedValue({ success: true })
   svc.unsnoozeTaskInstance.mockResolvedValue({ success: true })
@@ -84,7 +92,8 @@ const bar = () => screen.findByRole("status")
 
 /** The row toggles on pointer down/up with no movement; a drag past 72px is a swipe. */
 const drag = (dx: number) => {
-  const target = screen.getByText(TITLE).closest("div")!.parentElement!
+  // The title sits inside the row's button; pointer events bubble to the row.
+  const target = screen.getByText(TITLE)
   fireEvent.pointerDown(target, { clientX: 100, pointerId: 1 })
   fireEvent.pointerMove(target, { clientX: 100 + dx, pointerId: 1 })
   fireEvent.pointerUp(target, { clientX: 100 + dx, pointerId: 1 })
@@ -107,6 +116,35 @@ describe("Tasks — Snooze is the 14-day snooze with a receipt and Undo", () => 
     // The agenda is read again, so the task is back where it was.
     await waitFor(() => expect(svc.getWeekAgenda.mock.calls.length).toBeGreaterThan(reads))
     expect(await screen.findByText(TITLE)).toBeInTheDocument()
+  })
+})
+
+describe("Tasks — a snooze never undoes someone else's Done (Codex review D4)", () => {
+  const ALREADY_DONE = { success: false, error: "That task was already done.", reason: "already_done" }
+
+  it("snoozing a task someone just finished says so plainly — not 'Snoozed', not 'Couldn't snooze'", async () => {
+    svc.snoozeTaskInstance.mockResolvedValue(ALREADY_DONE)
+    await settle()
+    drag(-110)
+
+    const line = await bar()
+    expect(line).toHaveTextContent("That task was already done.")
+    expect(within(line).queryByRole("button", { name: "Undo" })).toBeNull()
+    expect(screen.queryByText(/Snoozed until/)).toBeNull()
+    expect(screen.queryByText(/Couldn't snooze/)).toBeNull()
+    // It is done, so it leaves the list.
+    expect(screen.queryByText(TITLE)).toBeNull()
+  })
+
+  it("Undo of a snooze on a task finished since says so, and does not offer Undo again", async () => {
+    svc.unsnoozeTaskInstance.mockResolvedValue(ALREADY_DONE)
+    await settle()
+    drag(-110)
+    fireEvent.click(within(await bar()).getByRole("button", { name: "Undo" }))
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("That task was already done."))
+    expect(within(screen.getByRole("status")).queryByRole("button", { name: "Undo" })).toBeNull()
+    expect(screen.queryByText(/Couldn't undo/)).toBeNull()
   })
 })
 
@@ -177,24 +215,35 @@ describe("Tasks — a Done never crosses accounts, and a hopeless one is not ret
     tasks.unmount() // written, refused: now a failed Done waiting to be said
     await waitFor(() => expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(1))
 
-    clearDoneQueue() // what AuthProvider.signOut does
+    parkDoneQueue() // what AuthProvider.signOut does
     session.auth.currentUser = { uid: "user-b" }
-    await settle()
+    const other = await settle()
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByText(/Couldn't mark/)).toBeNull()
     expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(1)
-    expect(localStorage.getItem(QUEUE_KEY)).toBeNull()
+    // Codex review D6: it is NOT erased — it waits on this device for user-a.
+    expect(JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "[]")).toEqual([expect.objectContaining({ uid: "user-a", id: "ti-1" })])
+
+    // user-a signs back in (online now): the first screen sends it, as user-a.
+    other.unmount()
+    svc.markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
+    session.auth.currentUser = { uid: "user-a" }
+    await settle()
+    await waitFor(() => expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(2))
+    expect(svc.markTaskInstanceDone).toHaveBeenLastCalledWith("home-1", "ti-1", null, expect.objectContaining({ completedOn: localToday() }))
+    await waitFor(() => expect(localStorage.getItem(QUEUE_KEY)).toBeNull())
   })
 
-  it("even if another account's entries survive on disk, they are dropped — never shown, never written", async () => {
-    localStorage.setItem(QUEUE_KEY, JSON.stringify([...JSON.parse(failedFor("user-a")), ...JSON.parse(pendingFor("user-a"))]))
+  it("another account's entries on disk are kept for their owner — never shown, never written", async () => {
+    const saved = [...JSON.parse(failedFor("user-a")), ...JSON.parse(pendingFor("user-a"))]
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(saved))
     resetDoneQueueForTests()
     session.auth.currentUser = { uid: "user-b" }
     await settle()
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByText(/Couldn't mark/)).toBeNull()
     expect(svc.markTaskInstanceDone).not.toHaveBeenCalled()
-    expect(localStorage.getItem(QUEUE_KEY)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(QUEUE_KEY) ?? "[]")).toEqual(saved)
   })
 
   it("the failure snapshot is never handed to another account — not even for one paint", () => {
@@ -206,7 +255,7 @@ describe("Tasks — a Done never crosses accounts, and a hopeless one is not ret
     expect(failedDones()).toEqual([])
   })
 
-  it("signing out inside the Undo window writes the Done first (it said 'Done'), then clears", async () => {
+  it("signing out inside the Undo window writes the Done first (it said 'Done'), and nothing is left behind", async () => {
     const view = await settle()
     fireEvent.click(within(rowEl()).getByLabelText(/mark done/i))
     await bar()
@@ -216,7 +265,7 @@ describe("Tasks — a Done never crosses accounts, and a hopeless one is not ret
     await writeAllDonesNow()
     expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(1)
     expect(svc.markTaskInstanceDone).toHaveBeenCalledWith("home-1", "ti-1", null, expect.objectContaining({ completedOn: localToday() }))
-    clearDoneQueue()
+    parkDoneQueue()
     view.unmount()
     expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(1)
     expect(localStorage.getItem(QUEUE_KEY)).toBeNull()

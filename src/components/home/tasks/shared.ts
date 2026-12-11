@@ -58,6 +58,21 @@ export function nothingDueLine(hiddenCleaning: number): string {
   return `Nothing on the schedule — ${hiddenCleaning} cleaning job${hiddenCleaning === 1 ? " lives" : "s live"} in your guides.`
 }
 
+/**
+ * The line under the Tasks title in the Cleaning view — the same words in both
+ * trees. A failed read says nothing here (the view below says it failed): "0
+ * cleaning guides" about a list never read would be a confident wrong answer.
+ */
+export function cleaningGuidesLine({ guides, loading, failed }: {
+  guides: readonly unknown[] | undefined
+  loading: boolean
+  failed: boolean
+}): string | null {
+  if (loading) return "Loading…"
+  if (failed || !guides) return null
+  return `${guides.length} cleaning guide${guides.length === 1 ? "" : "s"}`
+}
+
 // ── Check-off and snooze, for both trees ─────────────────────────────────────
 
 /**
@@ -94,7 +109,8 @@ export const DONE_UNDO_MS = 6000
 const PREVIEW_WAIT_MS = 700
 
 export type DoneOutcome =
-  | { status: "saved" }
+  /** `nextDue`: the date the receipt named, when it arrived in time (the reminder ask uses it). */
+  | { status: "saved"; nextDue: string | null }
   | { status: "undone" }
   | { status: "failed"; message: string }
 
@@ -130,6 +146,24 @@ type PendingDone = {
   homeId: string
   timer: number | null
   settle: (o: DoneOutcome) => void
+  /** The next date the receipt named, once previewNextDue answered. */
+  nextDue: string | null
+}
+
+/**
+ * A task a list just wrote (Done landed, snoozed, unsnoozed). A screen that
+ * shows that same task at the same time — the task page beside Home on the
+ * open iPhone Duo (docs/duo/iphone-duo-spec-r2r3.md 2.6, Home: "Mark done on
+ * the left updates the right page if it is that task") — listens and reads it
+ * again. Nothing else listens, so a phone with one screen is unchanged.
+ */
+const written = new Set<(id: string) => void>()
+export function onTaskWritten(fn: (id: string) => void): () => void {
+  written.add(fn)
+  return () => { written.delete(fn) }
+}
+function taskWritten(id: string) {
+  for (const fn of written) fn(id)
 }
 
 type BarState = { message: string; onUndo?: () => void; doneId?: string; ms: number }
@@ -240,7 +274,8 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       console.warn(`[${opts.current.where}] task ${id} is done, but the list did not refresh (home ${p.homeId}):`, e instanceof Error ? e.message : e)
     }
     unhide(id)
-    p.settle({ status: "saved" })
+    taskWritten(id)
+    p.settle({ status: "saved", nextDue: p.nextDue })
   }, [unhide])
 
   /** Write every waiting Done now. */
@@ -277,7 +312,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     // On disk before anything else happens, so nothing after this can lose it.
     queueDone({ homeId, id, label, completedOn })
     return new Promise<DoneOutcome>((settle) => {
-      const entry: PendingDone = { homeId, timer: null, settle }
+      const entry: PendingDone = { homeId, timer: null, settle, nextDue: null }
       pending.current.set(id, entry)
       let nextDue: string | null = null
       const undo = () => {
@@ -296,6 +331,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
         }
         if (next) {
           nextDue = next
+          entry.nextDue = next
           setQueuedNextDue(homeId, id, next)
         }
         setBar({
@@ -331,6 +367,15 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       void unsnoozeTaskInstance(home, id, prior).then((r) => {
         if (r.success) {
           unhide(id)
+          taskWritten(id)
+          follow(opts.current.where, id, () => opts.current.onUnsnoozed?.(id))
+          return
+        }
+        if (r.reason) {
+          // Refused, not failed: someone finished (or removed) the task since
+          // the snooze. There is nothing to undo and trying again cannot help,
+          // so say why and let the list catch up (Codex review D4).
+          setBar({ message: r.error, ms: 7000 })
           follow(opts.current.where, id, () => opts.current.onUnsnoozed?.(id))
           return
         }
@@ -356,6 +401,16 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       res = { success: false, error: e instanceof Error ? e.message : String(e) }
     }
     setBusyId(null)
+    if (!res.success && res.reason) {
+      // Refused, not failed: someone finished (or removed) the task first, and
+      // their Done stands (Codex review D4). The row leaves with the reason in
+      // the bar — on the row it would vanish with it — and the list catches up
+      // the way it does after a Done.
+      hide(id)
+      follow(opts.current.where, id, () => opts.current.onDoneSaved?.(id))
+      setBar({ message: res.error, ms: 7000 })
+      return { error: null }
+    }
     if (!res.success) {
       // The task stays where it was; its row says the snooze didn't take.
       console.warn(`[${opts.current.where}] could not snooze task ${id} (home ${homeId}):`, res.error)
@@ -363,6 +418,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       return { error: SNOOZE_FAILED }
     }
     hide(id)
+    taskWritten(id)
     follow(opts.current.where, id, () => opts.current.onSnoozed?.(id))
     // Say what happened and offer the way back. Without this the row simply
     // disappeared, which a tester read as having deleted the task.
@@ -372,13 +428,12 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     return { error: null }
   }, [homeId, flush, hide, undoSnooze])
 
-  const barNow = useRef<BarState | null>(null)
-  useEffect(() => {
-    barNow.current = bar
-  })
-  const dismiss = useCallback(() => {
-    // Closing a Done's bar accepts it: write it now rather than at the timer.
-    const doneId = barNow.current?.doneId
+  // Closing a Done's bar accepts it: write it now rather than at the timer.
+  // The bar's own Done is handed in by the bar that was drawn (barProps). It
+  // used to be read from a ref an effect kept current — and effects run after
+  // the bar is on screen, so a close tapped in that gap read the previous bar,
+  // wrote nothing, and left the row hidden until the 6 s timer.
+  const dismiss = useCallback((doneId: string | undefined) => {
     setBar(null)
     if (doneId) void commit(doneId)
   }, [commit])
@@ -403,7 +458,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   }, [firstLost])
 
   const barProps: TaskActionBar | null = useMemo(() => {
-    if (bar) return { message: bar.message, onUndo: bar.onUndo, onDismiss: dismiss, ms: bar.ms }
+    if (bar) return { message: bar.message, onUndo: bar.onUndo, onDismiss: () => dismiss(bar.doneId), ms: bar.ms }
     if (firstLost && retrying !== firstLost.id) {
       return { message: lostDoneMessage(firstLost), onUndo: retryLost, actionLabel: "Try again", onDismiss: dismissLost, ms: 0 }
     }
@@ -534,7 +589,7 @@ export function phraseUnderGroup(phrase: string | null | undefined, groupLabel?:
 // ── Grouping ──────────────────────────────────────────────────────────────────
 
 export type Lens = "urgency" | "room" | "item"
-export type TaskGroup = { key: string; label: string; tone: string; items: WeekAgendaItem[]; mins: number }
+export type TaskGroup = { key: string; label: string; tone: string; items: WeekAgendaItem[] }
 
 /** Real room (from the item→room join), falling back to "Home" for home-scoped work. */
 export function roomOf(t: WeekAgendaItem): string {
@@ -568,9 +623,6 @@ function sortRows(rows: WeekAgendaItem[]): WeekAgendaItem[] {
       diffDays(today, a.dueDate) - diffDays(today, b.dueDate)
   )
 }
-function sumMins(rows: WeekAgendaItem[]): number {
-  return rows.reduce((s, t) => s + (t.estimatedMinutes ?? 0), 0)
-}
 
 export function groupTasks(tasks: WeekAgendaItem[], lens: Lens): TaskGroup[] {
   if (lens === "urgency") {
@@ -597,7 +649,7 @@ export function groupTasks(tasks: WeekAgendaItem[], lens: Lens): TaskGroup[] {
     const ordered = [buckets[0], buckets[2], buckets[1]]
     return ordered
       .filter((g) => g.items.length > 0)
-      .map((g) => ({ ...g, items: sortRows(g.items), mins: sumMins(g.items) }))
+      .map((g) => ({ ...g, items: sortRows(g.items) }))
   }
 
   const keyOf = lens === "room" ? roomOf : itemOf
@@ -609,7 +661,7 @@ export function groupTasks(tasks: WeekAgendaItem[], lens: Lens): TaskGroup[] {
     map.set(k, list)
   }
   const ranked = [...map.entries()].map(([label, items]) => ({
-    group: { key: label, label, tone: items.some((t) => t.isOverdue) ? CLAY : TEAL, items: sortRows(items), mins: sumMins(items) } as TaskGroup,
+    group: { key: label, label, tone: items.some((t) => t.isOverdue) ? CLAY : TEAL, items: sortRows(items) } as TaskGroup,
     overdue: items.some((t) => t.isOverdue),
   }))
   ranked.sort((a, b) => Number(b.overdue) - Number(a.overdue) || b.group.items.length - a.group.items.length)

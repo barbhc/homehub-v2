@@ -1,7 +1,6 @@
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import type { CareNote } from "@/integrations/types"
-import { HouseNotesCard, RoomNotesLink } from "@/components/notes/ItemsNotes"
-import { roomNoteCounts } from "@/lib/notes"
+import { HouseNotesCard } from "@/components/notes/ItemsNotes"
 import { Link } from "react-router-dom"
 import {
   PlusIcon, SearchIcon, ChevronRightIcon,
@@ -9,7 +8,18 @@ import {
   PackageIcon, type LucideIcon,
 } from "lucide-react"
 import type { ItemUnit } from "@/integrations/types"
+import { scanStatusByItem, useScanTray, type ItemScanStatus } from "@/components/manuals/scanStatus"
+import { requestReview } from "@/lib/reviewRequest"
+import { SCAN_KEEPS_GOING_SHORT } from "@/lib/scanCopy"
+import { categoryLabel } from "@/lib/categoryLabel"
+import { itemMatchesQuery } from "@/lib/itemSearch"
 import { dens } from "@/lib/redesign/tokens"
+import { SegmentedControl } from "@/components/ui/SegmentedControl"
+import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
+import { ITEMS_VIEWS, useItemsView } from "@/hooks/usePageView"
+import { QuietLink } from "@/components/layout/QuietLink"
+import { ROOMS_PATH } from "@/lib/settingsPaths"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", BG = "var(--hh-bg)"
 
@@ -77,12 +87,26 @@ export function ItemsPhoneHeader({ density = "cozy" }: { density?: "spacious" | 
   )
 }
 
+
+/** A read in flight or waiting for review, on the item's own row (scanStatus.tsx). */
+function ScanStatusLine({ status }: { status: ItemScanStatus }) {
+  const ready = status.state === "ready"
+  return (
+    <div data-testid="item-scan-status" data-state={status.state}
+      className={`mt-0.5 text-[0.78125rem] ${ready ? "font-semibold" : ""}`}
+      style={{ color: ready ? "var(--hh-teal)" : "var(--hh-sub)" }}>
+      {status.text}
+    </div>
+  )
+}
+
 export function RefinedItems({
   items,
   rooms,
   notes = null,
   notesError = null,
   density = "cozy",
+  idBase,
 }: {
   items: ItemUnit[]
   rooms: Array<{ room_id: string; name: string }>
@@ -90,8 +114,19 @@ export function RefinedItems({
   notes?: CareNote[] | null
   notesError?: string | null
   density?: "spacious" | "cozy" | "compact"
+  /** Ties this tree's control to its panel (segmentIds); the Items page passes the one it labels the Warranties view with. */
+  idBase?: string
 }) {
   const d = dens(density)
+  const ownId = useId()
+  const base = idBase ?? ownId
+  // Items | Warranties, from the URL (?view=). The Warranties content is
+  // mounted once by the Items page below this header; in that view this tree
+  // is only the header and the control — none of the list's own controls.
+  const duoOpen = useDuoOpenOnRight()
+  const [view, setView] = useItemsView()
+  const tray = useScanTray()
+  const scanStatus = useMemo(() => scanStatusByItem(tray), [tray])
   const [sort, setSort] = useState<SortMode>("room")
   const [query, setQuery] = useState("")
 
@@ -100,17 +135,13 @@ export function RefinedItems({
     for (const r of rooms) m.set(r.room_id, r.name)
     return m
   }, [rooms])
-  // Groups are keyed by room NAME; the room headings need the id for their notes link.
-  const roomIdByName = useMemo(() => new Map(rooms.map((r) => [r.name, r.room_id])), [rooms])
-  const noteCounts = useMemo(() => roomNoteCounts(notes), [notes])
 
+  // Name, brand, model, room, and the everyday words for a kind ("fridge"
+  // finds a Refrigerator) — src/lib/itemSearch.ts.
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return items
-    return items.filter(
-      (i) => i.display_name.toLowerCase().includes(q) || (i.brand ?? "").toLowerCase().includes(q)
-    )
-  }, [items, query])
+    if (!query.trim()) return items
+    return items.filter((i) => itemMatchesQuery(i, i.room_id ? roomName.get(i.room_id) ?? null : null, query))
+  }, [items, query, roomName])
 
   const groups = useMemo(() => {
     if (sort === "recent") return [{ key: null as string | null, items: [...filtered].reverse() }]
@@ -129,8 +160,12 @@ export function RefinedItems({
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
       <ItemsPhoneHeader density={density} />
+      <div className="px-5 pt-3.5" style={{ paddingInline: d.pad }}>
+        <SegmentedControl label="Items view" segments={ITEMS_VIEWS} value={view} onChange={setView} idBase={base} panelId={segmentPanelId(base)} />
+      </div>
 
-      <div className="flex flex-1 flex-col px-5 pt-4" style={{ paddingInline: d.pad }}>
+      {view === "items" && (
+      <div {...segmentPanelProps(base, "items")} className="flex flex-1 flex-col px-5 pt-4" style={{ paddingInline: d.pad }}>
         {/* House notes — shutoffs, breakers, paint: what belongs to no single item */}
         <div className="mb-3"><HouseNotesCard notes={notes} error={notesError} /></div>
 
@@ -165,6 +200,10 @@ export function RefinedItems({
           })}
         </div>
 
+        {/* HH-116/117: every surface showing a live read says leaving is safe. */}
+        {tray.parsing.length > 0 && (
+          <p className="mb-2 pl-0.5 text-[0.8125rem]" style={{ color: SUB }}>{SCAN_KEEPS_GOING_SHORT}</p>
+        )}
         {filtered.length === 0 ? (
           <div className="rounded-2xl p-6 text-center text-[0.875rem] shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ color: SUB, background: "var(--hh-surface)" }}>
             No items match “{query}”.
@@ -173,18 +212,16 @@ export function RefinedItems({
           groups.map((g) => (
             <div key={g.key ?? "all"} style={{ marginBottom: d.stack }}>
               {g.key && (
-                <div className="mb-2 flex items-center justify-between gap-3 pl-0.5">
-                  <div className="text-xs font-bold uppercase tracking-[0.6px]" style={{ color: SUB }}>{g.key}</div>
-                  {sort === "room" && !notesError && notes !== null && roomIdByName.has(g.key) && (
-                    <RoomNotesLink roomId={roomIdByName.get(g.key)!} roomName={g.key} count={noteCounts.get(roomIdByName.get(g.key)!) ?? 0} />
-                  )}
-                </div>
+                <div className="mb-2 pl-0.5 text-xs font-bold uppercase tracking-[0.6px]" style={{ color: SUB }}>{g.key}</div>
               )}
               <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
                 {g.items.map((it, i) => (
                   <Link
                     key={it.item_unit_id}
                     to={`/items/${it.item_unit_id}`}
+                    {...duoRowMark(duoOpen, "item", it.item_unit_id)}
+                    // A read waiting for review opens it when the item page arrives.
+                    onClick={() => { const st = scanStatus.get(it.item_unit_id); if (st?.state === "ready") requestReview(st.manualId) }}
                     className="flex items-center gap-3.5"
                     style={{ padding: `${d.rowPy}px ${d.cardPad}px`, borderBottom: i === g.items.length - 1 ? "none" : "0.5px solid var(--hh-line)" }}
                   >
@@ -192,8 +229,9 @@ export function RefinedItems({
                     <div className="min-w-0 flex-1">
                       <div className="truncate larger-text:whitespace-normal text-[0.9375rem] font-semibold tracking-[-0.2px]" style={{ color: INK }}>{it.display_name}</div>
                       <div className="mt-0.5 text-[0.78125rem]" style={{ color: SUB }}>
-                        {[it.brand, sort === "room" ? it.category : (it.room_id ? roomName.get(it.room_id) : null)].filter(Boolean).join(" · ")}
+                        {[it.brand, sort === "room" ? categoryLabel(it) : (it.room_id ? roomName.get(it.room_id) : null)].filter(Boolean).join(" · ")}
                       </div>
+                      {scanStatus.has(it.item_unit_id) && <ScanStatusLine status={scanStatus.get(it.item_unit_id)!} />}
                     </div>
                     {/* The clay dot that used to sit here was titled "Task due"
                         but its condition was "has any tasks at all" — true for
@@ -208,8 +246,11 @@ export function RefinedItems({
             </div>
           ))
         )}
+        {/* Rooms are managed from here (design/settings-your-home.md). */}
+        <QuietLink to={ROOMS_PATH} testId="edit-rooms" className="self-start pl-0.5">Edit rooms</QuietLink>
         <div className="h-2" />
       </div>
+      )}
     </div>
   )
 }

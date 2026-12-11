@@ -1,0 +1,207 @@
+{
+  "t": {
+    "id": "lg-washer",
+    "corpus": "washer-lg",
+    "title": {},
+    "fixture": "lgWasherDrainPumpFilter"
+  },
+  "template": {
+    "id": "WvEcIKORKy7BJQW7Gr5i",
+    "title": "Clean the Drain Pump Filter",
+    "sourcePage": 38
+  },
+  "eligibility": {
+    "ok": true
+  },
+  "pages": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44
+  ],
+  "result": {
+    "kind": "ready",
+    "draft": {
+      "notNeeded": false,
+      "title": "Clean the Drain Pump Filter",
+      "supplies": [
+        {
+          "name": "Bucket",
+          "note": "To catch water that drains out"
+        },
+        {
+          "name": "Cloth",
+          "note": "For wiping up spills"
+        }
+      ],
+      "cautions": [
+        {
+          "text": "Opening the drain filter lets water overflow if there is water in the drum. Use a bucket.",
+          "from": {
+            "sourceId": "manual",
+            "page": 38,
+            "quote": "Opening the drain filter will result in water overflowing if there is water in the washer drum."
+          }
+        },
+        {
+          "text": "Don't run the washer without the filter, or with it put back wrongly.",
+          "from": {
+            "sourceId": "manual",
+            "page": 38,
+            "quote": "Using the washer without the drain filter or with an incorrectly assembled drain filter may cause leaks or malfunctioning of the washer."
+          }
+        }
+      ],
+      "phases": [
+        {
+          "id": "p1",
+          "title": "Prepare and drain",
+          "summary": "Make the washer safe and let the remaining water out.",
+          "steps": [
+            {
+              "id": "s1",
+              "title": "Turn off and unplug the washer",
+              "detail": "Switch the washer off, then pull the plug from the outlet before you start.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Turn off the machine and unplug it."
+              }
+            },
+            {
+              "id": "s2",
+              "title": "Open the filter cover",
+              "detail": "Open the drain pump filter cover on the washer.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Open the drain pump filter cover."
+              }
+            },
+            {
+              "id": "s3",
+              "title": "Drain the remaining water",
+              "detail": "Unclip the drain hose and take the plug out of it so the water runs out into a bucket.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Unclip the drain hose and remove the plug from the drain hose to drain the remaining water."
+              },
+              "tip": "Set a shallow bucket under the hose before pulling the plug."
+            }
+          ]
+        },
+        {
+          "id": "p2",
+          "title": "Clean the filter",
+          "summary": "Take out the filter and clean it and its opening.",
+          "steps": [
+            {
+              "id": "s4",
+              "title": "Twist the filter out",
+              "detail": "Turn the pump filter counterclockwise to remove it.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Twist the pump filter counterclockwise to remove."
+              }
+            },
+            {
+              "id": "s5",
+              "title": "Clean the filter and opening",
+              "detail": "Clean the pump filter and the opening it came out of.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Clean the pump filter and opening."
+              }
+            }
+          ]
+        },
+        {
+          "id": "p3",
+          "title": "Put it back",
+          "summary": "Reassemble the hose, filter and cover.",
+          "steps": [
+            {
+              "id": "s6",
+              "title": "Replug and attach the drain hose",
+              "detail": "Put the plug back onto the drain hose and attach the hose.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Recap the plug onto the drain hose and attach the drain hose."
+              }
+            },
+            {
+              "id": "s7",
+              "title": "Insert the pump filter",
+              "detail": "Put the drain pump filter back in its opening.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Insert the drain pump filter."
+              }
+            },
+            {
+              "id": "s8",
+              "title": "Close the filter cover",
+              "detail": "Close the drain pump filter cover.",
+              "from": {
+                "sourceId": "manual",
+                "page": 38,
+                "quote": "Close the drain pump filter cover."
+              }
+            }
+          ]
+        }
+      ],
+      "indicators": []
+    },
+    "rounds": 2,
+    "usage": {
+      "draft": {
+        "input": 64086,
+        "output": 2602
+      },
+      "check": {
+        "input": 16906,
+        "output": 1744
+      }
+    },
+    "firstFailures": [
+      {
+        "where": "step:s1",
+        "why": "meaning check: not_found, Page 38 says to turn off and unplug the machine but never names the Power button as the control for this step."
+      }
+    ]
+  },
+  "seconds": 31,
+  "dollars": 0.256696,
+  "score": {
+    "published": true,
+    "steps": 8,
+    "referenceSteps": 11,
+    "matched": 8,
+    "stepRecall": 0.7272727272727273,
+    "inOrder": true,
+    "numbersFound": 0,
+    "numbersTotal": 0,
+    "missingNumbers": [],
+    "cautionsOk": true,
+    "unmatchedReference": [
+      "Check the drum is empty and drained",
+      "Put a pan and a towel by the access cover",
+      "Clear and wash the filter"
+    ],
+    "pass": true
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

@@ -10,5 +10,16 @@
     "forceConsistentCasingInFileNames": true,
     "sourceMap": true
   },
-  "include": ["src/**/*.ts", "../../shared/parse/*.ts", "../../shared/chat/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "../../shared/parse/*.ts",
+    "../../shared/chat/*.ts",
+    "../../shared/care/manualReplaces.ts",
+    "../../shared/care/library.ts",
+    "../../shared/guides/*.ts",
+    "../../shared/tasks/taskActor.ts"
+  ],
+  "exclude": [
+    "../../shared/**/*.test.ts"
+  ]
 }

@@ -350,6 +350,9 @@ export default function ItemDetailPage() {
       homeId={home.home_id}
       itemUnitId={id}
       itemName={item.display_name || "This item"}
+      itemCategory={item.category ?? null}
+      itemBrand={item.brand ?? null}
+      itemModel={item.model ?? null}
       manuals={manuals}
       watched={live.watched}
       onReviewSaved={refreshAfterReview}
@@ -639,9 +642,10 @@ export default function ItemDetailPage() {
                   onFaqsChange={setFaqs}
                 />
                 <ManualSection {...manualSectionProps} />
-                {manuals.length > 0 && (
-                  <HistorySection homeId={home!.home_id} itemId={id!} refreshKey={historyKey} />
-                )}
+                {/* Every item, not only ones with a manual: a visit logged on
+                    a task ("Add details") belongs here too. Renders nothing
+                    while there is no history. */}
+                <HistorySection homeId={home!.home_id} itemId={id!} refreshKey={historyKey} />
 
                 {/* Delete — quiet, last, and never one-tap destructive. */}
                 <button

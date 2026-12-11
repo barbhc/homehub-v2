@@ -12,7 +12,7 @@
  * the (real) post-create lookup renames.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { ItemUnit } from "@/integrations/types"
 
@@ -24,6 +24,8 @@ const svc = vi.hoisted(() => ({
   getRooms: vi.fn(),
   lookupProduct: vi.fn(),
   extractFromImage: vi.fn(),
+  /** The home the app is on; a test can switch it mid-wizard. */
+  homeId: "h1",
 }))
 
 vi.mock("@/modules/items", () => ({
@@ -33,7 +35,7 @@ vi.mock("@/modules/items", () => ({
   getItemUnits: (...a: unknown[]) => svc.getItemUnits(...a),
 }))
 vi.mock("@/modules/home", () => ({
-  useCurrentPropertyCompat: () => ({ property: { id: "h1", name: "Home" }, loading: false, refresh: vi.fn() }),
+  useCurrentPropertyCompat: () => ({ property: { id: svc.homeId, name: "Home" }, loading: false, refresh: vi.fn() }),
   useCurrentHome: () => ({ home: { home_id: "h1", name: "Home" } }),
   getRooms: (...a: unknown[]) => svc.getRooms(...a),
   createRoom: vi.fn(),
@@ -60,7 +62,10 @@ vi.mock("@/modules/knowledge/services/manualDocumentService", () => ({ deleteMan
 vi.mock("@/modules/knowledge", () => ({ createManualDocument: vi.fn(), detectDocType: vi.fn() }))
 vi.mock("@/modules/knowledge/services/parseManualService", () => ({ startParse: vi.fn() }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("@/hooks/useAutoFindManuals", () => ({ useAutoFindManuals: () => [false, vi.fn()] }))
+vi.mock("@/hooks/useAutoFindManuals", () => ({
+  useAutoFindManuals: () => [false, vi.fn()],
+  useAutoFindManualsActive: () => false,
+}))
 vi.mock("@/components/smart-add/FindManualCard", () => ({ FindManualCard: () => null }))
 
 const { default: SmartAddItem } = await import("./SmartAddItem")
@@ -88,6 +93,7 @@ const FOUND_AIR_PURIFIER = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  svc.homeId = "h1"
   localStorage.clear()
   stored = null
   svc.getRooms.mockResolvedValue({ data: [], error: null })
@@ -105,9 +111,9 @@ beforeEach(() => {
   svc.lookupProduct.mockResolvedValue(MISS)
 })
 
-function renderWizard() {
+function renderWizard(url = "/inventory/add") {
   return render(
-    <MemoryRouter initialEntries={["/inventory/add"]}>
+    <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/inventory/add" element={<SmartAddItem />} />
         <Route path="/items/:id" element={<p>item page</p>} />
@@ -272,6 +278,118 @@ describe("a saved session offers to pick up where it left off", () => {
     renderWizard()
     fireEvent.click(screen.getByRole("button", { name: "Finish adding it" }))
     expect(screen.queryByText("Pick up where you left off")).toBeNull()
+    expect((document.getElementById("identify-name") as HTMLInputElement).value).toBe("Beer fridge")
+  })
+})
+
+// Audit 2026-10-28, Package 0: lint flagged `propertyId` missing from the
+// Replace handler's deps. Adding it would have been the bug — Replace would
+// then delete the upload's records in whatever home is current when pressed.
+// The prompt now carries the home the records were made in. NOTE: the old
+// code also passes this test, by accident of a stale closure; the test guards
+// against the lint-suggested fix (it fails with propertyId in the deps), not a
+// defect that shipped.
+describe("Replace on the 'not a manual' prompt", () => {
+  it("removes the upload in the home it was made in, even after switching homes", async () => {
+    const knowledge = await import("@/modules/knowledge")
+    const docs = await import("@/modules/knowledge/services/manualDocumentService")
+    vi.mocked(knowledge.createManualDocument).mockResolvedValue({ data: { manual_id: "m1" }, error: null } as never)
+    vi.mocked(knowledge.detectDocType).mockResolvedValue({ data: { docType: "warranty", confidence: 0.9, reason: "a warranty card" }, error: null } as never)
+    vi.mocked(docs.deleteManualDocument).mockResolvedValue({ data: true, error: null } as never)
+
+    const view = renderWizard()
+    await typeApplianceAndConfirm("Coway", "AP-1512HH")
+    fireEvent.click(screen.getByRole("button", { name: /Paste a link/ }))
+    fireEvent.change(document.getElementById("manual-url")!, { target: { value: "https://example.com/coway.pdf" } })
+    fireEvent.click(screen.getByRole("button", { name: "Scan the manual" }))
+    const replace = await screen.findByRole("button", { name: "Replace" })
+    expect(vi.mocked(knowledge.createManualDocument).mock.calls[0][0]).toBe("h1")
+
+    // The person switches to another home while the prompt is up.
+    svc.homeId = "h2"
+    view.rerender(
+      <MemoryRouter initialEntries={["/inventory/add"]}>
+        <Routes>
+          <Route path="/inventory/add" element={<SmartAddItem />} />
+          <Route path="/items/:id" element={<p>item page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(replace)
+
+    await waitFor(() => expect(docs.deleteManualDocument).toHaveBeenCalledTimes(1))
+    expect(docs.deleteManualDocument).toHaveBeenCalledWith("h1", "m1")
+  })
+})
+
+describe("arriving from the empty Items tab with ?lane=", () => {
+  it("?lane=simple opens the Everything else lane, and Back returns to the chooser", async () => {
+    renderWizard("/inventory/add?lane=simple")
+    expect(document.getElementById("identify-name")).not.toBeNull()
+    expect(screen.queryByRole("heading", { name: "What are you adding?" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Back$/ }))
+    expect(await screen.findByRole("heading", { name: "What are you adding?" })).toBeInTheDocument()
+  })
+
+  it("?lane=appliance opens the appliance lane", () => {
+    renderWizard("/inventory/add?lane=appliance")
+    expect(document.getElementById("identify-brand")).not.toBeNull()
+  })
+
+  it("an unknown lane is just the chooser", () => {
+    renderWizard("/inventory/add?lane=bogus")
+    expect(screen.getByRole("heading", { name: "What are you adding?" })).toBeInTheDocument()
+  })
+})
+
+/**
+ * Before-friends B5: Home's "Add My Exact Models" sends ?lane=appliance&kind=…
+ * when exactly one appliance chip was ticked. The kind is pre-picked under
+ * "What is it?" — exactly what tapping that chip sets. An allowlist: anything
+ * else is ignored, never cast.
+ */
+describe("?kind= pre-picks What is it? in the appliance lane", () => {
+  const kindChip = (label: string) => within(screen.getByTestId("identify-kind")).getByRole("radio", { name: label })
+
+  it("?lane=appliance&kind=dishwasher opens the appliance lane with Dishwasher checked, and nothing else", () => {
+    renderWizard("/inventory/add?lane=appliance&kind=dishwasher")
+    expect(document.getElementById("identify-brand")).not.toBeNull()
+    expect(kindChip("Dishwasher")).toHaveAttribute("aria-checked", "true")
+    for (const other of ["Washer", "Dryer", "Fridge", "Water heater", "Furnace", "Oven or range", "Something else"]) {
+      expect(kindChip(other)).toHaveAttribute("aria-checked", "false")
+    }
+  })
+
+  it("an item made from it is filed as that kind", async () => {
+    renderWizard("/inventory/add?lane=appliance&kind=washing-machine")
+    fireEvent.change(document.getElementById("identify-brand")!, { target: { value: "LG" } })
+    fireEvent.change(document.getElementById("identify-model")!, { target: { value: "WM4000HWA" } })
+    fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))
+    await screen.findByRole("heading", { name: "Add the manual" })
+    expect(svc.createItemUnit).toHaveBeenCalledWith(expect.objectContaining({ item_category: "major_appliance", sub_type: "washing-machine" }))
+  })
+
+  it("an unknown kind pre-picks nothing", () => {
+    renderWizard("/inventory/add?lane=appliance&kind=toaster")
+    for (const k of ["Washer", "Dryer", "Dishwasher", "Fridge", "Water heater", "Furnace", "Oven or range"]) {
+      expect(kindChip(k)).toHaveAttribute("aria-checked", "false")
+    }
+  })
+
+  it("a kind without lane=appliance pre-picks nothing", async () => {
+    renderWizard("/inventory/add?kind=dishwasher")
+    fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    expect(kindChip("Dishwasher")).toHaveAttribute("aria-checked", "false")
+  })
+
+  it("a saved session for this home still prompts, and Finish adding it wins over the kind", () => {
+    localStorage.setItem("homehub-smart-add-session", JSON.stringify({
+      itemId: "item-9", propertyId: "h1", step: "identify", itemName: "Beer fridge", brand: null, model: null,
+      locationId: null, hasManual: false, hasTasks: false, createdAt: new Date(Date.now() - 3600_000).toISOString(),
+    }))
+    renderWizard("/inventory/add?lane=appliance&kind=dishwasher")
+    expect(screen.getByText("Pick up where you left off")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Finish adding it" }))
     expect((document.getElementById("identify-name") as HTMLInputElement).value).toBe("Beer fridge")
   })
 })

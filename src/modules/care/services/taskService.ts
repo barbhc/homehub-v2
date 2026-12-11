@@ -1,10 +1,17 @@
-import { collection, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
 import { db, callable } from "@/integrations/firebase"
 import { track } from "@/lib/analytics"
+import { computePriorityScore } from "./priorityScore"
 import { syncTemplateDenormToInstances } from "./denormSync"
+import { cadenceFactsInTransaction, planFor, runCadenceTransaction, writeCadencePlan, SEASON_NEEDED } from "./cadenceChangeService"
 import { computeNextDueDate } from "./nextDueDate"
-import { addDays, localDateString, localToday } from "../../../../shared/dates/calendar"
+import { localDateString, localToday } from "../../../../shared/dates/calendar"
 import { isRecurring } from "../../../../shared/tasks/reviewBuckets"
+import { cadenceValue, type ProvenanceActor, type ProvenanceVia } from "../../../../shared/tasks/fieldProvenance"
+import { templateGuideFingerprint } from "../../../../shared/guides/fingerprint"
+import { guideEligibility } from "../../../../shared/guides/eligibility"
+import { memberActor, stamp, systemStamp } from "./fieldProvenance"
+import { readCompletionDetails, type CompletionDetails } from "./completionDetails"
 import type {
   TaskTemplate,
   TaskInstance,
@@ -132,54 +139,7 @@ export type ServiceResult<T> =
   | { data: T; error: null }
   | { data: null; error: { message: string } }
 
-// Priority scoring constants (from CHO spec)
-const TIER_BASE: Record<PriorityTier, number> = {
-  essential: 100,
-  recommended: 60,
-  optional: 30,
-}
-const RISK_BONUS: Record<RiskLevel, number> = {
-  safety: 100,
-  prevent_damage: 50,
-  performance: 20,
-  comfort: 10,
-}
-const DUENESS_OVERDUE = 60
-const DUENESS_WITHIN_WINDOW = 30
-const DUENESS_DUE_IN_14 = 15
-const EFFORT_PENALTY = 20
-
-/**
- * Computes priority_score and is_safety_critical for a task_instance.
- */
-export function computePriorityScore(
-  tier: PriorityTier,
-  riskLevel: RiskLevel,
-  dueDate: string,
-  windowStart: string | null,
-  windowEnd: string | null,
-  estimatedMinutes: number | null
-): { priorityScore: number; isSafetyCritical: boolean } {
-  const tierBase = TIER_BASE[tier] ?? 60
-  const riskBonus = RISK_BONUS[riskLevel] ?? 0
-  const isSafetyCritical = riskLevel === "safety"
-
-  let duenessBonus = 0
-  const today = localToday()
-  if (dueDate < today) duenessBonus = DUENESS_OVERDUE
-  else if (windowStart && windowEnd && today >= windowStart && today <= windowEnd)
-    duenessBonus = DUENESS_WITHIN_WINDOW
-  // Calendar days, not 14 x 24 h from noon: across the November change that
-  // reached only 11:00 on day 14 and missed a task due that day.
-  else if (dueDate <= addDays(today, 14)) duenessBonus = DUENESS_DUE_IN_14
-
-  let effortPenalty = 0
-  const isHighEffort = estimatedMinutes != null && estimatedMinutes > 20
-  if (tier === "optional" && isHighEffort) effortPenalty = EFFORT_PENALTY
-
-  const priorityScore = Math.max(0, tierBase + riskBonus + duenessBonus - effortPenalty)
-  return { priorityScore, isSafetyCritical }
-}
+export { computePriorityScore }
 
 export type CreateTaskTemplateInput = {
   home_id: string
@@ -195,6 +155,13 @@ export type CreateTaskTemplateInput = {
   instructions_override?: string | null
   supplies_mode?: "none" | "suggested" | "required"
   source: "manual" | "user" | "cho_generated"
+  /** Who chose care_type and priority_tier (provenance, decision C step 1):
+   *  "user" when the member picked or confirmed them creating the task,
+   *  "library" when they are the care library's defaults. Required — there is
+   *  no safe guess (shared/tasks/fieldProvenance.ts). The placeholder schedule
+   *  written here is always stamped "system"; the cadence writer that follows
+   *  restamps it. */
+  fields_set_by: "user" | "library"
 }
 
 export type UpdateTaskInstanceInput = {
@@ -215,6 +182,9 @@ export async function createTaskTemplate(
   try {
     const ref = doc(collection(db, `homes/${input.home_id}/taskTemplates`))
     const now = serverTimestamp()
+    const chosen = { careType: input.care_type, priorityTier: input.priority_tier }
+    const chosenStamp = input.fields_set_by === "library" ? systemStamp("library", chosen) : stamp("createTaskTemplate", chosen)
+    const placeholderStamp = systemStamp("createTaskTemplate", { schedule: { scheduleType: "as_needed", intervalDays: null, season: null } })
     // schedule is inlined on the template (firestore-model.md §1). The caller
     // sets the real cadence via createScheduleRule; default to as_needed so a
     // template that's never scheduled still has a well-formed schedule object.
@@ -255,6 +225,8 @@ export async function createTaskTemplate(
           windowDaysBefore: 7,
           windowDaysAfter: 14,
         },
+        // Who set careType/priorityTier/schedule (shared/tasks/fieldProvenance).
+        fieldSources: { ...chosenStamp.fieldSources, ...placeholderStamp.fieldSources },
         createdAt: now,
         updatedAt: now,
         deletedAt: null,
@@ -374,6 +346,12 @@ export async function getTaskTemplatesWithSchedulesByItem(
 
 /**
  * Updates the care_type of a task_template (e.g. reclassify maintenance ↔ cleaning).
+ *
+ * `careType` is denormalized onto every open occurrence, and the agenda
+ * filters on THAT copy — so the occurrences are re-filed in the same batch
+ * (denormSync's rule; Codex review D10). Without it a task moved to cleaning
+ * stayed on Home and Tasks as maintenance, and one moved to maintenance stayed
+ * hidden, until its next occurrence was minted.
  */
 export async function updateTaskCareType(
   homeId: string,
@@ -381,13 +359,19 @@ export async function updateTaskCareType(
   careType: "cleaning" | "maintenance"
 ): Promise<ServiceResult<true>> {
   try {
-    await writeBatch(db)
-      .set(
-        doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`),
-        { careType, careTypeOverriddenAt: serverTimestamp(), updatedAt: serverTimestamp() },
-        { merge: true }
-      )
-      .commit()
+    const batch = writeBatch(db)
+    batch.set(
+      doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`),
+      {
+        careType,
+        careTypeOverriddenAt: serverTimestamp(),
+        ...stamp("updateTaskCareType", { careType }),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    )
+    await syncTemplateDenormToInstances(batch, homeId, taskTemplateId, { careType })
+    await batch.commit()
     return { data: true, error: null }
   } catch (e) {
     return { data: null, error: { message: e instanceof Error ? e.message : "Failed to update care type" } }
@@ -415,7 +399,16 @@ export async function setTaskReminder(
     await writeBatch(db)
       .set(
         doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`),
-        { remindEnabled: enabled, updatedAt: serverTimestamp() },
+        // Provenance (decision C): the member set this field, in the same write.
+        {
+          remindEnabled: enabled,
+          // D4: a reminder switched on by hand is a choice the task level never
+          // overrides — so a task the level was hiding comes back with it, in
+          // this write, rather than buzzing for something Tasks does not list.
+          ...(enabled === true ? { hiddenByLevel: false } : {}),
+          ...stamp("setTaskReminder", { remindEnabled: enabled }),
+          updatedAt: serverTimestamp(),
+        },
         { merge: true }
       )
       .commit()
@@ -427,133 +420,106 @@ export async function setTaskReminder(
 }
 
 /**
- * Changes how often a task repeats — and makes sure the change can come due.
+ * Changes how often a task repeats, by the one rule every cadence editor uses
+ * ("from when you last did it" — shared/tasks/cadenceChange.ts): the open
+ * occurrence moves to the last completion + the new cadence (never done: the
+ * day it was added + the cadence), a snooze survives only if it ends later, a
+ * task with nothing open gets an occurrence on that date, and "when needed" /
+ * setup / after each use remove the open one. Completions are never touched.
+ *
+ * Used by Your reminders and the library's backstop/add paths. The screen shows
+ * the resulting date first (previewCadenceChange — the same plan).
  *
  * NESTED object, not dotted keys — the documented set(merge) trap (see
  * taskReviewService): a dotted key is a literal field NAME under merge
- * semantics, and merge:true deep-merges maps so anchorDate/season/window
- * survive.
+ * semantics, and merge:true deep-merges maps so anchorDate/window survive.
  *
- * Two more things a cadence write owes the surfaces that read it:
+ * Open occurrences carry a denormalized `scheduleType` (firestore-model.md §5)
+ * that the week, the agenda and the push sweep phrase from; writeCadencePlan
+ * sets it on every occurrence it moves, in the same batch (denormSync's rule).
  *
- * 1. Open occurrences carry a denormalized `scheduleType` (firestore-model.md
- *    §5) that the week, the agenda and the push sweep phrase from; it is
- *    synced in the same batch, like every other template field a writer
- *    touches (denormSync). Their due DATE is left alone: the current
- *    occurrence is due when it was due, and the next cycle — computed by
- *    completeTask from the template — takes the new rhythm.
- *
- * 2. A task that has never had an occurrence gets its first one. The parse
- *    only seeds instances for recurring cadences, so a "when needed" tip the
- *    owner gives a real schedule (the /reminders proposal path, 2026-09-02:
- *    "Descale the Machine · when needed") would otherwise become a template
- *    that says "monthly" with nothing that ever comes due — and a reminder on
- *    it a silent no-op. The first occurrence lands one cadence from today,
- *    exactly as commitDraft anchors a freshly parsed task: giving a task a
- *    schedule is the moment its clock starts, not evidence of a backlog.
- *
- * A recurring cadence that cannot produce a date (seasonal with no season on
- * the template) is refused rather than written — the same no-op in a
- * different coat.
+ * Seasonal with no season known (stored, or `season` passed) is refused with
+ * SEASON_NEEDED — the screens ask for the season before they get here.
  */
 export async function setTaskCadence(
   homeId: string,
   taskTemplateId: string,
   scheduleType: ScheduleType,
-  intervalDays: number | null
+  intervalDays: number | null,
+  season?: Season | null
 ): Promise<ServiceResult<true>> {
+  // A member choosing (or accepting an offered) cadence: Your reminders, a
+  // library backstop, a custom task's cadence. Provenance "user".
+  let actor: ProvenanceActor
   try {
+    actor = memberActor()
+  } catch (e) {
+    return { data: null, error: { message: e instanceof Error ? e.message : "Sign in again" } }
+  }
+  return applyCadence(homeId, taskTemplateId, { scheduleType, intervalDays, season }, actor, "setTaskCadence")
+}
+
+/**
+ * setTaskCadence's write, with the provenance stated by the caller. Exported
+ * for the care library's "add", whose cadence is the library's default rather
+ * than a choice the member made (shared/tasks/fieldProvenance.ts).
+ */
+export async function applyCadence(
+  homeId: string,
+  taskTemplateId: string,
+  choice: { scheduleType: ScheduleType; intervalDays: number | null; season?: Season | null },
+  actor: ProvenanceActor,
+  via: ProvenanceVia,
+  /**
+   * The FIRST occurrence's date, for a task that has none yet — used when a
+   * task is added because it is worth doing now (D8's first list), where one
+   * full interval out would hide it for months. Ignored when an occurrence is
+   * already open. Stamped like the rule's own dates, so the nightly
+   * roll-forward leaves it where she can see it rather than pushing it a
+   * cadence away if the weekend passes.
+   */
+  opts: { firstDue?: string } = {},
+): Promise<ServiceResult<true>> {
+  const { scheduleType, intervalDays, season } = choice
+  try {
+    // ONE transaction: the template and every open occurrence the plan will
+    // rewrite are read through it, so a Done from another device mid-save
+    // re-runs this against the completed occurrence instead of writing it
+    // back to "scheduled" (Codex review D5 — see runCadenceTransaction).
     const tplRef = doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`)
-    const snap = await getDoc(tplRef)
-    if (!snap.exists() || snap.data().deletedAt != null) return { data: null, error: { message: "Task not found" } }
-    const tpl = snap.data()
-    const now = serverTimestamp()
-    const batch = writeBatch(db)
-    batch.set(
-      tplRef,
-      {
-        schedule: { scheduleType, intervalDays: intervalDays ?? null },
-        userModifiedAt: now,
-        updatedAt: now,
-      },
-      { merge: true }
-    )
-    const open = await syncTemplateDenormToInstances(batch, homeId, taskTemplateId, { scheduleType })
-    if (open === 0 && isRecurring(scheduleType)) {
-      const season = ((tpl.schedule as { season?: string | null } | null | undefined)?.season ?? null) as Season | null
-      const dueDate = computeNextDueDate(scheduleType, localToday(), { intervalDays, season })
-      if (!dueDate) return { data: null, error: { message: "A seasonal task needs a season before it can be scheduled." } }
-      batch.set(doc(collection(db, `homes/${homeId}/taskInstances`)), await firstOccurrence(homeId, taskTemplateId, tpl, scheduleType, dueDate))
-    }
-    await batch.commit()
+    const refusal = await runCadenceTransaction(async (tx): Promise<string | null> => {
+      const snap = await tx.get(tplRef)
+      const tpl = snap.data()
+      if (!tpl || tpl.deletedAt != null) return "Task not found"
+      const facts = await cadenceFactsInTransaction(tx, homeId, taskTemplateId, tpl)
+      let plan = planFor(facts, { scheduleType, intervalDays, season })
+      if (plan.kind === "needs-season") return SEASON_NEEDED
+      if (opts.firstDue && plan.kind === "scheduled" && plan.create) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.firstDue)) return "That date isn't valid."
+        plan = { ...plan, nextDue: opts.firstDue, overdue: false }
+      }
+      const now = serverTimestamp()
+      // The cadence as stored after this merge: a season is written only when
+      // given, so otherwise the stored one stays.
+      const storedSeason = cadenceValue(tpl.schedule as Record<string, unknown> | null).season
+      tx.set(
+        tplRef,
+        {
+          schedule: { scheduleType, intervalDays: intervalDays ?? null, ...(season ? { season } : {}) },
+          ...stamp(via, { schedule: { scheduleType, intervalDays: intervalDays ?? null, season: season || storedSeason } }, actor),
+          userModifiedAt: now,
+          updatedAt: now,
+        },
+        { merge: true }
+      )
+      await writeCadencePlan(tx, homeId, taskTemplateId, tpl, scheduleType, plan)
+      return null
+    })
+    if (refusal) return { data: null, error: { message: refusal } }
     track("task_cadence_set", { homeId, taskTemplateId, scheduleType })
     return { data: true, error: null }
   } catch (e) {
     return { data: null, error: { message: e instanceof Error ? e.message : "Failed to change the schedule" } }
-  }
-}
-
-/** The first scheduled occurrence of a template that never had one — the
- *  shape commitDraft writes, denormalized display set
- *  included (firestore-model.md §5), because that copy is what every surface
- *  reads. */
-async function firstOccurrence(
-  homeId: string,
-  taskTemplateId: string,
-  tpl: DocumentData,
-  scheduleType: ScheduleType,
-  dueDate: string
-): Promise<DocumentData> {
-  const itemUnitId: string | null = tpl.itemUnitId ?? null
-  let itemName: string | null = null
-  let roomName: string | null = null
-  if (itemUnitId) {
-    const item = await getDoc(doc(db, `homes/${homeId}/items/${itemUnitId}`))
-    if (item.exists()) {
-      itemName = item.data().displayName ?? null
-      const roomId = item.data().roomId
-      if (roomId) {
-        const room = await getDoc(doc(db, `homes/${homeId}/rooms/${roomId}`))
-        roomName = room.exists() ? (room.data().name ?? null) : null
-      }
-    }
-  }
-  const tier = (tpl.priorityTier ?? "recommended") as PriorityTier
-  const { priorityScore, isSafetyCritical } = computePriorityScore(
-    tier,
-    (tpl.riskLevel ?? "comfort") as RiskLevel,
-    dueDate,
-    null,
-    null,
-    tpl.estimatedMinutes ?? null
-  )
-  const now = serverTimestamp()
-  return {
-    taskTemplateId,
-    itemUnitId,
-    status: "scheduled",
-    dueDate,
-    windowStart: null,
-    windowEnd: null,
-    snoozedUntil: null,
-    priorityScore,
-    isSafetyCritical,
-    completedAt: null,
-    completionNotes: null,
-    completionPhotos: [],
-    assignedTo: null,
-    // denorm (§5)
-    title: tpl.title ?? "",
-    priorityTier: tier,
-    careType: tpl.careType ?? null,
-    scopeType: tpl.scopeType ?? (itemUnitId ? "item_unit" : "home"),
-    estimatedMinutes: tpl.estimatedMinutes ?? null,
-    scheduleType,
-    itemName,
-    roomName,
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null,
   }
 }
 
@@ -800,6 +766,11 @@ export type TaskDetail = {
   description: string | null
   estimatedMinutes: number | null
   dueDate: string
+  /** The occurrence's status and snooze, as stored. The page reads them through
+   *  shared/tasks/snooze.ts — the one rule Home, Tasks and the push sweep use —
+   *  so it can say "Snoozed until …" instead of a due window it isn't on. */
+  status: string
+  snoozedUntil: string | null
   assignedTo: string | null
   notes: string | null
   /** Structured how-to steps from the `steps` column when present; null when the
@@ -815,6 +786,10 @@ export type TaskDetail = {
    *  show "Start anytime" instead of an untrue "N days overdue" for a brand-new
    *  cadence, matching the Home surfaces. */
   neverCompleted: boolean
+  /** The most recent completion of this task (any occurrence), so the task
+   *  page can show "Last time": who did it, what it cost, the note. null when
+   *  it has never been done. */
+  lastCompletion: { taskInstanceId: string; completedAt: string; details: CompletionDetails } | null
   /** Manual page this task's how-to was parsed from (metadata.diagram_pages or
    *  the instructions chunk's source_pages); null when there's no citation. */
   manualPage: number | null
@@ -828,6 +803,16 @@ export type TaskDetail = {
    *  reversible — before this, the review sheet was the only place it could
    *  ever be set. */
   remindEnabled: boolean | null
+  /** The instance's safety flag — the same field the push sweep reads to put
+   *  lapsed safety work in the weekly digest, so the reminder switch can say so. */
+  isSafetyCritical?: boolean
+  /** The manual this task was parsed from, when it was. */
+  manualId: string | null
+  /** shared/guides/fingerprint of the task as it stands: a stored guide is
+   *  shown only when it was built from a task with the same fingerprint. */
+  guideFingerprint: string
+  /** shared/guides/eligibility: may this task get a step-by-step guide? Missing reads as no. */
+  guideCandidate?: boolean
 }
 
 /**
@@ -871,17 +856,25 @@ export async function getTaskDetail(
 
     // 3. Has this cadence ever been completed? A never-completed past-due task is
     //    "start anytime", not a lapse (mirrors the dashboard's calm framing).
+    //    The same read finds the LATEST completion for "Last time" (it used
+    //    to stop at any one done row). Done rows per task are few — one a
+    //    month for a monthly task — so no limit and no composite index.
     let neverCompleted = true
+    let lastCompletion: TaskDetail["lastCompletion"] = null
     if (taskTemplateId) {
       const doneSnap = await getDocs(
         query(
           collection(db, `homes/${homeId}/taskInstances`),
           where("taskTemplateId", "==", taskTemplateId),
-          where("status", "==", "done"),
-          limit(1)
+          where("status", "==", "done")
         )
       )
-      neverCompleted = doneSnap.empty
+      const done = doneSnap.docs.filter((d) => d.data().deletedAt == null)
+      neverCompleted = done.length === 0
+      const latest = done
+        .map((d) => ({ id: d.id, at: tiIso(d.data().completedAt) ?? "", data: d.data() }))
+        .sort((a, b) => b.at.localeCompare(a.at))[0]
+      if (latest) lastCompletion = { taskInstanceId: latest.id, completedAt: latest.at, details: readCompletionDetails(latest.data) }
     }
 
     // 4. Manual citation: prefer the dedicated sourcePage, else a diagram page,
@@ -901,6 +894,19 @@ export async function getTaskDetail(
       (typeof meta?.diagram_pages?.[0]?.page === "number" ? meta.diagram_pages[0].page : null) ??
       chunkPage
 
+    // 5. May this task get a step-by-step guide? Only a manual task can, and
+    //    the rule needs the item (gas and safety appliances never do). A read
+    //    failure here costs only the guide offer, never the task page.
+    let guideCandidate = false
+    if (tmpl && typeof tmpl.manualId === "string" && typeof tmpl.sourcePage === "number" && typeof tmpl.itemUnitId === "string") {
+      try {
+        const itemSnap = await getDoc(doc(db, `homes/${homeId}/items/${tmpl.itemUnitId}`))
+        guideCandidate = guideEligibility(tmpl, itemSnap.exists() ? itemSnap.data() : null).ok
+      } catch (e) {
+        console.warn("[taskService] could not read the item for the guide offer; not offering one:", e)
+      }
+    }
+
     const sched = (tmpl?.schedule ?? null) as
       | { scheduleType?: ScheduleType; intervalDays?: number | null; season?: Season | null }
       | null
@@ -916,6 +922,8 @@ export async function getTaskDetail(
         description: typeof tmpl?.description === "string" ? tmpl.description : null,
         estimatedMinutes: tmpl?.estimatedMinutes ?? inst.estimatedMinutes ?? null,
         dueDate: inst.dueDate ?? "",
+        status: typeof inst.status === "string" ? inst.status : "scheduled",
+        snoozedUntil: typeof inst.snoozedUntil === "string" ? inst.snoozedUntil : null,
         assignedTo: inst.assignedTo ?? null,
         notes: tmpl?.instructionsOverride ?? null,
         steps,
@@ -923,6 +931,7 @@ export async function getTaskDetail(
         scheduleType: (schedule?.scheduleType as ScheduleType | undefined) ?? null,
         intervalDays: typeof schedule?.intervalDays === "number" ? schedule.intervalDays : null,
         neverCompleted,
+        lastCompletion,
         manualPage,
         itemUnitId: inst.itemUnitId ?? null,
         itemName: inst.itemName ?? null,
@@ -931,6 +940,10 @@ export async function getTaskDetail(
           ? { scheduleType: sched.scheduleType as ScheduleType, intervalDays: sched.intervalDays ?? null, season: sched.season ?? null }
           : null,
         remindEnabled: (tmpl?.remindEnabled as boolean | null | undefined) ?? null,
+        isSafetyCritical: inst.isSafetyCritical === true,
+        manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+        guideFingerprint: templateGuideFingerprint(tmpl, inst.title ?? "Task"),
+        guideCandidate,
       },
       error: null,
     }
@@ -1150,6 +1163,8 @@ export interface CompletionHistoryEntry {
   priorityTier: PriorityTier
   completedAt: string
   completionNotes: string | null
+  /** Who did it, cost, note and receipts (completionDetails.ts). */
+  details: CompletionDetails
 }
 
 export interface TierChangeHistoryEntry {
@@ -1254,6 +1269,7 @@ export async function getCompletionHistory(
           priorityTier: (x.priorityTier ?? "recommended") as PriorityTier,
           completedAt: tiIso(x.completedAt) ?? "",
           completionNotes: x.completionNotes ?? null,
+          details: readCompletionDetails(x),
         }
       })
     return { data: entries, error: null }
@@ -1322,36 +1338,71 @@ export async function logTaskCompletion(
 /** What a snooze replaced — handed back to unsnoozeTaskInstance so Undo is exact. */
 export type SnoozePrior = { status: "scheduled" | "snoozed"; snoozedUntil: string | null }
 
+/**
+ * Why a snooze (or its Undo) wrote nothing although nothing failed:
+ * "already_done" — someone completed the task first; "gone" — it was removed.
+ * Absent on a real failure (the read or the write did not go through).
+ */
+export type SnoozeRefusal = "already_done" | "gone"
+
 export type SnoozeResult =
   | { success: true; data: TaskInstance; prior?: SnoozePrior }
-  | { success: false; error: string }
+  | { success: false; error: string; reason?: SnoozeRefusal }
+
+/** What a refused snooze says. The words are the screens' too (tasks/shared). */
+export const SNOOZE_REFUSALS: Record<SnoozeRefusal, string> = {
+  already_done: "That task was already done.",
+  gone: "That task no longer exists.",
+}
+const refused = (reason: SnoozeRefusal): SnoozeResult => ({ success: false, error: SNOOZE_REFUSALS[reason], reason })
+
+/** Open = still on the list: scheduled or snoozed, and not removed. */
+function refusalFor(snap: { exists(): boolean; get(field: string): unknown }): SnoozeRefusal | null {
+  if (!snap.exists() || snap.get("deletedAt") != null) return "gone"
+  const status = snap.get("status")
+  if (status === "done") return "already_done"
+  return status === "scheduled" || status === "snoozed" ? null : "gone"
+}
 
 /**
  * Snoozes a task_instance until a date. Answers with what it replaced
  * (`prior`): re-snoozing an already-snoozed task and then pressing Undo must
  * put the EARLIER snooze back, not drop it.
+ *
+ * ONE transaction (Codex review D4). It used to read the occurrence and then
+ * write "snoozed" blind, so a Done from another device that landed in between
+ * was overwritten — the completed task came back as snoozed. Inside
+ * runTransaction the occurrence is read with tx.get; if it changes before the
+ * commit, Firestore re-runs the callback against the new state. Only an
+ * occurrence that is still open is written; a done or removed one is refused
+ * with a `reason`, and nothing is written.
+ *
+ * A transaction needs the server, so this fails offline (it used to wait on
+ * the write's acknowledgement instead) — the row says the snooze didn't take.
  */
 export async function snoozeTaskInstance(
   homeId: string,
   taskInstanceId: string,
   snoozedUntil: string
 ): Promise<SnoozeResult> {
-  // Direct Firestore field update (matches v1: status snoozed + snoozed_until).
   try {
     const ref = doc(db, `homes/${homeId}/taskInstances/${taskInstanceId}`)
-    const before = await getDoc(ref)
-    if (!before.exists()) return { success: false, error: "Task instance not found" }
-    const wasUntil = before.get("snoozedUntil")
-    const prior: SnoozePrior =
-      before.get("status") === "snoozed" && typeof wasUntil === "string" && wasUntil
-        ? { status: "snoozed", snoozedUntil: wasUntil }
-        : { status: "scheduled", snoozedUntil: null }
-    await writeBatch(db)
-      .set(ref, { status: "snoozed", snoozedUntil, updatedAt: serverTimestamp() }, { merge: true })
-      .commit()
+    const outcome = await runTransaction(db, async (tx): Promise<{ refusal: SnoozeRefusal } | { prior: SnoozePrior }> => {
+      const before = await tx.get(ref)
+      const refusal = refusalFor(before)
+      if (refusal) return { refusal }
+      const wasUntil = before.get("snoozedUntil")
+      const prior: SnoozePrior =
+        before.get("status") === "snoozed" && typeof wasUntil === "string" && wasUntil
+          ? { status: "snoozed", snoozedUntil: wasUntil }
+          : { status: "scheduled", snoozedUntil: null }
+      tx.set(ref, { status: "snoozed", snoozedUntil, updatedAt: serverTimestamp() }, { merge: true })
+      return { prior }
+    })
+    if ("refusal" in outcome) return refused(outcome.refusal)
     const snap = await getDoc(ref)
-    if (!snap.exists()) return { success: false, error: "Task instance not found" }
-    return { success: true, data: toTaskInstance(homeId, snap.id, snap.data()), prior }
+    if (!snap.exists()) return refused("gone")
+    return { success: true, data: toTaskInstance(homeId, snap.id, snap.data()), prior: outcome.prior }
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "Failed to snooze task" }
   }
@@ -1370,6 +1421,13 @@ export async function snoozeTaskInstance(
  * `prior` is what the snooze replaced (snoozeTaskInstance answers with it):
  * undoing a RE-snooze restores the earlier snooze, not "scheduled". Without
  * it, the task goes back to scheduled, as before.
+ *
+ * ONE transaction, like the snooze (Codex review D4): Undo used to write
+ * "scheduled" blind, reopening a task someone had completed since. Now only a
+ * task that is STILL SNOOZED is put back. One that is done or removed is
+ * refused with a `reason`; one that is no longer snoozed (someone already
+ * brought it back, or gave it a new date) has nothing left to undo and is
+ * left exactly as it is.
  */
 export async function unsnoozeTaskInstance(
   homeId: string,
@@ -1381,11 +1439,16 @@ export async function unsnoozeTaskInstance(
     const restore = prior?.status === "snoozed" && prior.snoozedUntil
       ? { status: "snoozed", snoozedUntil: prior.snoozedUntil }
       : { status: "scheduled", snoozedUntil: null }
-    await writeBatch(db)
-      .set(ref, { ...restore, updatedAt: serverTimestamp() }, { merge: true })
-      .commit()
+    const refusal = await runTransaction(db, async (tx): Promise<SnoozeRefusal | null> => {
+      const now = await tx.get(ref)
+      const no = refusalFor(now)
+      if (no) return no
+      if (now.get("status") === "snoozed") tx.set(ref, { ...restore, updatedAt: serverTimestamp() }, { merge: true })
+      return null
+    })
+    if (refusal) return refused(refusal)
     const snap = await getDoc(ref)
-    if (!snap.exists()) return { success: false, error: "Task instance not found" }
+    if (!snap.exists()) return refused("gone")
     return { success: true, data: toTaskInstance(homeId, snap.id, snap.data()) }
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "Failed to undo the snooze" }
@@ -1476,7 +1539,10 @@ export async function rescheduleTaskInstance(
         doc(db, `homes/${homeId}/taskInstances/${taskInstanceId}`),
         // Clearing snoozedUntil keeps one source of truth for "when next":
         // a snooze left in place would override the date just chosen.
-        { dueDate, snoozedUntil: null, status: "scheduled", updatedAt: serverTimestamp() },
+        // dueSource: null — every writer that moves dueDate says who set it
+        // (firestore-model.md §2); a date picked by hand is not the cadence
+        // rule's, so the nightly roll-forward treats it as it always has.
+        { dueDate, snoozedUntil: null, status: "scheduled", dueSource: null, updatedAt: serverTimestamp() },
         { merge: true },
       )
       .commit()

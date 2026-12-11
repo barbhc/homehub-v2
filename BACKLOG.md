@@ -28,6 +28,129 @@ Migration phases 0–5 are complete and the shim is deleted. Read
 
 ---
 
+## Before friends (PRs A–D, #305–#307 + PR D) — the gaps they leave
+
+_Added 2026-11-24 with PR D, from `design/before-friends-plan.md` "Known gaps",
+re-checked against the code after A–C shipped. Each line was true on the
+branch that added it._
+
+- **Home's "No upkeep yet — add a manual" hero** (`src/pages/Home.tsx`
+  `NoUpkeepYetHero`, items but no tasks) still says upkeep only comes from a
+  manual. Since PR A the item page offers typical care without one. Not
+  mocked, so not changed.
+- **Two "What's in your home?" cards**: the empty-Home card (PR B) and the
+  older one for homes with tasks but no items, which kept its design (D5;
+  only its footer changed to Add My Exact Models). Make them one card.
+- **Typical care is thin.** One task for dishwashers; none for microwaves,
+  water heater items, ovens and ranges, ceiling fans or smoke-alarm items
+  (`shared/care/library.ts` has kinds for all of them, entries for none).
+- **`suggestionsForItem` counts a manual task as covering a typical one only
+  when the archetypes match**, so a manual's "Clean the filter" does not hide
+  the "Clean the dishwasher filter" suggestion. PR D's matcher
+  (`shared/care/manualReplaces.ts`) could decide it the same way the review does.
+- **Replace or Keep Both covers typical (care library) tasks only.** A manual
+  task worded like another manual's task, or like one she wrote herself, is
+  still dropped at Save by `commitDraft`'s near-duplicate check while the
+  review shows it (no duplicate, nothing lost, but the review overstates). So
+  is a matched row she re-files as cleaning or setup: it asks nothing and the
+  server keeps today's behaviour.
+- **An archived typical task** (`isActive: false`, `deletedAt` null — the
+  item page's archive) still suppresses the manual's matching task, and the
+  review does not ask about it, because it only offers active tasks.
+- **Two saves of one review with DIFFERENT answers** (two tabs: Keep Both in
+  one, Replace in the other) — the second is told it saved, because the
+  commit is keyed by the draft's run, not by what was sent; its answers (and
+  any other edits in it) are not applied. Pre-dates PR D (Codex review
+  2026-10-29 chose the run as the key); Codex flagged it again on PR D. Fix:
+  keep a hash of the reviewed payload with the commit and refuse a different one.
+- **Replace does not carry the typical task's last-done date** to the
+  manual's task (D2). The mock's "Its last done date carries over" was cut.
+- **How often the model lookup recognises a real model is unmeasured.**
+- **`kindOf` reads hyphens as spaces in the item's category only** (PR C),
+  not in its name or model: "Heat-Pump Dryer" stays a dryer, which is right,
+  but a hyphenated kind word typed into a NAME is not normalised. Fine today;
+  revisit if a kind is missed for that reason.
+
+---
+
+## Seventeen fixes (#309, #310, 2026-11-26) — what they leave
+
+- **The first list's order moved** when the air filter became Essential: the
+  list sorts by tier, so the filter now sits above outdoor taps (Minneapolis,
+  November) and hurricane prep (Miami, May), unlike the approved D8 mock.
+  **DECIDED 2026-11-26 (owner): keep it.** Essential first, wherever you
+  live. Not a bug; don't "fix" the order back to the mock.
+- **Share Link / Copy untested on a real iPhone** (#310). Safari may refuse
+  the copy after a dismissed share sheet; "Couldn't copy" plus the link field
+  cover it.
+
+## Demo feedback 2026-11-17 — seven items, directions decided 2026-11-18, none built
+
+Two friends at the owner's live demo. Designs, requirements, edge cases and the
+code each "today" line was checked against are in
+`design/demo-feedback-2026-11-18.md`; the review page with sketches is
+https://claude.ai/artifact/NpwhqZ8tEj832z8Zw4uCho. **The owner decided the direction of each on 2026-11-18; none is built.**
+Each needs a build-ready mock before code (CLAUDE.md rule 7). They are not yet
+merged into the ranked table in §1; that happens when the owner decides.
+
+Same scoring as §1: (Risk + Impact) / Scope.
+
+| ID | Item | Risk | Impact | Scope | Score | Note |
+|---|---|---|---|---|---|---|
+| D4 | **Task level, chosen before adding** — BUILT 2026-11-20 (branch `feat/task-level`): the review after a scan offers usual intervals for when-needed filters, starts below-level rows skipped and tucks Cleaning and Usage away; Settings › Task level; Home and Tasks leave out what the level hides and say so | — | — | — | done | Both mock screens approved by the owner (2026-11-19, 2026-11-20). No server change. "As built" record, with where it differs from the mock, in `design/demo-feedback-2026-11-18.md`. **Still open from D4:** the dryer lint screen is ranked Essential by the parser and the care library, the opposite of the owner's note; changing it moves a tier the goldens pin, so it goes through the parse eval (§5). |
+| D5 | **Short Ask answers** — fix first, up to 5 steps, about 120 words, detail behind chips | 2 | 3 | 2 | 2.5 | **Direction decided by the owner 2026-11-18:** short for everyone, no setting. Needs a new `evals/ask-shape/` set and a `chatQuery` functions deploy. |
+| D1a | **Camera right after sign-in** — home auto-named, profile questions off the front door | 3 | 4 | 3 | 2.3 | Builds the approved profile nudge (§4.3) and addresses HH-168. **Reordered by D8 (2026-11-18):** the zip and this month's list come first; the camera is the list's closing step. Home auto-naming and the profile questions leaving the front door stand. |
+| D6 | **Monthly AI opportunity scan** for Homehub and SkinIQ | 1 | 3 | 2 | 2.0 | **Decided 2026-11-18: monthly, and scheduled** (first run 2026-12-01). It opens unmerged "AI opportunity scan" docs PRs; it never merges or deploys. |
+| D2 | **Verified automatic manual finding** — open and check every PDF, maker sites first, one confirmed answer, a labelled general plan when nothing verifies | 4 | 5 | 5 | 1.8 | Absorbs §4.1 (brand registry). Supersedes add-item-flow line 191 once a 50-model eval meets the bar. **Bar decided 2026-11-18:** wrong document under 2%, found over 70%. `findManual` deploy. |
+| D1b | **Photo queue** — the camera stays open, reads run in the background, one review list | 2 | 4 | 5 | 1.2 | Blocked on a half-day test of in-page camera inside the iOS shell. |
+| D3 | **Receipt reading** — "Add receipt" fills store, date, price, order, plan | 1 | 3 | 4 | 1.0 | Partly exists: `ocr` already returns date and price from a receipt in the add flow. **Decided 2026-11-18:** one receipt can cover several items. `ocr` deploy. |
+| D1c | **Try before sign-in** (guest mode, 5 labels) | 2 | 3 | 5 | 1.0 | **Decided 2026-11-18: on during the beta**, revisit before a public launch. Needs App Check, guest caps, and an adversarial review. |
+| D7 | **Region from a zip code** — replaces the climate question; sets freeze risk, seasonal timing and regional house tasks | 2 | 4 | 5 | 1.2 | Owner's own addition, **decided 2026-11-18**. Addresses HH-168 at the root. Sources checked 2026-11-18 (see D8). **Amended by D8:** asked on the first screen after sign-in, not after the first item. |
+
+**Recommended order:** ~~D4~~ (built), D5, D2, D1a, D1b and D1c, D3. D1, D2 and D4 are one journey
+(snap, find, few tasks) and it is safer built back to front.
+
+### D8 (decided 2026-11-18). First-minute onboarding: something true about the home before any item
+
+From Seema at the same demo: too much setup before anything useful. The idea was
+an address (or only a zip code) in, a picture of the home out, then a short list
+of tasks to choose from. Research, five mocked versions and a comparison are on
+one page: https://claude.ai/artifact/K9hhfgysCBHpiXB1pEz4Wz. Nothing is built and
+no code was changed.
+
+| ID | Item | Risk | Impact | Scope | Score | Note |
+|---|---|---|---|---|---|---|
+| D8 | **Zip code, then this month's short list** (Version B on the page), with the same list minus the area facts when the zip is skipped (Version E) | 2 | 4 | 3 | 2.0 | **Decided by the owner 2026-11-18.** It is D7 moved to the first screen, so the zip table is the same work. Spec: `design/first-minute-onboarding.md`; mock https://claude.ai/artifact/2VnY3jhXgB2ALEVkB8CzQC, **approved 2026-11-18; built 2026-11-19** (PRs: zip table + list rule, Home fixes, screens). **Settings zip for existing homes built 2026-11-19** (mock https://claude.ai/artifact/CvrAvWEQr7wGao9wbAAtUm; an owner's climate is offered the zip's, never overwritten). The build also fixes two things found on the emulator: library tasks are first due a full interval out, and Home hides tasks when a home has no items. |
+| D8b | **Address reveal** (Version A): type the street address, see the public record, confirm it | 3 | 3 | 4 | 1.5 | **Parked by the owner 2026-11-18 as a paid-tier feature.** Waits for a paid tier to exist. Houses first; weak for condos. About 7 to 20 cents a lookup (RentCast). |
+
+**The owner's three decisions, 2026-11-18:**
+1. **Version B first**, with E as its skip path. This amends D7 must-be-true 2: the zip
+   is asked on the first screen after sign-in, not after the first item is saved.
+2. **A street address is a paid-tier case** (D8b), not part of onboarding. D7
+   must-be-true 1 and 6 stand for everyone on the free path.
+3. **The list comes right after sign-in, and the camera after it.** "Snap a label" is
+   the list's closing step on Home. This reorders D1a, which put the camera first.
+
+**What the research settled (checked on the publishers' pages, 2026-11-18):**
+- **Zip sources for D7.** The USDA Plant Hardiness zip file (PRISM, 2023; 39,921 rows,
+  1.2 MB; free to redistribute with credit) gives the coldest night of a normal year
+  per zip: 94110 reads 35 to 40°F, 55406 reads -20 to -15°F. That is the freeze signal.
+  FEMA closed the National Risk Index website, but v1.20 (Dec 2025) is still published
+  as a county and census-tract file on OpenFEMA. The Census zip-to-county file is free;
+  10,186 of 33,791 zip areas touch two counties.
+- **Water hardness by zip cannot be done honestly.** The only public map is USGS stream
+  data from 1975, and USGS says not to use it for local decisions.
+- **Still unverified:** NOAA frost and rain normals at zip grain, the FEMA and Energy
+  Department reuse terms, and the Census figures (they need a free API key).
+- **Address lookup is cheap but thin.** RentCast is free for 50 lookups a month, then
+  20 cents each, or $74 a month for 1,000; its terms allow storing and showing the data.
+  Google's address box is free at this size. But every vendor resells the assessor's
+  roll: in San Francisco's 2024 roll, bedrooms are blank on 22% of condos and stories
+  on 34%, and heating, cooling and roof are not recorded at all. A condo's record is
+  the unit, so nothing about the building is on it.
+
+---
+
 ## Audit 2026-09-29 — the clean-up plan
 
 Six read-only audits (code, cost, v1 retirement, design contracts, the
@@ -114,7 +237,7 @@ calls below. Four phases, in order:
   error buzz when a save fails. Nothing else (Phase 3).
 - **Titles and Back:** large titles on Tasks, Items and Settings; Home keeps its
   compact greeting; chevron-only Back everywhere (Phase 4).
-- **Settings:** drill-in groups, developer sections behind Advanced (Phase 4).
+- **Settings:** drill-in groups, developer sections behind Advanced (Phase 4). **Built 2026-11-23** as a menu with a page per row; the developer sections are one Internal tools page for `dev_tools` (`design/settings-your-home.md`).
 - **Dialogs:** bottom sheets with Cancel / Done (Phases 2 and 4).
 - **Tasks swipe:** stays swipe-to-commit, with flick velocity and the leaving
   row (Phase 2).
@@ -156,7 +279,7 @@ under half an hour … 5 = a week. Ties break security > data > UX > polish.
 | 9 | **Language-aware page selection** (§3.1) | 1 | 3 | 4 | 1.0 | ~35% off parse cost; blocked on #1. |
 | 10 | **Streaming partial parse** (§3.2) | 1 | 3 | 4 | 1.0 | Blocked on #1 and a schema reorder. |
 | 11 | **Offline support** (§6) | 2 | 3 | 5 | 1.0 | Starts with deciding what an empty cache read means. |
-| 12 | **Split `Settings.tsx` (1,754 lines) and `IdentifyStep.tsx` (1,223)** | 1 | 2 | 3 | 1.0 | Maintenance only. |
+| 12 | **Split `Settings.tsx` (1,754 lines) and `IdentifyStep.tsx` (1,223)** | 1 | 2 | 3 | 1.0 | Maintenance only. `Settings.tsx` done 2026-11-23: it is a routing shell, each page a component (`design/settings-your-home.md`). `IdentifyStep.tsx` remains. |
 | 13 | **Section-aware parser** (§4) | 1 | 3 | 5 | 0.8 | Biggest parse-quality lever, biggest scope, blocked on #1. |
 
 **Do now:** #1, because it unblocks four others. Then #2 and #3 in the same
@@ -271,6 +394,24 @@ lives five minutes from the start of the request that last used it.
 
 ---
 
+## 3.5 The same-PDF dedupe race — FIXED (Codex finding 4, 2026-10-29)
+
+**Owner, 2026-11-19: option B.** Two adds of one PDF to one item at the same
+moment no longer make two manuals (or two paid reads): the content-hash match
+ends in a claim document, `homes/{homeId}/manualHashes/{itemUnitId}_{hash}`,
+written in the same transaction as the manual (`manualHashClaim.ts`; rule
+`manualHashClaimOk`). Soft delete is unchanged — a removed manual's claim is
+taken over by the next add of that file. Proven with two real concurrent
+transactions against the emulator (`firebase/rules.test.ts`).
+
+**Correction to this entry as first written:** it said a removed manual's
+content "can still be answered from". It cannot — Ask (`askReads.ts`
+`readScopedManuals`), the item page and the knowledge views all read chunks
+only through live manuals (`deletedAt == null`). Removing a manual therefore
+needs no chunk deletion, and none was made.
+
+---
+
 ## 4. Designed, approved, not built
 
 Confirmed by grep on 2026-09-16, not by the docs' status lines: no
@@ -373,6 +514,8 @@ enough to trust a prompt change against.
 | 7.2 | **Item-page manual attach → review → tasks: the attach is walked, the rest is not** | The attach now has walks: `item-add-manual.spec.ts` (#223 — the upload doors, 390px and desktop) and `item-page-manual.spec.ts` (the link lane, and the scan's live state up to `queued`). `task-review.spec.ts` covers the review WRITE from the item page's Review button. Still no walk from an item-page attach INTO the review: it needs a draft the worker never writes in e2e. The emulator seed also uploads no PDF, which is why the manual viewer has no walk either (#206 was proven at the component level and on the preview channel instead). |
 | 7.3 | `chatQuery`'s retrieval has no testable core | **The request half is done (prompt caching):** `buildChatRequest` (`shared/chat/chatMessages.ts`) assembles the system prompt and messages, pinned to main's own output, and `scripts/chat-eval/` checks it offline and scores answers live. Still inline in the handler: resolving the scope, the notes, warranty and chunk reads, and the web search that feed it. |
 | 7.4 | Parse watch-stages / snapshot tooling | Explicitly optional. Only worth it if parse debugging gets painful again. |
+| 7.5 | **One red suite stops the other three from running at all** | `test:e2e:all:emu` (and CI's job, which has the same shape) is an `&&` chain: `emu && a11y && device && journey`. A failure in `a11y` means `device` (210) and `journey` (5) never start, the job reports red, and nothing says which suites were skipped — so a red can hide 215 tests that were never run. Observed twice on 2026-10-29. Fix is to run all four and aggregate, not to stop at the first. |
+| 7.6 | **`providers` a11y: a ~2-in-3 LOAD failure in chain position 2, never an a11y violation** | `a11y.spec.ts:101` (`[mobile]`) fails with `locator.waitFor` timing out after 20s on the seeded provider "Ace Heating & Air". The page never shows seeded data, so it is a load/seed failure, not an accessibility finding. Measured 2026-10-29: **failed 2 of 3** full `test:e2e:all:emu` runs, always in chain position 2 (after `emu`, same `emulators:exec`); passed both reruns with `a11y` first in a fresh session, and passed once in position 2. Genuinely intermittent, and correlated with a reused emulator session — the reseed between suites is not reliably restoring what this test waits for. `reference_a11y_providers_mobile_flake` is right about the cause. Do NOT paper over it with a retry: the seed interaction is the bug, and a retry would hide 7.5 as well. |
 
 ---
 

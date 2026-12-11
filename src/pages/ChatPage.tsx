@@ -8,7 +8,9 @@ import { SaveFaqDialog } from "@/components/chat/SaveFaqDialog"
 import { getSuggestions } from "@/components/chat/chatSuggestions"
 import { InlineError } from "@/components/layout/LoadStates"
 import { useKeyboardInset, useKeyboardPadding } from "@/hooks/useKeyboardInset"
-import { useCurrentHome } from "@/modules/home"
+import { useCurrentHome, useHomeProfile } from "@/modules/home"
+import { askStartersForHome } from "../../shared/care/dayOne"
+import { localToday } from "../../shared/dates/calendar"
 import { useAuth } from "@/modules/auth"
 import { useChatFilters } from "@/modules/knowledge/hooks/useChatFilters"
 import { streamChatQuery } from "@/modules/knowledge/services/chatService"
@@ -60,6 +62,7 @@ function AskForHome() {
   const { user } = useAuth()
   const homeId = home?.home_id ?? ""
   const { rooms, items, loading: filtersLoading, error: filtersError, reload: reloadFilters } = useChatFilters(homeId)
+  const { profile: homeProfile } = useHomeProfile(homeId || null)
   // How much of the screen the on-screen keyboard covers (0 when closed). In
   // the iOS shell the keyboard does not shrink the page, so the composer sat
   // under it; the page's bottom padding grows to at least this much instead.
@@ -70,7 +73,7 @@ function AskForHome() {
   // Pre-scope to an item when arriving from "Fix a problem" (/chat?item=ID).
   // This is how troubleshooting now enters Ask — scoped to the appliance, with
   // its problem-oriented suggestions ready and chat answering anything.
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [selectedRoomIds, setSelectedRoomIds] = useState<string[]>([])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(() => searchParams.get("item"))
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -298,6 +301,22 @@ function AskForHome() {
    * becomes the new answer. The question itself was saved to the conversation
    * when it was first asked, so only the answer is saved now.
    */
+  // A starter question from Home ("Before the first freeze?" under the Ask
+  // bar — design/day-one-home.md, release B) arrives as ?q=. Sent once, then
+  // taken off the URL so Back does not ask it again. Sent from a callback, not
+  // the effect body: an effect calling a function that sets state reads, to
+  // react-hooks, as setting it in the effect.
+  const starter = searchParams.get("q")
+  const starterSent = useRef(false)
+  useEffect(() => {
+    if (!starter || starterSent.current || !homeId || isStreaming) return
+    starterSent.current = true
+    void Promise.resolve().then(() => {
+      handleSend(starter.trim().slice(0, 500))
+      setSearchParams((p) => { const n = new URLSearchParams(p); n.delete("q"); return n }, { replace: true })
+    })
+  }, [starter, homeId, isStreaming, handleSend, setSearchParams])
+
   const handleRetry = useCallback(
     (messageId: string) => {
       if (!homeId || isStreaming) return
@@ -393,7 +412,9 @@ function AskForHome() {
     [homeId, isStreaming, messages, activeFilter, appendToAnswer, failAnswer]
   )
 
-  const suggestions = getSuggestions(selectedRoomIds, selectedItemId, rooms, items)
+  // A profile that failed to read gives the defaults (no zip facts) — the
+  // starters are suggestions, and Home treats an absent profile the same way.
+  const suggestions = getSuggestions(selectedItemId, items, askStartersForHome(homeProfile, localToday()))
   const hasMessages = messages.length > 0
   const hasHistory = conversations !== null && conversations.length > 0
   // A Recent read that failed, said in Recent itself (rail and phone alike).
@@ -420,6 +441,7 @@ function AskForHome() {
   return (
     <div
       ref={pageRef}
+      data-duo-fill
       className="flex flex-col h-[calc(100dvh-48px)] overflow-hidden pb-[calc(max(70px,var(--hh-tabbar-h)+7.5px)+env(safe-area-inset-bottom))] md:pb-0 bg-[var(--hh-bg)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-5"
       // With the keyboard up, the bottom padding puts the composer's bottom at
       // the keyboard's top edge (useKeyboardPadding measures where this box
@@ -500,7 +522,7 @@ function AskForHome() {
               this same thread — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
               conversation itself is already persisted server-side. */}
-          <div className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
+          <div data-duo-edge="" className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
             <button
               type="button"
               onClick={handleExitThread}
@@ -567,15 +589,15 @@ function AskForHome() {
           {/* pb-[7px] -mb-[7px]: room inside the scroller for the chips' 44pt
               taps (hit-44) without moving anything. A scroller clips — and
               scrolls — whatever sticks out of its padding box. */}
-          <div className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
-            {suggestions.map((q) => (
+          <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
+            {suggestions.map((s) => (
               <button
-                key={q}
+                key={s.question}
                 type="button"
-                onClick={() => handleSend(q)}
+                onClick={() => handleSend(s.question)}
                 className="hit-44 shrink-0 text-xs text-primary bg-primary/8 border border-primary/20 rounded-full px-3 py-1.5 hover:bg-primary/14 transition-colors whitespace-nowrap"
               >
-                {q}
+                {s.label}
               </button>
             ))}
           </div>
@@ -594,7 +616,7 @@ function AskForHome() {
             </span>
             <h1 className="text-[1.875rem] font-extrabold tracking-[-0.6px]" style={{ color: "var(--hh-ink)" }}>Ask</h1>
             <p className="mt-1.5 text-[0.9375rem]" style={{ color: "var(--hh-sub)" }}>
-              Your home assistant — grounded in your manuals.
+              Answers about your home, from your manuals when you have them.
             </p>
           </div>
 
@@ -674,14 +696,14 @@ function AskForHome() {
 
           {/* Suggestion chips (both mobile and desktop) */}
           <div className="flex flex-wrap gap-2 justify-center max-w-[560px]">
-            {suggestions.map((q) => (
+            {suggestions.map((s) => (
               <button
-                key={q}
+                key={s.question}
                 type="button"
-                onClick={() => handleSend(q)}
+                onClick={() => handleSend(s.question)}
                 className="text-sm text-primary bg-primary/8 border border-primary/20 rounded-full px-4 py-2 hover:bg-primary/14 hover:-translate-y-0.5 transition-all"
               >
-                {q}
+                {s.label}
               </button>
             ))}
           </div>
@@ -704,7 +726,7 @@ function AskForHome() {
         }}
       />
       {savedNotice && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--hh-teal-fill)] px-4 py-2 text-sm font-semibold text-white shadow-lg">
+        <div data-duo-centre="" className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--hh-teal-fill)] px-4 py-2 text-sm font-semibold text-white shadow-lg">
           Answer saved
         </div>
       )}

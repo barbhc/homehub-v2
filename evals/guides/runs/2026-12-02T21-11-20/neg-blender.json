@@ -1,0 +1,70 @@
+{
+  "t": {
+    "id": "neg-blender",
+    "corpus": "blender-kitchenaid",
+    "title": {},
+    "alternates": [
+      {
+        "corpus": "blender-kitchenaid",
+        "title": {}
+      },
+      {
+        "corpus": "ceiling-fan-haiku",
+        "title": {}
+      }
+    ]
+  },
+  "template": {
+    "id": "QvrQCR4I4prTVPBWn06M",
+    "title": "Wash Bowl, Lid, and Blade",
+    "sourcePage": 10,
+    "synthetic": false
+  },
+  "eligibility": {
+    "ok": false,
+    "reason": "schedule"
+  },
+  "pages": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "result": {
+    "kind": "not_needed",
+    "draft": {
+      "notNeeded": true,
+      "title": "Wash Bowl, Lid, and Blade",
+      "supplies": [],
+      "cautions": [],
+      "phases": [],
+      "indicators": []
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 28919,
+        "output": 207
+      },
+      "check": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 4,
+  "dollars": 0.059908,
+  "score": {
+    "pass": true,
+    "kind": "not_needed"
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

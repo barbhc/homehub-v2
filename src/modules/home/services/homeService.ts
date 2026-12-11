@@ -1,3 +1,4 @@
+import { NEW_HOME_TASK_LEVEL } from "../../../../shared/tasks/taskLevel"
 import {
   collection,
   collectionGroup,
@@ -50,6 +51,7 @@ function toHome(id: string, d: DocumentData): Home {
     created_at: iso(d.createdAt),
     updated_at: iso(d.updatedAt),
     deleted_at: isoOrNull(d.deletedAt),
+    created_by: typeof d.createdBy === "string" ? d.createdBy : null,
   }
 }
 function toRoom(id: string, homeId: string, d: DocumentData): Room {
@@ -117,6 +119,10 @@ export async function createHome(input: CreateHomeInput): Promise<CreateHomeResu
       // once written; every later home write is a {merge:true} that carries it
       // through untouched.
       createdBy: input.userId,
+      // D4 (owner, 2026-11-18): a new home starts on "Recommended too". A home
+      // with no level stored predates the setting and keeps showing everything
+      // (taskLevelOf), so this is written at creation and nowhere else.
+      taskLevel: NEW_HOME_TASK_LEVEL,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       deletedAt: null,
@@ -278,10 +284,16 @@ export async function getPrimaryHome(): Promise<ServiceResult<Home | null>> {
         logSkippedHome(m.homeId)
         continue
       }
-      if (!snap.exists() || snap.get("deletedAt") != null) return { data: null, error: null }
+      // A deleted (or vanished) home is skipped like an unreadable one, and
+      // the next membership is tried. Returning "no home" here stranded anyone
+      // whose PRIMARY home had been deleted while they belong to another — and
+      // "no home" routes to onboarding, which offers to create one (Codex
+      // review D9). getMyHomes filters deleted homes the same way.
+      if (!snap.exists() || snap.get("deletedAt") != null) continue
       return { data: toHome(snap.id, snap.data()), error: null }
     }
-    // Every row pointed at a home this account can't read: it has no home.
+    // Every row pointed at a home that is deleted, gone, or unreadable to this
+    // account: it has no home.
     return { data: null, error: null }
   } catch (e) {
     return err(e)

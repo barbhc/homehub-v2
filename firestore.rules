@@ -99,6 +99,40 @@ service cloud.firestore {
         || request.resource.data[field] == null
         || exists(/databases/$(database)/documents/homes/$(homeId)/members/$(request.resource.data[field]));
     }
+    // Per-field provenance on task templates (shared/tasks/fieldProvenance.ts,
+    // decision C step 1). A client may leave a field's stamp as it was, clear
+    // it, stamp it as ITS OWN member edit ("user" + its own uid), or as a
+    // rule/default ("system", no uid). It may not stamp another member's uid,
+    // nor claim "manual" — only the parser (Admin SDK, commitDraft) speaks for
+    // the manual, and only it writes `manualSuggestion`.
+    function fieldStampOk(field) {
+      let after = request.resource.data.get('fieldSources', {}).get(field, null);
+      let before = resource == null ? null : resource.data.get('fieldSources', {}).get(field, null);
+      return after == before
+        || after == null
+        || (after.get('by', null) == 'user' && after.get('uid', null) == request.auth.uid)
+        || (after.get('by', null) == 'system' && after.get('uid', null) == null);
+    }
+    function templateProvenanceOk() {
+      return fieldStampOk('priorityTier') && fieldStampOk('schedule')
+        && fieldStampOk('remindEnabled') && fieldStampOk('careType')
+        && request.resource.data.get('manualSuggestion', null)
+             == (resource == null ? null : resource.data.get('manualSuggestion', null));
+    }
+
+    // Manual hash claims (homes/{homeId}/manualHashes, Codex finding 4).
+    function manualHashClaimOk(homeId, claimId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['manualId', 'itemUnitId', 'contentHash', 'claimedAt'])
+        && d.manualId is string && d.itemUnitId is string && d.contentHash is string
+        && d.claimedAt == request.time
+        && claimId == d.itemUnitId + '_' + d.contentHash
+        && existsAfter(/databases/$(database)/documents/homes/$(homeId)/manuals/$(d.manualId));
+    }
+    function manualHashClaimStale(homeId) {
+      let held = /databases/$(database)/documents/homes/$(homeId)/manuals/$(resource.data.manualId);
+      return !exists(held) || get(held).data.get('deletedAt', null) != null;
+    }
 
     // ---- users (profiles + private prefs/tokens) ----
     match /users/{uid} {
@@ -224,8 +258,26 @@ service cloud.firestore {
       // ---- task templates (defaultAssignee guard) ----
       match /taskTemplates/{tplId} {
         allow read: if isMember(homeId);
-        allow create, update: if isMember(homeId) && assigneeIsMember(homeId, 'defaultAssignee');
+        allow create, update: if isMember(homeId) && assigneeIsMember(homeId, 'defaultAssignee')
+          && templateProvenanceOk();
         allow delete: if isMember(homeId);
+      }
+
+      // ---- manual hash claims (Codex finding 4) ----
+      // One doc per (item, file content), id `{itemUnitId}_{contentHash}`,
+      // written in the same transaction as the manual it names
+      // (src/modules/knowledge/services/manualHashClaim.ts). It is how two
+      // simultaneous adds of one PDF end up as one manual. Exactly the four
+      // fields; the id must be the fields it claims; the manual must exist once
+      // the write lands. Re-pointing is only for a claim whose manual is gone
+      // or removed — a live manual's claim is never taken away. Never deleted:
+      // a stale claim is simply taken over by the next add of that file.
+      match /manualHashes/{claimId} {
+        allow read: if isMember(homeId);
+        allow create: if isMember(homeId) && manualHashClaimOk(homeId, claimId);
+        allow update: if isMember(homeId) && manualHashClaimOk(homeId, claimId)
+          && manualHashClaimStale(homeId);
+        allow delete: if false;
       }
 
       // ---- manuals + chunks + entities (path-tenanted subtree) ----
@@ -267,6 +319,24 @@ service cloud.firestore {
       }
       match /houseRules/{ruleId}       { allow read, write: if isMember(homeId); }
 
+      // ---- step-by-step guides (docs/guides-technical-spec.md) ----
+      // One per task template, built and checked on the server. Members read a
+      // guide and its stored web-page text; nothing on the client writes either,
+      // so a guide on screen is always the one the checks passed. "This isn't
+      // right" reports go through a callable and are read by no client: they
+      // name who reported.
+      match /guides/{guideId} {
+        allow read: if isMember(homeId);
+        allow write: if false;
+        match /readers/{sourceId} {
+          allow read: if isMember(homeId);
+          allow write: if false;
+        }
+        match /reports/{reportId} {
+          allow read, write: if false;
+        }
+      }
+
       // ---- flat member-CRUD collections ----
       match /rooms/{roomId}            { allow read, write: if isMember(homeId); }
       match /items/{itemUnitId}        { allow read, write: if isMember(homeId); }
@@ -290,6 +360,11 @@ service cloud.firestore {
     // ---- global server-only caches (Admin SDK reads/writes; clients get nothing) ----
     match /webRetrievals/{id}      { allow read, write: if false; }
     match /productLookupCache/{id} { allow read, write: if false; }
+    // The shared library (firebase/functions/src/lib/sharedLibrary.ts): scans
+    // and guides reused across homes holding the same manual file. Server-only:
+    // a client must never read another home's entry by key, or plant one.
+    match /sharedParses/{key}      { allow read, write: if false; }
+    match /sharedGuides/{key}      { allow read, write: if false; }
     // Phase-D graduation candidates: written by the graduateFeedback scheduler,
     // read by the maintainer eval script — both Admin SDK. Never client-visible
     // (they aggregate cross-home feedback).

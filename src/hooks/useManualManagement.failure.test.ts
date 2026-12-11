@@ -178,3 +178,100 @@ describe("Read again — the item page's own rescan — is a PREVIEW that ends i
     expect(result.current.parseError).toMatch(/^The read could not start/)
   })
 })
+
+// ── A reference document is read for answers, never parsed for upkeep ───────
+//
+// Codex review 2026-10-29, finding 5. Attaching one has always branched on the
+// role — reference docs get light ingestion, primary gets the full parse — but
+// "Read again" never did, so a recipe book attached as "Reference doc", on the
+// screen's own promise that it won't generate upkeep, could be run through the
+// owner-manual parser, and saving that review created upkeep templates from it.
+describe("reading a reference document again (finding 5)", () => {
+  it("ingests it, and never reaches the task parser", async () => {
+    ingestReference.mockResolvedValue({ data: { sections_count: 3 }, error: null })
+    getChunksByItem.mockResolvedValue({ data: [], error: null })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleReadManual("man-ref", "reference") })
+
+    expect(ingestReference).toHaveBeenCalledWith("home-1", "man-ref")
+    // The promise the attach screen made.
+    expect(startParse).not.toHaveBeenCalled()
+  })
+
+  it("an owner's manual still gets the full read", async () => {
+    startParse.mockResolvedValue({ ok: true, requestId: "req-1" })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleReadManual("man-1", "primary") })
+
+    expect(startParse).toHaveBeenCalledWith("man-1", { homeId: "home-1", mode: "preview" })
+    expect(ingestReference).not.toHaveBeenCalled()
+  })
+
+  it("a failed ingest is surfaced, not swallowed", async () => {
+    ingestReference.mockResolvedValue({ data: null, error: { message: "that PDF could not be opened" } })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleReadManual("man-ref", "reference") })
+
+    await waitFor(() => expect(result.current.parseError).toMatch(/could not be read again/i))
+    expect(result.current.parseError).toMatch(/could not be opened/i)
+  })
+})
+
+// ── A ceiling WE set is not a read that failed ───────────────────────────────
+//
+// Codex review 2026-10-29, finding 8. The hook reported a capacity refusal as
+// a hard failure although the server had already parked the manual at
+// `awaiting_capacity` — so Upkeep and the tray showed the read waiting while
+// the item page said it could not start. The reason it slipped past HH-124's
+// matcher is worth keeping: the message was WORDED first
+// (`${failure}: ${humanizeParseError(...)}`), and that prefix meant nothing
+// downstream could recognise what the server had said.
+describe("a read refused for capacity is queued, not failed (finding 8)", () => {
+  const QUEUE_KEY = "homehub:scans-awaiting-capacity"
+
+  it("reads as calm news, sets no error, and joins the client queue", async () => {
+    createManualDocument.mockResolvedValue(saved())
+    startParse.mockResolvedValue({
+      ok: false,
+      error: "You've used your manual scans today. This one is saved and will start when capacity frees up.",
+    })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleAddManual({ type: "url", url: "https://example.com/m.pdf" }) })
+
+    await waitFor(() => expect(result.current.parseNotice).toBeTruthy())
+    // The distinction the whole of HH-124 rests on.
+    expect(result.current.parseError).toBeNull()
+    expect(result.current.parseNotice).toMatch(/later/i)
+    expect(result.current.parseNotice).toMatch(/nothing was lost/i)
+    // And it is actually recorded, so something picks it back up.
+    expect(localStorage.getItem(QUEUE_KEY) ?? "").toContain("man-1")
+  })
+
+  it("the app-wide budget reads the same way — it is still not the user's fault", async () => {
+    createManualDocument.mockResolvedValue(saved())
+    startParse.mockResolvedValue({ ok: false, error: "The monthly AI budget is used up." })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleAddManual({ type: "url", url: "https://example.com/m.pdf" }) })
+
+    await waitFor(() => expect(result.current.parseNotice).toBeTruthy())
+    expect(result.current.parseError).toBeNull()
+  })
+
+  it("a REAL failure still says it failed — the calm path must not swallow those", async () => {
+    createManualDocument.mockResolvedValue(saved())
+    startParse.mockResolvedValue({ ok: false, error: "worker timed out" })
+
+    const { result } = mount()
+    await act(async () => { await result.current.handleAddManual({ type: "url", url: "https://example.com/m.pdf" }) })
+
+    await waitFor(() => expect(result.current.parseError).toBeTruthy())
+    expect(result.current.parseNotice).toBeNull()
+    expect(localStorage.getItem(QUEUE_KEY) ?? "").not.toContain("man-1")
+  })
+})
+

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { HistoryIcon, TrendingUpIcon, TrendingDownIcon, CheckIcon } from "lucide-react"
+import { HistoryIcon, TrendingUpIcon, TrendingDownIcon, CheckIcon, PhoneIcon } from "lucide-react"
 import { SectionCard } from "@/components/layout"
 import {
   Accordion,
@@ -15,6 +15,10 @@ import {
   type TierChangeHistoryEntry,
 } from "@/modules/care/services/taskService"
 import type { PriorityTier } from "@/integrations/types"
+import { completionSummary, hasCompletionDetails, type CompletionDetails } from "@/modules/care/services/completionDetails"
+import { useAuth } from "@/modules/auth"
+import { VisitDetailsSheet } from "@/components/tasks/VisitDetailsSheet"
+import { ReceiptLink } from "@/components/tasks/ReceiptLink"
 import { tierDotStyles, tierTextStyles } from "./utils"
 
 interface HistorySectionProps {
@@ -28,10 +32,12 @@ type TimelineEvent =
   | {
       kind: "completion"
       id: string
+      instanceId: string
       timestamp: string
       taskTitle: string
       priorityTier: PriorityTier
-      completionNotes: string | null
+      /** Who did it, cost, note, receipts — the note is the old completionNotes. */
+      details: CompletionDetails
     }
   | {
       kind: "tier-change"
@@ -119,10 +125,11 @@ function toTimelineEvents(
       (c): TimelineEvent => ({
         kind: "completion",
         id: `c:${c.instanceId}`,
+        instanceId: c.instanceId,
         timestamp: c.completedAt,
         taskTitle: c.taskTitle,
         priorityTier: c.priorityTier,
-        completionNotes: c.completionNotes,
+        details: c.details,
       })
     ),
     ...tierChanges.map(
@@ -144,6 +151,9 @@ function toTimelineEvents(
 export function HistorySection({ homeId, itemId, refreshKey = 0 }: HistorySectionProps) {
   const [events, setEvents] = useState<TimelineEvent[]>([])
   const [loading, setLoading] = useState(true)
+  const { user } = useAuth()
+  /** The visit whose details are being added or edited (mock C, 2026-12-09). */
+  const [editing, setEditing] = useState<Extract<TimelineEvent, { kind: "completion" }> | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -224,11 +234,36 @@ export function HistorySection({ homeId, itemId, refreshKey = 0 }: HistorySectio
                                     {formatTime(evt.timestamp)}
                                   </span>
                                 </div>
-                                {evt.completionNotes && (
-                                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                                    {evt.completionNotes}
+                                {completionSummary(evt.details, user?.id) && (
+                                  <p className="text-xs text-muted-foreground mt-0.5">
+                                    {completionSummary(evt.details, user?.id)}
                                   </p>
                                 )}
+                                {evt.details.notes && (
+                                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                                    {evt.details.notes}
+                                  </p>
+                                )}
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-4">
+                                  {evt.details.who?.kind === "pro" && evt.details.who.phone && (
+                                    <a
+                                      href={`tel:${evt.details.who.phone.replace(/[^\d+]/g, "")}`}
+                                      className="hit-44 inline-flex items-center gap-1.5 text-[0.8125rem] font-bold text-[var(--hh-teal)]"
+                                    >
+                                      <PhoneIcon className="size-4" /> Call {evt.details.who.name}
+                                    </a>
+                                  )}
+                                  {evt.details.photos.map((p, i) => (
+                                    <ReceiptLink key={p} path={p} label={evt.details.photos.length > 1 ? `Receipt ${i + 1}` : "Receipt"} />
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditing(evt)}
+                                    className="hit-44 text-[0.8125rem] font-bold text-[var(--hh-teal)]"
+                                  >
+                                    {hasCompletionDetails(evt.details) ? "Edit details" : "Add details"}
+                                  </button>
+                                </div>
                               </div>
                             </li>
                           )
@@ -284,6 +319,22 @@ export function HistorySection({ homeId, itemId, refreshKey = 0 }: HistorySectio
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+      {editing && (
+        <VisitDetailsSheet
+          homeId={homeId}
+          taskInstanceId={editing.instanceId}
+          itemUnitId={itemId}
+          taskTitle={editing.taskTitle}
+          completedOn={editing.timestamp}
+          initial={editing.details}
+          onClose={() => setEditing(null)}
+          onSaved={(details) => {
+            const id = editing.id
+            setEditing(null)
+            setEvents((evts) => evts.map((e) => (e.kind === "completion" && e.id === id ? { ...e, details } : e)))
+          }}
+        />
+      )}
     </SectionCard>
   )
 }

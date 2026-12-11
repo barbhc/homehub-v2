@@ -10,6 +10,7 @@
  * (Claude text → validated sections) is the fixture-testable core.
  */
 import { onCall, HttpsError } from "firebase-functions/v2/https"
+import { MODEL_SONNET } from "../../../../shared/parse/modelParams.js"
 import { defineSecret } from "firebase-functions/params"
 import { getFirestore, FieldValue } from "firebase-admin/firestore"
 import { makeCallClaudeText, type CallClaudeText } from "./claude.js"
@@ -46,7 +47,7 @@ Return ONLY a JSON array of sections, no other text:
  *  for a bad model response — returns []. */
 export async function runIngestReference(callClaude: CallClaudeText, pdfBase64: string): Promise<ReferenceSection[]> {
   const raw = await callClaude({
-    model: "claude-sonnet-5",
+    model: MODEL_SONNET,
     maxTokens: 8192,
     content: [
       { type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfBase64 } },

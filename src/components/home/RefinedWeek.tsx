@@ -1,26 +1,35 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  AlarmClockIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, FlagIcon, XIcon,
+  AlarmClockIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FlagIcon, XIcon,
 } from "lucide-react"
 import type { WeekAgendaItem } from "@/modules/care"
+import { useTaskSearch } from "./tasks/useTaskSearch"
+import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { useCareSuggestions } from "@/hooks/useCareSuggestions"
 import { useWeekAgenda } from "@/hooks/useWeekAgenda"
 import { LoadErrorState, StaleDataNote } from "@/components/layout"
 import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
-import { parseSteps } from "@/pages/item-detail/utils"
-import { InfoBlurb, StepList } from "@/components/tasks/TaskHowTo"
-import { StepsOrProNotice } from "@/components/tasks/StepsOrProNotice"
-import { classifyTaskDetail } from "@/lib/taskActor"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
+import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
+import { itemMinutesLine, whenTone } from "@/lib/taskCard"
+import { prepLine, prepPlace } from "@/lib/homeWeek"
 import {
   applyTierFilter, useTierFilter, computeInsight, dayLabel, groupTasks, monthCalendar,
-  nothingDueLine, phraseUnderGroup, TIER_FILTERS, tierFilterCounts,
-  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SELECTED_DAY_RING, withoutHidden, fillFor,
+  nothingDueLine, cleaningGuidesLine, phraseUnderGroup, TIER_FILTERS, tierFilterCounts,
+  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SLATE, SELECTED_DAY_RING, withoutHidden, fillFor,
 } from "./tasks/shared"
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
+import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { SegmentedControl } from "@/components/ui/SegmentedControl"
+import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
+import { TASKS_VIEWS, useTasksView } from "@/hooks/usePageView"
+import { useCleaningGuides } from "@/hooks/useCleaningGuides"
+import { QuietLink } from "@/components/layout/QuietLink"
+import { OWN_TASKS_PATH } from "@/lib/settingsPaths"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)", BG = "var(--hh-bg)"
 const LINE = "var(--hh-line)", SURFACE = "var(--hh-surface)"
@@ -31,70 +40,33 @@ const NO_TASKS: WeekAgendaItem[] = []
 
 type View = "list" | "calendar"
 
-// ── Expanded detail (why · notes · actions) ───────────────────────────────────
-// Real data exposes justification + notes only; we link to the full guide rather
-// than invent supplies/numbered steps.
+// ── Open row: the task card's lower half (design/task-card.md) ──────────────
+// Supply or who to book, then Mark done and Snooze at one size. The steps and
+// the why live on the task's page, which the row's arrow opens.
 function ExpandedDetail({
-  homeId, taskInstanceId, expanded, onDone, onSnooze, onOpenGuide,
+  homeId, taskInstanceId, expanded, onDone, onSnooze,
 }: {
   homeId: string | null
   taskInstanceId: string
   expanded: boolean
   onDone: () => void
   onSnooze: () => void
-  onOpenGuide: () => void
 }) {
   const { detail, loading } = useTaskDetail(homeId, taskInstanceId, expanded)
-  const actor = detail ? classifyTaskDetail(detail) : "diy"
+  const prep = prepLine(detail)
+  const place = prepPlace(detail)
   return (
     <div className="flex flex-col gap-3" style={{ padding: `0 ${PAD - 3}px ${PAD - 3}px` }}>
-      {loading ? (
-        <div className="text-[0.8125rem]" style={{ color: FAINT }}>Loading…</div>
-      ) : (
-        <>
-          {detail?.justification && <InfoBlurb text={detail.justification} />}
-          {/* Hazardous work: the pro notice instead of the steps. */}
-          <StepsOrProNotice actor={actor}>
-            {detail?.notes && <StepList steps={parseSteps(detail.notes)} />}
-          </StepsOrProNotice>
-          {!loading && actor === "diy" && !detail?.justification && !detail?.notes && (
-            <div className="text-[0.8125rem]" style={{ color: FAINT }}>No extra details yet.</div>
-          )}
-          <button
-            type="button"
-            onClick={onOpenGuide}
-            className="self-start text-[0.8125rem] font-semibold underline-offset-2 hover:underline"
-            style={{ color: TEAL }}
-          >
-            View full guide
-          </button>
-        </>
-      )}
-      <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={onDone}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-[0.875rem] font-bold text-white"
-          style={{ background: "var(--hh-teal-fill)" }}
-        >
-          <CheckIcon className="size-4" strokeWidth={2.6} /> Mark done
-        </button>
-        <button
-          type="button"
-          onClick={onSnooze}
-          className="rounded-xl px-4 py-3 text-[0.875rem] font-bold"
-          style={{ border: "1.5px solid var(--hh-line2)", background: SURFACE, color: INK }}
-        >
-          Snooze
-        </button>
-      </div>
+      {loading && <div className="text-[0.8125rem]" style={{ color: FAINT }}>Loading…</div>}
+      {prep && <TaskSupplyLine text={prep} place={place} />}
+      <TaskCardActions onDone={onDone} onSnooze={onSnooze} />
     </div>
   )
 }
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -107,11 +79,15 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
+  /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
+  duoRow?: ReturnType<typeof duoRowMark>
 }) {
   const tier = (t.priorityTier as Tier) ?? "optional"
   const [dx, setDx] = useState(0)
   const [dragging, setDragging] = useState(false)
   const drag = useRef<{ x: number; dx: number; moved: boolean } | null>(null)
+  /** When the last finger gesture on this row ended (see `activate`). */
+  const gestureEndedAt = useRef(0)
   const TH = 72
 
   const down = (e: React.PointerEvent) => {
@@ -132,6 +108,7 @@ function TaskRow({
     drag.current = null
     setDragging(false)
     if (!g) return
+    gestureEndedAt.current = Date.now()
     // pointercancel is iOS saying "the scroll gesture took this pointer" — the
     // finger was never a tap. Treating it as one expanded a task on almost
     // every scroll, because a list this dense leaves nowhere neutral to put a
@@ -141,6 +118,18 @@ function TaskRow({
     if (g.dx > TH) { setDx(0); onDone() }
     else if (g.dx < -TH) { setDx(0); onSnooze() }
     else setDx(0)
+  }
+
+  /**
+   * The row button's click — for the keyboard, a switch, a screen reader
+   * (Codex review F5). A finger is already handled by the pointer handlers
+   * above (tap toggles, swipe is Done or Snooze), and the browser sends a
+   * click after either one; that click is the same gesture, so it is ignored
+   * rather than toggling the row a second time (or opening it after a swipe).
+   */
+  const activate = () => {
+    if (Date.now() - gestureEndedAt.current < 700) return
+    onToggle()
   }
 
   return (
@@ -188,21 +177,40 @@ function TaskRow({
           </span>
         </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="text-[0.9375rem] font-semibold leading-snug tracking-[-0.2px] text-pretty" style={{ color: INK }}>{t.title}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full px-2 py-0.5 text-[0.75rem] font-bold" style={{ background: TIER[tier].soft, color: TIER[tier].dot }}>{TIER[tier].label}</span>
-            {t.trulyOverdue && <span className="size-[5px] shrink-0 rounded-full" style={{ background: CLAY }} />}
-            <span className="text-[0.78125rem]" style={{ color: SUB }}>{itemMeta(t, groupLabel)}</span>
-          </div>
-        </div>
+        {/* The row's text IS its button (Codex review F5): focusable, says
+            whether the row is open, and sits BESIDE Mark done and the arrow,
+            never around them. Pointer events pass through to the row, so a
+            tap and a swipe behave exactly as before. */}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={activate}
+          {...duoRow}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <span className="block min-w-0 flex-1">
+            <TaskStatusLine tier={tier} when={rowWhen(t, groupLabel)} tone={whenTone(t.safetyNote ?? t.duePhrase, { trulyOverdue: t.trulyOverdue, safetyNote: t.safetyNote })} />
+            <span className="mt-0.5 block text-[1.0625rem] font-semibold leading-[1.375rem] tracking-[-0.2px] text-pretty" style={{ color: INK }}>{t.title}</span>
+            {itemMeta(t, groupLabel) && <span className="mt-0.5 block text-[0.8125rem] leading-[1.125rem]" style={{ color: SUB }}>{itemMeta(t, groupLabel)}</span>}
+          </span>
+          {/* Closed: the caret says the row opens here. */}
+          {!expanded && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
+        </button>
 
-        {t.estimatedMinutes != null && (
-          <span className="shrink-0 text-[0.78125rem] font-semibold" style={{ color: FAINT }}>{t.estimatedMinutes}m</span>
+        {/* Open: the arrow opens the task's page (owner, 2026-11-21: the
+            arrow instead of a link). */}
+        {expanded && (
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); onOpenGuide() }}
+            aria-label={`Open ${t.title}`}
+            className="hit-44 flex shrink-0 p-1"
+            style={{ color: FAINT }}
+          >
+            <ChevronRightIcon className="size-5" />
+          </button>
         )}
-        {expanded
-          ? <ChevronUpIcon className="size-[18px] shrink-0" style={{ color: FAINT }} />
-          : <ChevronDownIcon className="size-[18px] shrink-0" style={{ color: FAINT }} />}
       </div>
 
       {/* A failed Done/Snooze is said HERE, on the task it failed on — as on
@@ -226,21 +234,23 @@ function TaskRow({
           expanded={expanded}
           onDone={onDone}
           onSnooze={onSnooze}
-          onOpenGuide={onOpenGuide}
         />
       )}
     </div>
   )
 }
 
-function itemMeta(t: WeekAgendaItem, groupLabel?: string): string {
+function itemMeta(t: WeekAgendaItem, groupLabel?: string): string | null {
   // Neither half repeats the group's header (HH-165): no "Furnace" under the
-  // Furnace group, no "Good to do now" under Good to do now.
-  const where = phraseUnderGroup(t.itemName ?? t.roomName ?? "Home", groupLabel)
-  // Safety work states the skipped cycle instead of a window phrase — firm
-  // without a date, and without red (owner-approved, design/due-windows.md).
-  const when = phraseUnderGroup(t.safetyNote ?? t.duePhrase, groupLabel)
-  return [where, when].filter(Boolean).join(" · ")
+  // Furnace group.
+  const where = phraseUnderGroup(t.itemName ?? t.roomName ?? "Whole home", groupLabel)
+  return itemMinutesLine(where, t.estimatedMinutes)
+}
+
+/** The status line's timing. Safety work states the skipped cycle instead of
+ *  a window phrase (design/due-windows.md); never the group header again (HH-165). */
+function rowWhen(t: WeekAgendaItem, groupLabel?: string): string | null {
+  return phraseUnderGroup(t.safetyNote ?? t.duePhrase, groupLabel)
 }
 
 // ── Segmented controls ────────────────────────────────────────────────────────
@@ -295,21 +305,36 @@ function Calendar({
 }
 
 // ── Group header ──────────────────────────────────────────────────────────────
-function GroupHeader({ label, tone, count, mins }: { label: string; tone: string; count: number; mins: number }) {
+// No minutes total beside the count: owner's rule (2026-09-08) is that a
+// list-wide total like "230 min" never changes the next action.
+function GroupHeader({ label, tone, count }: { label: string; tone: string; count: number }) {
   return (
     <div className="mb-2 flex items-center gap-1.5 pl-0.5">
       <span className="size-2 rounded-full" style={{ background: tone }} />
       <span className="text-[0.9375rem] font-extrabold tracking-[-0.2px]" style={{ color: INK }}>{label}</span>
       <span className="text-[0.84375rem] font-bold" style={{ color: tone === CLAY ? CLAY : FAINT }}>{count}</span>
-      <div className="flex-1" />
-      {mins > 0 && <span className="text-[0.78125rem] font-semibold" style={{ color: FAINT }}>{mins} min</span>}
     </div>
   )
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
-export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spacious" | "cozy" | "compact" }) {
+export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
+  homeId: string | null
+  density?: "spacious" | "cozy" | "compact"
+  /** Ties this tree's control to its panel (segmentIds); the Tasks page passes the one it labels the Cleaning view with. */
+  idBase?: string
+  /** A cleaning session is under way below: no control, so a tap can't throw its ticks away. */
+  inCleaningSession?: boolean
+}) {
   const navigate = useNavigate()
+  // Upkeep | Cleaning, from the URL (?view=). Cleaning's content is mounted
+  // once by the Tasks page below this header; here it is only the count line
+  // and the control, and none of Upkeep's own controls (lenses, priority).
+  const [pageView, setPageView] = useTasksView()
+  const cleaning = pageView === "cleaning"
+  const guides = useCleaningGuides(homeId, cleaning)
+  const ownId = useId()
+  const base = idBase ?? ownId
   const [view, setView] = useState<View>("list")
   const [lens, setLens] = useState<Lens>("urgency")
   const [tier, setTier] = useTierFilter()
@@ -331,6 +356,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
   const items = useMemo(() => withoutHidden(allItems, hidden), [allItems, hidden])
   /** Scheduled work the agenda hides by design (item-scoped cleaning). */
   const hiddenCleaning = agenda.data?.hiddenCleaning ?? 0
+  const hiddenByLevel = agenda.data?.hiddenByLevel ?? 0
   const loadState = pageLoadState(agenda.data !== undefined, agenda.error !== undefined)
   const loading = loadState === "loading"
   const loadFailed = loadState === "error"
@@ -360,6 +386,10 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
   const total = all.length
   const dayTasks = selDay == null ? [] : tasksDueOnDay(all, selDay)
 
+  // Search (owner, 2026-12-09; mock task-done-details S-B) — useTaskSearch.
+  const search = useTaskSearch(homeId, items, hidden, lens)
+
+  const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
@@ -374,6 +404,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
+      duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )
 
@@ -382,7 +413,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
       {bar && <UndoBar {...bar} />}
       {/* A refresh failed behind an agenda we still hold: keep it, and say so
           quietly at the top of the screen — where Home and Items say it. */}
-      {agenda.error && agenda.data && (
+      {!cleaning && agenda.error && agenda.data && (
         <div className="pb-4" style={{ paddingInline: PAD }}>
           <StaleDataNote onRetry={() => void agenda.refresh()} />
         </div>
@@ -395,7 +426,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
               hiding nine more read as the whole truth and wasn't. A failed
               first read says nothing here: "Nothing due" about tasks we never
               read would be a confident wrong answer. */}
-          {loading ? "Loading…" : loadFailed ? null : totalAll === 0
+          {cleaning ? cleaningGuidesLine(guides) : loading ? "Loading…" : loadFailed ? null : totalAll === 0
             // Never leave the user staring at "nothing" while an item page
             // lists work — the line says where it went. Shared with desktop.
             // Only for an EMPTY agenda: a filter that empties a full list
@@ -407,8 +438,20 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
             : tier === "all" ? `${total} to do`
             : `${total} of ${totalAll}`}
         </div>
+        {!(cleaning && inCleaningSession) && (
+          <SegmentedControl
+            className="mt-3.5"
+            label="Tasks view"
+            segments={TASKS_VIEWS}
+            value={pageView}
+            onChange={setPageView}
+            idBase={base}
+            panelId={segmentPanelId(base)}
+          />
+        )}
       </div>
 
+      {!cleaning && (<div {...segmentPanelProps(base, "upkeep")} className="flex flex-1 flex-col">
       {/* "Start here" insight banner — dismissible */}
       {!loading && !dismissed && insight && total > 0 && (
         <div style={{ padding: `${17}px ${PAD}px 0` }}>
@@ -441,6 +484,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
               way to look at the same list, so it joins the lens tabs.
           What's left is one lens and one priority menu, side by side. */}
       <div
+        data-duo-sticky=""
         className="sticky top-0 z-20"
         style={{ background: BG, boxShadow: "0 8px 14px -10px rgba(15,23,42,0.18)" }}
       >
@@ -461,7 +505,10 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
               outside its padding box, so it gets 6px of room above and below
               for the tabs' 44pt taps (hit-44) — the negative margin keeps the
               row exactly the height it was. */}
-          <div className="-my-1.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
+          {search.open ? (
+            <TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} />
+          ) : (<>
+          <div className="-my-1.5 flex min-w-0 flex-1 items-center overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
           {([["urgency", "Urgency"], ["room", "Room"], ["item", "Item"], ["calendar", "Calendar"]] as const).map(
             ([k, label]) => {
               const on = k === "calendar" ? view === "calendar" : view === "list" && lens === k
@@ -474,13 +521,16 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
                     if (k === "calendar") { setView("calendar"); return }
                     setView("list"); setLens(k as Lens)
                   }}
-                  className="hit-44 relative shrink-0 rounded-t-lg px-2.5 pb-2 pt-1 text-[0.84375rem] font-bold"
+                  // px-1.5 (was 2.5): with the search magnifier in this row,
+                  // "Calendar" was cut to "Calend" at 390px. min-w-11 keeps the
+                  // shortest tab ("Item") a full 44pt wide at that padding.
+                  className="hit-44 relative min-w-11 shrink-0 rounded-t-lg px-1.5 pb-2 pt-1 text-[0.84375rem] font-bold"
                   style={{ color: on ? INK : SUB }}
                 >
                   {label}
                   {on && (
                     <span
-                      className="absolute inset-x-2.5 rounded-full"
+                      className="absolute inset-x-1.5 rounded-full"
                       // The scroller used to clip this bar's bottom pixel at
                       // the tab's edge; with room in the scroller for the hit
                       // area, the bar is drawn at exactly what used to show.
@@ -492,6 +542,8 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
             },
           )}
           </div>
+
+          <TaskSearchButton onClick={() => { search.openSearch(); setView("list") }} />
 
           <div className="relative shrink-0 pb-1.5" ref={tierRef}>
             <button
@@ -536,6 +588,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
               </div>
             )}
           </div>
+          </>)}
         </div>
       </div>
 
@@ -549,6 +602,26 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
             message={agenda.error?.message ?? "Something went wrong."}
             onRetry={() => void agenda.refresh()}
           />
+        ) : search.searching ? (
+          <div style={{ padding: `17px ${PAD}px 0` }} data-testid="search-results">
+            {search.groups.map((g) => (
+              <div key={g.key} className="mb-4">
+                <GroupHeader label={g.label} tone={g.tone} count={g.items.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {g.items.map((t) => renderRow(t, g.label))}
+                </div>
+              </div>
+            ))}
+            {search.results && search.results.later.length > 0 && (
+              <div className="mb-4">
+                <GroupHeader label="Later" tone={SLATE} count={search.results.later.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {search.results.later.map((t) => renderRow(t, "Later"))}
+                </div>
+              </div>
+            )}
+            <TaskSearchStatus q={search.q} pending={search.pending} empty={search.empty} error={search.error} retry={search.retry} />
+          </div>
         ) : view === "list" ? (
           <div style={{ padding: `17px ${PAD}px 0` }}>
             {/* Only when a filter is on. Under an empty agenda with no filter,
@@ -574,7 +647,7 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
             )}
             {groups.map((g) => (
               <div key={g.key} className="mb-4">
-                <GroupHeader label={g.label} tone={g.tone} count={g.items.length} mins={g.mins} />
+                <GroupHeader label={g.label} tone={g.tone} count={g.items.length} />
                 <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
                   {g.items.map((t) => renderRow(t, g.label))}
                 </div>
@@ -587,6 +660,8 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
                 actually lives. (An empty agenda says it in the headline, so
                 this waits for one with tasks.) */}
             {totalAll > 0 && <HiddenCleaningLink count={hiddenCleaning} className="block px-0.5 pb-2 text-[0.78125rem]" />}
+            {/* D4: and what the task level hides — on an empty list too. */}
+            <HiddenByLevelLink count={hiddenByLevel} className="block px-0.5 pb-2 text-[0.78125rem]" />
             {(care.rows.length > 0 || care.error) && (
               <div className="mb-4" data-testid="suggested-group">
                 <div className="mb-2 flex items-center gap-1.5 pl-0.5">
@@ -626,7 +701,15 @@ export function RefinedWeek({ homeId }: { homeId: string | null; density?: "spac
             </div>
           </>
         )}
+        {/* The one door to a task in her own words (design/settings-your-home.md).
+            After the list or the calendar, once the agenda has been read. */}
+        {!loading && !loadFailed && (
+          <div className="mt-3" style={{ paddingInline: PAD }}>
+            <QuietLink to={OWN_TASKS_PATH} testId="add-own-task">Add your own task</QuietLink>
+          </div>
+        )}
       </div>
+      </div>)}
     </div>
   )
 }

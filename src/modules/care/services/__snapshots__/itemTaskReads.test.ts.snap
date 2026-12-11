@@ -206,6 +206,12 @@ exports[`the Activity timeline > completion history for one item 1`] = `
     {
       "completedAt": "2026-06-01T03:00:00.000Z",
       "completionNotes": null,
+      "details": {
+        "cost": null,
+        "notes": null,
+        "photos": [],
+        "who": null,
+      },
       "instanceId": "d-coils-jun1",
       "priorityTier": "recommended",
       "taskTitle": "tpl-coils",
@@ -213,6 +219,12 @@ exports[`the Activity timeline > completion history for one item 1`] = `
     {
       "completedAt": "2026-05-31T23:30:00.000Z",
       "completionNotes": null,
+      "details": {
+        "cost": null,
+        "notes": null,
+        "photos": [],
+        "who": null,
+      },
       "instanceId": "d-coils-may31",
       "priorityTier": "recommended",
       "taskTitle": "tpl-coils",
@@ -220,6 +232,12 @@ exports[`the Activity timeline > completion history for one item 1`] = `
     {
       "completedAt": "2026-03-24T12:00:00.000Z",
       "completionNotes": null,
+      "details": {
+        "cost": null,
+        "notes": null,
+        "photos": [],
+        "who": null,
+      },
       "instanceId": "d-shelves-mar",
       "priorityTier": "recommended",
       "taskTitle": "tpl-fridge-shelves",

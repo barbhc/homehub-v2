@@ -43,6 +43,10 @@ npx vite-node scripts/parse-eval/run.ts -- --only=foodcycler
 # Full run — compare every corpus manual against its golden snapshot
 npx vite-node scripts/parse-eval/run.ts
 
+# Every manual on one model (the corpus pins claude-sonnet-5-5, production's
+# default since 2026-12; --model=claude-sonnet-5 reruns the old baseline)
+npx vite-node scripts/parse-eval/run.ts -- --model=claude-sonnet-5
+
 # After an INTENTIONAL improvement changes the output, re-baseline
 npx vite-node scripts/parse-eval/run.ts -- --update-golden
 

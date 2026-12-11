@@ -23,6 +23,9 @@ export interface PreviewChunk {
   source_pages?: number[] | null
   /** Variant tags (e.g. ["gas"]); [] = applies to all. Forwarded to save. */
   applies_to?: string[]
+  /** Existing-task review only: the task template this tip was converted FROM.
+   *  Never set by the parser. See PreviewTask.template_id. */
+  template_id?: string
 }
 
 export interface PreviewSupply {
@@ -47,6 +50,10 @@ export interface PreviewTask {
   estimated_minutes: number | null
   schedule_type: ScheduleType
   interval_days: number | null
+  /** Existing-task review only: the task's season (seasonal cadence), from the
+   *  stored schedule or asked for in the review when it is not known. Never set
+   *  by the parser — commitDraft infers its own (seasonForTask). */
+  season?: "spring" | "summer" | "fall" | "winter" | null
   instructions_text: string | null
   /** PDF manual page this task's how-to came from; forwarded to save so the app
    *  can show a "From your manual · p.X" link. Null when unknown. */
@@ -71,6 +78,12 @@ export interface PreviewTask {
   applies_to?: string[]
   /** Cited supplies for the "You'll need" chips; [] = none. Forwarded to save. */
   supplies?: PreviewSupply[]
+  /** Existing-task review only (taskReviewService): the stored task template
+   *  this row IS. Never set by the parser — a fresh extraction has no ids, and
+   *  matching it to stored tasks by title is commitDraft's job. Carried so a
+   *  review save writes back by identity: titles are not unique (two "Clean
+   *  the filter" rows on one item are two tasks), and a row's title is display. */
+  template_id?: string
 }
 
 export interface PreviewResult {
@@ -81,4 +94,9 @@ export interface PreviewResult {
    *  compressed and unreadable. Drives the "this is only a cover page" warning
    *  — absent means we make no claim either way. */
   pdfPages?: number | null
+  /** The parse run that produced this draft (`previewDraft.requestId`). Sent
+   *  back on Save so the server can refuse a review that a newer read has
+   *  already superseded. Absent for an existing-task review (no draft) and for
+   *  drafts written before runParse stamped it. */
+  draftRequestId?: string | null
 }

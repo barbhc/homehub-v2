@@ -14,12 +14,16 @@
  *   · a home switch never paints the other home's items, even when that home's
  *     answer arrives late.
  *
+ * And the Items | Warranties control (design/tasks-items-views.md): it switches
+ * views and writes ?view=; Warranties is mounted once and drawn from the items
+ * already read; with no items there is no control at all.
+ *
  * RTL doesn't run StrictMode, so a per-render SWR cache provider is safe here
  * (App deliberately doesn't use one — see swrPersist.ts).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { SWRConfig } from "swr"
 import type { ItemUnit, Room } from "@/integrations/types"
 
@@ -225,5 +229,138 @@ describe("Items — a home switch never shows the other home's items", () => {
 
     expect(screen.getByTestId("items-skeleton")).toBeInTheDocument()
     expect(screen.queryByText("Home A Fridge")).toBeNull()
+  })
+})
+
+describe("Items — a home with no items", () => {
+  it("shows the add screen's lane chooser, headed for a first item, with House notes below — not the old empty state", async () => {
+    svc.getItemUnits.mockResolvedValue(ok([]))
+    svc.getRooms.mockResolvedValue(ok(ROOMS))
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <MemoryRouter initialEntries={["/inventory"]}>
+          <Routes>
+            <Route path="/inventory" element={<Inventory />} />
+            <Route path="/inventory/add" element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </SWRConfig>,
+    )
+
+    const chooser = await screen.findByTestId("add-lane-chooser")
+    expect(screen.getByRole("heading", { level: 1, name: "Items" })).toBeInTheDocument()
+    expect(within(chooser).getByRole("heading", { name: "Add your first item" })).toBeInTheDocument()
+    expect(within(chooser).getByRole("button", { name: /Appliance or device/ })).toBeInTheDocument()
+    expect(within(chooser).getByRole("button", { name: /Everything else/ })).toBeInTheDocument()
+    // House notes stays, below the chooser.
+    const notes = screen.getByTestId("house-notes-card")
+    expect(chooser.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The old empty state is not rendered, and nothing promises to find or read a manual.
+    expect(screen.queryByText("No items yet")).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Inventory" })).toBeNull()
+    expect(screen.queryByText(/finds the manual|reads it/)).toBeNull()
+    expect(screen.queryByRole("link", { name: /Add your first item|Add Item/ })).toBeNull()
+
+    fireEvent.click(within(chooser).getByRole("button", { name: /Everything else/ }))
+    expect(await screen.findByTestId("where")).toHaveTextContent("/inventory/add?lane=simple")
+  })
+})
+
+function Where() {
+  const loc = useLocation()
+  return <span data-testid="where">{loc.pathname + loc.search}</span>
+}
+
+describe("Items — Items | Warranties", () => {
+  const COVERED = { ...item("i2", "Bosch Dishwasher"), warranty_expiry_date: "2099-12-05" } as ItemUnit
+  const renderAt = (at: string) =>
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <MemoryRouter initialEntries={[at]}>
+          <Inventory />
+          <Where />
+        </MemoryRouter>
+      </SWRConfig>,
+    )
+  const tablists = () => screen.getAllByRole("tablist", { name: "Items view" })
+
+  beforeEach(() => {
+    svc.getItemUnits.mockResolvedValue(ok([FURNACE, COVERED]))
+    svc.getRooms.mockResolvedValue(ok(ROOMS))
+  })
+
+  it("the control switches to Warranties and writes ?view=warranties; Items takes the param away again", async () => {
+    renderAt("/inventory")
+    expect(await screen.findAllByText("Carrier Infinity Furnace")).toHaveLength(2)
+    expect(tablists()).toHaveLength(2) // phone and desktop trees
+    expect(within(tablists()[0]).getByRole("tab", { name: "Items" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByText("Covered · Dec 5, 2099")).toBeNull()
+
+    fireEvent.click(within(tablists()[0]).getByRole("tab", { name: "Warranties" }))
+
+    expect(screen.getByTestId("where")).toHaveTextContent("/inventory?view=warranties")
+    for (const list of tablists()) {
+      expect(within(list).getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-selected", "true")
+    }
+    // Warranties, once — from the items already read, with no read of its own.
+    expect(screen.getAllByText("Covered · Dec 5, 2099")).toHaveLength(1)
+    expect(svc.getItemUnits).toHaveBeenCalledTimes(1)
+    // The list's own controls are not rendered in Warranties.
+    expect(screen.queryByPlaceholderText(/Search \d+ items/)).toBeNull()
+    expect(screen.queryAllByRole("button", { name: /^Room|^Type|^Recent/ })).toHaveLength(0)
+    expect(screen.queryByText("Carrier Infinity Furnace")).toBeNull()
+    // Still the Items page: its title, and its "+".
+    expect(screen.getAllByRole("heading", { level: 1, name: "Items" })).toHaveLength(2)
+
+    fireEvent.click(within(tablists()[1]).getByRole("tab", { name: "Items" }))
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/inventory$/)
+    expect(screen.queryByText("Covered · Dec 5, 2099")).toBeNull()
+    expect(screen.getAllByText("Carrier Infinity Furnace")).toHaveLength(2)
+  })
+
+  it("each tree's tabs control a panel of their own, labelled by the selected tab", async () => {
+    renderAt("/inventory")
+    expect(await screen.findAllByText("Carrier Infinity Furnace")).toHaveLength(2)
+    const ids = tablists().map((list) => within(list).getByRole("tab", { name: "Items" }).getAttribute("aria-controls")!)
+    expect(new Set(ids).size).toBe(2)
+    for (const [i, list] of tablists().entries()) {
+      const panel = document.getElementById(ids[i])!
+      expect(panel).toHaveAttribute("role", "tabpanel")
+      expect(panel).toHaveAttribute("aria-labelledby", within(list).getByRole("tab", { name: "Items" }).id)
+      expect(within(list).getByRole("tab", { name: "Warranties" })).toHaveAttribute("aria-controls", ids[i])
+    }
+
+    fireEvent.click(within(tablists()[0]).getByRole("tab", { name: "Warranties" }))
+    const panels = screen.getAllByRole("tabpanel")
+    expect(panels).toHaveLength(1)
+    expect(panels[0].id).toBe(ids[0])
+    expect(panels[0]).toHaveAttribute("aria-labelledby", within(tablists()[0]).getByRole("tab", { name: "Warranties" }).id)
+    expect(within(panels[0]).getByText("Covered · Dec 5, 2099")).toBeInTheDocument()
+  })
+
+  // Codex review F10: the old Warranties page showed a load error with no way
+  // to retry. The view no longer reads; the Items page's own failure state —
+  // with Try again — is what a failed read shows at ?view=warranties too.
+  it("a failed read at ?view=warranties shows the failure with Try again — never 'No warranties on file yet'", async () => {
+    svc.getItemUnits.mockResolvedValue({ data: null, error: { message: "Couldn't reach the server to load your items." } })
+    renderAt("/inventory?view=warranties")
+
+    const retry = await screen.findByRole("button", { name: "Try again" })
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your items")
+    expect(screen.queryByText("No warranties on file yet")).toBeNull()
+
+    svc.getItemUnits.mockResolvedValue(ok([FURNACE, COVERED]))
+    fireEvent.click(retry)
+    expect(await screen.findByText("Covered · Dec 5, 2099")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("with no items, the control is not rendered — the lane chooser is the page, even at ?view=warranties", async () => {
+    svc.getItemUnits.mockResolvedValue(ok([]))
+    renderAt("/inventory?view=warranties")
+    expect(await screen.findByTestId("add-lane-chooser")).toBeInTheDocument()
+    expect(screen.queryAllByRole("tablist")).toHaveLength(0)
+    expect(screen.queryAllByRole("tab", { name: "Warranties" })).toHaveLength(0)
+    expect(screen.queryByText("No warranties on file yet")).toBeNull()
   })
 })

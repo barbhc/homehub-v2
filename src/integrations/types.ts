@@ -193,6 +193,8 @@ export interface CareNote {
   created_at: string
   updated_at: string
   deleted_at: string | null
+  /** Pinned to Home's "Pinned by you" (design/home-next.md); null = not pinned. */
+  pinned_at: string | null
 }
 
 export interface CareNoteInsert {
@@ -227,8 +229,10 @@ export interface Home {
   created_at: string
   updated_at: string
   deleted_at: string | null
+  /** The owner's uid (`createdBy`); null on homes written before it existed. */
+  created_by?: string | null
 }
-export type HomeInsert = Omit<Home, "home_id" | "created_at" | "updated_at">
+export type HomeInsert = Omit<Home, "home_id" | "created_at" | "updated_at" | "created_by">
 
 export interface HomeMember {
   home_id: string
@@ -482,6 +486,11 @@ export interface TaskTemplate {
   source: TaskSource
   is_user_editable: boolean
   user_modified_at: string | null
+  /** Stored as `lastDoneClaimedOn`: the owner's "I've been doing this already"
+   *  date from Review tasks (YYYY-MM-DD). A claim, never a completion — the
+   *  cadence rule (shared/tasks/cadenceChange.ts) counts "last done" as the
+   *  later of this and the latest completion. Absent on most templates. */
+  last_done_claimed_on?: string | null
   is_active: boolean
   metadata: Json
   /** Section-aware parser fields (migration 20260626000002). manual_id scopes
@@ -495,6 +504,33 @@ export interface TaskTemplate {
   updated_at: string
   deleted_at: string | null
 }
+
+/**
+ * Per-field provenance stored on a task template (Firestore, camelCase) —
+ * decision C, step 1 (docs/decisions/task-consistency-decisions.md §C;
+ * docs/firestore-model.md §2 "Field provenance").
+ *
+ *   taskTemplates/{id}.fieldSources:     TaskFieldSources   (who set each of
+ *     priorityTier / schedule / remindEnabled / careType, with the value stamped)
+ *   taskTemplates/{id}.manualSuggestion: TaskManualSuggestion | null  (the
+ *     manual's latest values for the four, written only by commitDraft)
+ *
+ * The canonical definitions, the stamp helpers and the one reader rule
+ * (`sourceOf`: a stamp counts only while its value equals the stored field;
+ * missing = unknown) live in shared/tasks/fieldProvenance.ts, because the
+ * Functions write them too. Deliberately NOT on the component-facing
+ * TaskTemplate above: nothing renders provenance until step 2, and a mapped
+ * field with no reader is how a serialization-boundary bug hides.
+ */
+export type {
+  FieldSource as TaskFieldSource,
+  FieldSources as TaskFieldSources,
+  ManualSuggestion as TaskManualSuggestion,
+  ProvenanceBy as TaskProvenanceBy,
+  ProvenanceField as TaskProvenanceField,
+  ProvenanceVia as TaskProvenanceVia,
+} from "../../shared/tasks/fieldProvenance"
+
 export type TaskTemplateInsert = Omit<
   TaskTemplate,
   "task_template_id" | "created_at" | "updated_at" | "section_category" | "applies_to" | "external_key" | "manual_id"
@@ -544,6 +580,11 @@ export interface TaskInstance {
   completion_photos: Json
   /** Home member this occurrence is assigned to (Phase 3); guarded to home_members. */
   assigned_to: string | null
+  /** Stored as `dueSource`: who set `due_date`. "cadence_rule" = the cadence
+   *  rule (writeCadencePlan), which rollForwardNeverStarted leaves alone; null
+   *  or absent = anything else. Every writer that MOVES dueDate sets it (or
+   *  null) — firestore-model.md §2. */
+  due_source?: "cadence_rule" | null
   created_at: string
   updated_at: string
   deleted_at: string | null
@@ -705,4 +746,119 @@ export type Item = {
   created_at: string
   updated_at: string
   archived_at: string | null
+}
+
+// ── Step-by-step guides (docs/guides-technical-spec.md, "Data model") ─────────
+// homes/{homeId}/guides/{templateId}, written only by the server. Mapped from
+// Firestore's camelCase by toGuide (modules/guides/services/guideService.ts).
+
+export type GuideStatus = "queued" | "generating" | "ready" | "not_needed" | "failed" | "hidden"
+
+/** Where a line of a guide came from: a source on the guide, the PDF page for
+ *  a manual (the same numbering as a task's source page), and the words the
+ *  check matched. The quote is kept for the check, not shown. */
+export interface GuideStepSource {
+  source_id: string
+  page: number | null
+  quote: string
+}
+
+/** Maker text that belongs to a step, with its own citation. */
+export interface GuideCitedText {
+  text: string
+  from: GuideStepSource | null
+}
+
+export type GuideIndicatorColor = "green" | "orange" | "red" | "blue" | "white"
+
+/** What the appliance's light shows. `split` is a light that is two colours at
+ *  once (half red, half green), drawn as the appliance draws it. Red appears
+ *  only inside this drawing, never as text or a surface (calm tiers). */
+export interface GuideIndicator {
+  color: GuideIndicatorColor | "split"
+  split: [GuideIndicatorColor, GuideIndicatorColor] | null
+  pattern: "steady" | "blink" | "blink_slow"
+  label: string
+}
+
+export interface GuideControl {
+  kind: "button" | "lever" | "knob" | "switch" | "touch"
+  action: "press" | "hold" | "turn" | "push_up" | "push_down" | "pull"
+  label: string
+  hold_seconds: number | null
+  times: number | null
+  /** Pressed at the same time as the other controls marked together. */
+  together: boolean
+}
+
+export interface GuideStep {
+  id: string
+  title: string
+  detail: string
+  from: GuideStepSource
+  controls: GuideControl[]
+  indicator: GuideIndicator | null
+  timer_minutes: number | null
+  caution: GuideCitedText | null
+  note: GuideCitedText | null
+  /** Homehub's own suggestion. Never attributed to the maker. */
+  tip: string | null
+  trouble: { symptom: string; fix: string; from: GuideStepSource | null } | null
+}
+
+export interface GuidePhase {
+  id: string
+  title: string
+  summary: string
+  /** Second of the guide's video that shows this phase, when it has one. */
+  video_start: number | null
+  steps: GuideStep[]
+}
+
+export interface GuideSource {
+  id: string
+  kind: "manual" | "web" | "video"
+  label: string
+  publisher: string
+  url: string | null
+  pages: number[] | null
+}
+
+export interface GuideVideo {
+  youtube_id: string
+  title: string
+  channel: string
+  length_seconds: number
+  start: number
+  chapters: { title: string; start: number }[]
+}
+
+export interface Guide {
+  template_id: string
+  item_unit_id: string
+  manual_id: string
+  status: GuideStatus
+  /** Why a guide failed or was hidden (server words, never shown raw). */
+  status_reason: string | null
+  template_fingerprint: string
+  title: string
+  minutes: number | null
+  minutes_note: string | null
+  supplies: { name: string; note: string | null }[]
+  cautions: GuideCitedText[]
+  phases: GuidePhase[]
+  indicators: (GuideIndicator & { meaning: string })[]
+  sources: GuideSource[]
+  video: GuideVideo | null
+  generated_at: string | null
+}
+
+/** The stored, cleaned text of a maker's web page, shown inside Homehub. */
+export interface GuideReader {
+  source_id: string
+  url: string
+  title: string
+  publisher: string
+  blocks: { type: "h" | "p" | "li"; text: string }[]
+  fetched_at: string | null
 }

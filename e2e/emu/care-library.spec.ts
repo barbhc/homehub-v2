@@ -6,8 +6,9 @@ import { test, expect } from "../fixtures"
  *
  * Three surfaces, one walk each, against the seeded emulator home:
  *  - the item page's Suggested band: Add turns a suggestion into a task that
- *    carries its provenance, and "Not this one" on that task takes it back;
- *  - Your home (/home-setup): answers save as facts and unlock whole-home
+ *    carries its provenance, and "Remove" on that task takes it back
+ *    (before-friends D7: only an un-added suggestion says "Don't Add");
+ *  - Your home (/your-home): answers save as facts and unlock whole-home
  *    care, and a failed-nothing path is never shown as "nothing to set up";
  *  - the Tasks page's standing Suggested group sits LAST and never changes
  *    the groups above it.
@@ -62,22 +63,28 @@ test.describe("emulator e2e — care library", () => {
     await expect(page.getByRole("button", { name: /^Add Clean the dishwasher filter/ })).toHaveCount(0)
 
     // The way back is one tap, on the row itself.
-    await row.getByRole("button", { name: "Not this one" }).click()
+    await row.getByRole("button", { name: "Remove", exact: true }).click()
     await expect(page.getByTestId("care-row").filter({ hasText: "Clean the dishwasher filter" })).toHaveCount(0, { timeout: 20_000 })
   })
 
   test("Your home: answers save as facts and unlock whole-home care", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
+    // The questions' old address still lands on the page they moved to.
     await page.goto("/home-setup")
-    await expect(page.getByRole("heading", { name: "Your home" })).toBeVisible({ timeout: 20_000 })
-    // Nothing answered → nothing offered, and the page says why.
-    await expect(page.getByTestId("home-suggestions")).toContainText(/Answer a category/)
+    await expect(page).toHaveURL(/\/your-home$/, { timeout: 20_000 })
+    await expect(page.getByRole("heading", { level: 1, name: "Your home" })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId("setup-categories")).toBeVisible({ timeout: 20_000 })
+    // Nothing answered → nothing offered, and no empty "Suggested" group (not rendered).
+    await expect(page.getByTestId("home-suggestions")).toHaveCount(0)
 
     await page.getByRole("button", { name: /^Safety/ }).click()
     await expect(page.getByRole("heading", { name: "Safety" })).toBeVisible()
+    // Safety's questions: smoke, carbon monoxide (CO) (before-friends B1), extinguisher.
+    await expect(page.getByText("Carbon monoxide (CO) alarms in the home?")).toBeVisible()
     const yes = page.getByRole("radio", { name: "Yes" })
     await yes.nth(0).click()
     await yes.nth(1).click()
+    await yes.nth(2).click()
     await page.getByRole("button", { name: "Save answers" }).click()
 
     await expect(page.getByText("Answered").first()).toBeVisible({ timeout: 20_000 })
@@ -86,6 +93,9 @@ test.describe("emulator e2e — care library", () => {
     const suggestions = page.getByTestId("home-suggestions")
     await expect(suggestions).toContainText("Check the fire extinguisher")
     await expect(suggestions).toContainText("Replace alarm batteries")
+    await expect(suggestions).toContainText("Check the carbon monoxide (CO) alarm's date")
+    // The library's alarm test, by the title it would show: covered by the seed's task.
+    await expect(suggestions).not.toContainText("Test the smoke alarms")
     await expect(suggestions).not.toContainText("Test smoke and CO alarms")
 
     // Facts persist: a reload reads them back from the home, not from memory.

@@ -266,3 +266,70 @@ test("a deleted manual is not re-created as a ghost by the error write", async (
   assert.equal((await manual.get()).exists, false)
   assert.equal(await units(uid), 0, "nothing ran, nothing charged")
 })
+
+// ── The shared library (owner, 2026-12-11: "Scans and guides") ───────────────
+
+function memoryParseLibrary() {
+  const parses = new Map()
+  return {
+    parses,
+    getParse: async (key) => parses.get(key) ?? null,
+    putParse: async (key, entry) => void parses.set(key, JSON.parse(JSON.stringify(entry))),
+    getGuide: async () => null,
+    putGuide: async () => {},
+  }
+}
+
+test("a second home scanning the same manual file gets the first scan copied: no Claude call, charge refunded", async () => {
+  const library = memoryParseLibrary()
+  const pdf = Buffer.from("%PDF-1.4 the same manual file").toString("base64")
+  const req1 = fresh("lib1")
+  const one = await seedRun({ requestId: req1 })
+  let calls = 0
+  const callClaude = async ({ onReply }) => {
+    calls += 1
+    onReply?.()
+    return fixture("Descale the machine")
+  }
+  const out1 = await runParse(db, { fetchPdf: async () => pdf, callClaude, library }, { homeId: one.homeId, manualId: "m1", requestId: req1, mode: "preview", now: NOW })
+  assert.equal(out1.stage, "done")
+  assert.equal(calls, 1)
+  assert.equal(library.parses.size, 1, "the checked extraction was stored")
+  assert.equal(await ledgerState(req1), "billed")
+
+  const req2 = fresh("lib2")
+  const two = await seedRun({ requestId: req2 })
+  const out2 = await runParse(db, { fetchPdf: async () => pdf, callClaude, library }, { homeId: two.homeId, manualId: "m1", requestId: req2, mode: "preview", now: NOW })
+  assert.equal(out2.stage, "done")
+  assert.equal(calls, 1, "Claude was not asked again")
+  assert.equal(await ledgerState(req2), "refunded")
+  assert.equal(await units(two.uid), 0, "the person's units came back")
+  const draft1 = (await one.manual.get()).get("previewDraft")
+  const draft2 = (await two.manual.get()).get("previewDraft")
+  assert.deepEqual(draft2.tasks, draft1.tasks)
+  assert.equal(draft2.requestId, req2, "the copy is this run's draft")
+})
+
+test("a different file, or a fill-gaps scan, is never served another home's scan", async () => {
+  const library = memoryParseLibrary()
+  let calls = 0
+  const callClaude = async ({ onReply }) => {
+    calls += 1
+    onReply?.()
+    return fixture()
+  }
+  const run = async (pdfText, mode) => {
+    const req = fresh("libx")
+    const r = await seedRun({ requestId: req, mode })
+    await runParse(
+      db,
+      { fetchPdf: async () => Buffer.from(pdfText).toString("base64"), callClaude, library },
+      { homeId: r.homeId, manualId: "m1", requestId: req, mode, now: NOW, existingTitles: mode === "fill_gaps" ? ["Clean the filter"] : undefined },
+    )
+  }
+  await run("%PDF-1.4 file A", "preview")
+  await run("%PDF-1.4 file B", "preview")
+  assert.equal(calls, 2)
+  await run("%PDF-1.4 file A", "fill_gaps")
+  assert.equal(calls, 3, "fill_gaps carries this home's own titles, so it is always asked")
+})
