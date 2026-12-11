@@ -56,18 +56,9 @@ describe("empty Tasks must not contradict the item page", () => {
   })
 })
 
-describe("screens outside AppLayout clear the Dynamic Island", () => {
-  // AppLayout supplies pt-safe-top; these render outside it, so Chris's
-  // "Add your first items" heading sat under the island on an iPhone 17.
-  // OnboardingInventory was the third; it is gone (HH-81) — /onboarding/inventory
-  // now redirects into the real add flow, which lives INSIDE AppLayout and gets
-  // the inset from there.
-  for (const page of ["OnboardingProfile", "SampleHome"]) {
-    it(`${page} carries the top inset`, () => {
-      expect(read(`../pages/${page}.tsx`)).toContain("pt-safe-top")
-    })
-  }
-})
+// "screens outside AppLayout clear the Dynamic Island" pinned the top inset on
+// OnboardingProfile and SampleHome. Both pages are gone (2026-11-21; their
+// routes redirect to /home), and OnboardingInventory before them (HH-81).
 
 describe("What's New only speaks to people who were there", () => {
   it("skips an entry that predates the account", () => {
@@ -148,8 +139,13 @@ describe("HH-87 — a manual mid-parse is neither 'has one' nor 'has none'", () 
     // waiting states return BEFORE the no-manual state and its door can render
     // (behaviour: CareBlock.reading.test.tsx, CareBlock.awaiting.test.tsx).
     expect(src).toContain("nothing && !critical && reading")
-    expect(src.indexOf("nothing && !critical && reading")).toBeLessThan(src.indexOf("No upkeep yet — add the manual"))
-    expect(src.indexOf("nothing && !critical && manualAwaitingReview")).toBeLessThan(src.indexOf("No upkeep yet — add the manual"))
+    // Anchored on the no-manual card's testid, which appears once, in that
+    // branch — the old headline's text also lives in comments, so an index on
+    // it could pass for the wrong reason.
+    const card = src.indexOf('data-testid="no-upkeep-card"')
+    expect(card).toBeGreaterThan(0)
+    expect(src.indexOf("nothing && !critical && reading")).toBeLessThan(card)
+    expect(src.indexOf("nothing && !critical && manualAwaitingReview")).toBeLessThan(card)
   })
 
   it("the reading state is data-gated, not wizard-flag-gated", () => {
@@ -181,8 +177,11 @@ describe("HH-87 — a manual mid-parse is neither 'has one' nor 'has none'", () 
     const hook = read("../hooks/useParseTray.ts")
     expect(hook).toContain('previewDraft") != null')
     expect(hook).toContain("isAwaitingReview(facts)")
-    const pill = read("../components/manuals/ParseTrayPill.tsx")
-    expect(pill).toContain("if (total === 0) return null")
+    // The count on the Items tab draws nothing when nothing is waiting (the pill it replaced did the same).
+    const status = read("../components/manuals/ScanTray.tsx")
+    expect(status).toContain("if (count <= 0) return null")
+    // Owner 2026-11-20: nothing floats over a page — the layout has no scan pill.
+    expect(read("../components/AppLayout.tsx")).not.toMatch(/ParseTrayPill|tray-clearance/)
   })
 })
 
@@ -237,9 +236,15 @@ describe("round 9 redesign — the picks, pinned", () => {
     expect(src).not.toMatch(/onClick=\{goAsk\}[\s\S]{0,200}disabled/)
   })
 
-  it("HH-91: the empty item page leads with the manual, in Home's voice", () => {
+  it("before-friends mock 2 (superseding HH-91): the empty item page offers typical care, then the manual", () => {
+    // HH-91's headline was "No upkeep yet — add the manual". The owner replaced
+    // it on 2026-11-24: a known kind lists its typical care in the same card,
+    // and Add the Manual stays the card's one filled button. Behaviour:
+    // CareBlock.noManual.test.tsx.
     const src = read("../components/item-care/CareBlock.tsx")
-    expect(src).toContain("No upkeep yet — add the manual")
+    expect(src).toMatch(/>\s*No upkeep yet\s*</)
+    expect(src).toContain("Here's what most ${kindLabel} need. Add the manual for this one's exact schedule.")
+    expect(src).not.toMatch(/>\s*No upkeep yet — add the manual\s*</)
   })
 })
 
@@ -265,9 +270,9 @@ describe("round 10 — the overnight fallout, pinned", () => {
     expect(sheet).toContain("on a schedule")
   })
 
-  it("HH-97: no leading chip; the marker is meta text naming Deep Clean", () => {
+  it("HH-97: no leading chip; the marker is meta text naming Clean", () => {
     expect(care).not.toContain("In guides")
-    expect(care).toContain('onAgenda ? "" : "Deep Clean"')
+    expect(care).toContain('onAgenda ? "" : "Clean"')
   })
 
   it("HH-94: a non-empty Tasks list still accounts for withheld cleaning", () => {
@@ -281,7 +286,8 @@ describe("round 10 — the overnight fallout, pinned", () => {
       const src = read(`../components/home/${page}.tsx`)
       expect(src, page).toMatch(/totalAll > 0 && <HiddenCleaningLink count=\{hiddenCleaning\}/)
     }
-    expect(read("../components/home/tasks/HiddenCleaningLink.tsx")).toContain('Link to="/clean"')
+    // Clean is Tasks → Cleaning now (design/tasks-items-views.md).
+    expect(read("../components/home/tasks/HiddenCleaningLink.tsx")).toContain("Link to={CLEANING_PATH}")
   })
 
   it("HH-99: the last-done control speaks the sheet's chip language", () => {
@@ -338,9 +344,13 @@ describe("a failed check-off reads the same on Home and on Tasks", () => {
 })
 
 describe("sign-out leaves no Done behind for the next account (#246 re-review)", () => {
-  it("AuthProvider.signOut writes the leaving user's Dones, THEN clears the queue, before the session ends", () => {
+  // Codex review D6: what could not be sent is parked for this account's next
+  // sign-in, not erased (doneQueue.test.ts pins that the next account never
+  // sees or sends it).
+  it("AuthProvider.signOut writes the leaving user's Dones, THEN parks the rest, before the session ends", () => {
     const src = read("../modules/auth/components/AuthProvider.tsx")
     const body = src.slice(src.indexOf("const signOut = useCallback"), src.indexOf("await fbSignOut(auth)"))
-    expect(body).toMatch(/await writeAllDonesNow\(\)\s*\n\s*clearDoneQueue\(\)/)
+    expect(body).toMatch(/await writeAllDonesNow\(\)\s*\n\s*parkDoneQueue\(\)/)
+    expect(src).not.toMatch(/clearDoneQueue/)
   })
 })

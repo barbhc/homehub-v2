@@ -1,3 +1,4 @@
+import type { TaskLevel } from "../../../../shared/tasks/taskLevel"
 import { doc, getDoc, runTransaction, serverTimestamp, setDoc, Timestamp, type DocumentData } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import type { CareFacts } from "../../../../shared/care/library"
@@ -25,10 +26,13 @@ export type HomeArea = {
   hardinessZone: string | null
   county: string | null
   observesDst: boolean | null
+  /** The county is on the VA's termite-inspection list (shared/area/termites.ts).
+   *  Absent on homes looked up before 2026-11-20: the termite question is asked. */
+  termites?: boolean | null
   tableVersion: string
 }
 
-function toArea(v: unknown): HomeArea | null {
+export function toArea(v: unknown): HomeArea | null {
   if (!v || typeof v !== "object") return null
   const r = v as Record<string, unknown>
   const hz = (x: unknown): Hazard[] =>
@@ -42,13 +46,14 @@ function toArea(v: unknown): HomeArea | null {
     hardinessZone: str(r.hardinessZone),
     county: str(r.county),
     observesDst: typeof r.observesDst === "boolean" ? r.observesDst : null,
+    termites: typeof r.termites === "boolean" ? r.termites : null,
     tableVersion: version,
   }
 }
 
 /**
  * Concerns keys are stable strings; labels live in the UI.
- * Add new keys here (and in HomeProfileOnboarding) together.
+ * Add new keys here (and in Settings' HomeProfileSection) together.
  */
 export const TOP_CONCERN_KEYS = [
   "surprise_repairs",
@@ -74,6 +79,14 @@ function sanitizeTopConcerns(input: unknown): TopConcernKey[] {
 
 export type HomeProfile = {
   home_id: string
+  /** D4: how much of a manual's upkeep this home wants in Tasks. null = the
+   *  home has never picked one (it predates the setting) and behaves as
+   *  "everything" — read it through taskLevelOf(). */
+  task_level: TaskLevel | null
+  /** D4: how many of the home's tasks the level is hiding — written with the
+   *  level, so Home and Tasks only ask WHICH ones when the answer is not "none"
+   *  (no extra read for a home that never lowered its level). */
+  task_level_hidden: number
   home_type: HomeType | null
   ownership: Ownership | null
   ownership_duration: OwnershipDuration | null
@@ -96,6 +109,8 @@ export type HomeProfile = {
   /** HH-166: when someone answered the Settings winterizing offer ("Keep
    *  them" or a turn-off) for this home; null = never asked or never answered. */
   winterizing_offer_answered_at: string | null
+  /** "YYYY-MM": the month whose "This month at your home" card was answered (Add or Not now) — design/day-one-home.md, release D. */
+  refresh_answered_month: string | null
   completed_at: string | null
   created_at: string
   updated_at: string
@@ -116,6 +131,7 @@ export type HomeProfileUpsert = {
   completed_at?: string | null
   care_facts?: CareFacts
   dismissed_care?: string[]
+  refresh_answered_month?: string | null
 }
 
 // home_profile is folded onto the home doc (firestore-model.md §2).
@@ -126,6 +142,8 @@ function hpIso(v: unknown): string | null {
 function toHomeProfile(homeId: string, d: DocumentData): HomeProfile {
   return {
     home_id: homeId,
+    task_level: d.taskLevel === "essential" || d.taskLevel === "recommended" || d.taskLevel === "everything" ? d.taskLevel : null,
+    task_level_hidden: typeof d.taskLevelHidden === "number" && d.taskLevelHidden > 0 ? d.taskLevelHidden : 0,
     home_type: (d.homeType ?? null) as HomeType | null,
     ownership: (d.ownership ?? null) as Ownership | null,
     ownership_duration: (d.ownershipDuration ?? null) as OwnershipDuration | null,
@@ -139,6 +157,7 @@ function toHomeProfile(homeId: string, d: DocumentData): HomeProfile {
     care_facts: (d.careFacts && typeof d.careFacts === "object") ? (d.careFacts as CareFacts) : {},
     dismissed_care: Array.isArray(d.dismissedCare) ? d.dismissedCare.filter((k: unknown) => typeof k === "string") : [],
     winterizing_offer_answered_at: hpIso(d.winterizingOfferAnsweredAt),
+    refresh_answered_month: typeof d.refreshAnsweredMonth === "string" && /^\d{4}-\d{2}$/.test(d.refreshAnsweredMonth) ? d.refreshAnsweredMonth : null,
     completed_at: hpIso(d.profileCompletedAt),
     created_at: hpIso(d.createdAt) ?? "",
     updated_at: hpIso(d.updatedAt) ?? "",
@@ -159,6 +178,7 @@ function patchToFields(patch: HomeProfileUpsert): DocumentData {
   if (patch.area !== undefined) f.area = patch.area
   if (patch.climate_source !== undefined) f.climateSource = patch.climate_source
   if (patch.care_facts !== undefined) f.careFacts = patch.care_facts
+  if (patch.refresh_answered_month !== undefined) f.refreshAnsweredMonth = patch.refresh_answered_month
   if (patch.dismissed_care !== undefined) f.dismissedCare = patch.dismissed_care
   if (patch.completed_at !== undefined)
     f.profileCompletedAt = patch.completed_at ? Timestamp.fromDate(new Date(patch.completed_at)) : null

@@ -4,21 +4,15 @@ import {
   HouseIcon,
   MailIcon,
   LockIcon,
-  UserIcon,
   EyeIcon,
   EyeOffIcon,
   ChevronLeftIcon,
 } from "lucide-react"
-import { useAuth, APPLE_REDIRECT_ERROR_KEY } from "./AuthProvider"
+import { useAuth } from "./AuthProvider"
+import { AppleButton } from "./AppleLogo"
+import { takeAppleRedirectError } from "../appleRedirectError"
+import { authErrorMessage } from "../authErrors"
 import { cn } from "@/lib/utils"
-
-/** An Apple redirect sign-in (native shell) reports failures on the return load,
- *  not inline — pick up any stashed message once and clear it. */
-function takeAppleRedirectError(): string | null {
-  const stashed = window.sessionStorage.getItem(APPLE_REDIRECT_ERROR_KEY)
-  if (stashed) window.sessionStorage.removeItem(APPLE_REDIRECT_ERROR_KEY)
-  return stashed
-}
 
 type Mode = "signin" | "signup" | "reset"
 
@@ -28,7 +22,7 @@ type SignInFormProps = {
   showMark?: boolean
   /** Which screen to start on (set by the route: /signin, /signup, /reset). */
   initialMode?: Mode
-  /** Email handed off from the landing SignupRow → pre-fills the field. */
+  /** Email handed to /signup in route state → pre-fills the field. */
   prefillEmail?: string
   onSuccess?: () => void
 }
@@ -54,16 +48,6 @@ function AuthMark({ className }: { className?: string }) {
     >
       <HouseIcon size={28} strokeWidth={1.8} style={{ color: "var(--hh-on-fill)" }} />
     </div>
-  )
-}
-
-/** The real Apple wordmark (lucide's `apple` is a fruit, not the brand). */
-function AppleLogo({ size = 18 }: { size?: number }) {
-  return (
-    // design-rules: allow inline-svg (a brand logo, which the icon-set rule exempts; lucide has no Apple mark)
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true" className="block">
-      <path d="M17.05 12.04c-.03-2.6 2.12-3.85 2.22-3.91-1.21-1.77-3.09-2.01-3.76-2.04-1.6-.16-3.12.94-3.93.94-.81 0-2.06-.92-3.39-.89-1.74.03-3.35 1.01-4.25 2.57-1.81 3.14-.46 7.79 1.3 10.34.86 1.25 1.89 2.65 3.23 2.6 1.3-.05 1.79-.84 3.36-.84 1.57 0 2.01.84 3.39.81 1.4-.02 2.29-1.27 3.14-2.53.99-1.45 1.4-2.85 1.42-2.92-.03-.01-2.73-1.05-2.76-4.16zM14.6 4.59c.71-.86 1.19-2.06 1.06-3.25-1.02.04-2.26.68-2.99 1.54-.66.76-1.23 1.98-1.08 3.15 1.14.09 2.3-.58 3.01-1.44z" />
-    </svg>
   )
 }
 
@@ -147,7 +131,6 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
   const [mode, setMode] = useState<Mode>(initialMode)
   const [email, setEmail] = useState(prefillEmail ?? "")
   const [password, setPassword] = useState("")
-  const [name, setName] = useState("")
   const [error, setError] = useState<string | null>(takeAppleRedirectError)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -163,18 +146,18 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
     try {
       if (mode === "reset") {
         const { error: err } = await resetPassword(email)
-        if (err) { setError(err.message); return }
+        if (err) { setError(authErrorMessage(err)); return }
         setMessage("Check your email for a password reset link.")
         return
       }
       if (mode === "signin") {
         const { error: err } = await signIn(email, password)
-        if (err) { setError(err.message); return }
+        if (err) { setError(authErrorMessage(err)); return }
         onSuccess?.()
         return
       }
-      const { error: err } = await signUp(email, password, name)
-      if (err) { setError(err.message); return }
+      const { error: err } = await signUp(email, password)
+      if (err) { setError(authErrorMessage(err)); return }
       setMessage("Check your email to confirm your account.")
     } catch {
       setError("Something went wrong. Please try again.")
@@ -189,7 +172,7 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
     setLoading(true)
     try {
       const { error: err } = await signInWithApple()
-      if (err) { setError(err.message); setLoading(false) }
+      if (err) { setError(authErrorMessage(err)); setLoading(false) }
       // On success the browser redirects to Apple; no further UI needed.
     } catch {
       setError("Couldn't start Apple sign-in. Please try again.")
@@ -225,12 +208,10 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {mode === "signup" && (
-          <AuthInput
-            label="Your name" icon={UserIcon} value={name} onChange={setName}
-            placeholder="Your name" autoComplete="name" maxLength={100}
-          />
-        )}
+        {/* Sign-up asks email and password only (seventeen fixes, 2026-11-25),
+            the same as the first-minute path. The name is set later, in
+            Settings > Account or Members; src/lib/personName.ts says what
+            every screen shows until then. */}
         <AuthInput
           label="Email" icon={MailIcon} type="email" value={email} onChange={setEmail}
           placeholder="you@email.com" autoComplete="email" required
@@ -275,13 +256,8 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
             <div className="flex-1 h-px" style={{ background: LINE }} />
           </div>
 
-          {/* Sign in with Apple — Firebase's apple.com provider (design/apple-signin-scope.md). */}
-          <button
-            type="button" onClick={handleApple} disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2.5 rounded-[14px] py-[14px] text-[0.9375rem] font-bold text-white bg-black disabled:opacity-70"
-          >
-            <AppleLogo size={18} /> {mode === "signup" ? "Sign up with Apple" : "Continue with Apple"}
-          </button>
+          <AppleButton onClick={() => void handleApple()} disabled={loading}
+            label={mode === "signup" ? "Sign up with Apple" : "Continue with Apple"} />
 
           {mode === "signup" && (
             <p className="text-center text-[0.78125rem] leading-relaxed mt-2.5 px-2" style={{ color: SUB }}>

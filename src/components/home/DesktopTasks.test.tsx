@@ -76,7 +76,7 @@ const FILTER = task("ti-1", "Replace the furnace filter")
 /** getWeekAgenda's answer: the rows, and — with them — how much item cleaning it withheld. */
 const agenda = (rows: unknown[], itemCleaning = 0) =>
   svc.getWeekAgenda.mockResolvedValue({ data: rows, error: null, withheld: { beyondHorizon: 0, nextDueDate: null, itemCleaning } })
-const footer = () => screen.queryAllByRole("link", { name: /for your items lives? in Deep Clean/ })
+const footer = () => screen.queryAllByRole("link", { name: /for your items lives? in Cleaning/ })
 /** The desktop row that holds `title`. */
 const rowOf = (title: string) => screen.getByText(title).closest<HTMLElement>('[data-testid="desktop-task-row"]')!
 
@@ -134,7 +134,7 @@ describe("'Nothing matches these filters' — only when a filter is on (both tre
 })
 
 describe("a list WITH tasks still names the cleaning it leaves out (HH-94's footer)", () => {
-  it("closes the list with a link to Deep Clean — phone and desktop, the same words", async () => {
+  it("closes the list with a link to Tasks → Cleaning — phone and desktop, the same words", async () => {
     agenda([FILTER], 3)
     renderWith(<><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></>)
 
@@ -142,12 +142,13 @@ describe("a list WITH tasks still names the cleaning it leaves out (HH-94's foot
     const links = footer()
     expect(links).toHaveLength(2)
     for (const a of links) {
-      expect(a).toHaveTextContent("3 cleaning jobs for your items live in Deep Clean →")
-      expect(a).toHaveAttribute("href", "/clean")
+      // Clean is a view of Tasks now (design/tasks-items-views.md), named by its segment.
+      expect(a).toHaveTextContent("3 cleaning jobs for your items live in Cleaning →")
+      expect(a).toHaveAttribute("href", "/maintenance?view=cleaning")
     }
-    // The headlines count the list; neither claims it is empty.
-    expect(screen.getByText("1 to do")).toBeInTheDocument()
-    expect(screen.getByText("1 thing across your home")).toBeInTheDocument()
+    // The headlines count the list in the same words; neither claims it is empty.
+    expect(screen.getAllByText("1 to do")).toHaveLength(2)
+    expect(screen.getAllByRole("heading", { level: 1, name: "Tasks" })).toHaveLength(2)
     expect(screen.queryByText(/Nothing on the schedule|Nothing due/)).toBeNull()
   })
 
@@ -156,7 +157,7 @@ describe("a list WITH tasks still names the cleaning it leaves out (HH-94's foot
     renderWith(<DesktopTasks homeId="h1" />)
     await screen.findByText("Replace the furnace filter")
     expect(footer()).toHaveLength(1)
-    expect(footer()[0]).toHaveTextContent("1 cleaning job for your items lives in Deep Clean →")
+    expect(footer()[0]).toHaveTextContent("1 cleaning job for your items lives in Cleaning →")
   })
 
   it("nothing withheld, no footer (not rendered)", async () => {
@@ -174,8 +175,7 @@ describe("a list WITH tasks still names the cleaning it leaves out (HH-94's foot
     agenda([FILTER], 2)
     renderWith(<><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></>)
 
-    expect(await screen.findByText("0 of 1")).toBeInTheDocument()
-    expect(screen.getByText("0 of 1 across your home")).toBeInTheDocument()
+    expect(await screen.findAllByText("0 of 1")).toHaveLength(2)
     expect(screen.queryByText(/Nothing on the schedule|Nothing due/)).toBeNull()
     // The agenda has tasks, so the footer still closes the (filtered) list.
     expect(footer()).toHaveLength(2)
@@ -364,5 +364,47 @@ describe("Tasks groups: Essentials first, and no row repeats its group's name (H
       expect(row.textContent, tree).toMatch(/Been a while/)
     }
     expect(screen.getAllByText("Furnace").length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+// design/settings-your-home.md: custom tasks left Settings (and Your home) for
+// one page under Tasks. This link is the only door to it, so both trees carry it.
+describe("Add your own task — the one door to a task in her own words, in both trees", () => {
+  const door = () => screen.queryAllByRole("link", { name: "Add your own task" })
+
+  it("closes the Upkeep list on the phone and on desktop, and opens the page", async () => {
+    agenda([FILTER])
+    renderWith(<><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></>)
+    await screen.findAllByText("Replace the furnace filter")
+    expect(door().map((a) => a.getAttribute("href"))).toEqual(["/maintenance/custom", "/maintenance/custom"])
+    // One in each tree, each after its tree's last task row.
+    for (const tree of ["phone-task-row", "desktop-task-row"]) {
+      const lastRow = screen.getAllByTestId(tree).at(-1)!
+      const link = door().find((a) => lastRow.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING && a.closest("[role=tabpanel]") === lastRow.closest("[role=tabpanel]"))
+      expect(link, tree).toBeDefined()
+    }
+  })
+
+  it("is there with nothing due — an empty list is when she would add one", async () => {
+    agenda([])
+    renderWith(<><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></>)
+    await waitFor(() => expect(door()).toHaveLength(2))
+  })
+
+  it("is not rendered while the agenda is still being read, or in the Cleaning view", async () => {
+    svc.getWeekAgenda.mockReturnValue(new Promise(() => {}))
+    const { unmount } = renderWith(<><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></>)
+    expect(door()).toHaveLength(0)
+    unmount()
+
+    agenda([FILTER])
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <MemoryRouter initialEntries={["/maintenance?view=cleaning"]}><RefinedWeek homeId="h1" /><DesktopTasks homeId="h1" /></MemoryRouter>
+      </SWRConfig>,
+    )
+    await waitFor(() => expect(svc.getWeekAgenda).toHaveBeenCalled())
+    await act(async () => {})
+    expect(door()).toHaveLength(0)
   })
 })

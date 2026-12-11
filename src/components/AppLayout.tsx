@@ -1,47 +1,59 @@
-import { Outlet, Link, useLocation, useNavigate } from "react-router-dom"
-import { ParseTrayPill } from "@/components/manuals/ParseTrayPill"
+import { Outlet, Link, useLocation, useNavigate, useNavigationType } from "react-router-dom"
+import { ScanTrayProvider, ScanCountBadge } from "@/components/manuals/ScanTray"
+import { scanCount, useScanTray } from "@/components/manuals/scanStatus"
+import { useCurrentHome } from "@/modules/home"
 import { openFeedback } from "@/lib/feedback"
-import { HomeIcon, ListChecksIcon, PackageIcon, SparklesIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
+import { HomeIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/modules/auth"
 import { useUserLevel } from "@/hooks/useUserLevel"
-import { useInterfaceLevelSync } from "@/hooks/useInterfaceLevelSync"
 import { Button } from "@/components/ui/button"
-
-// Mobile bottom tabs are FIXED at five (Home · Tasks · Items · Ask · Settings)
-// at every level — per the redesign spec, the level changes in-screen content,
-// not the tab bar. Settings is a trailing icon on desktop (mobileOnly here).
-const nav = [
-  { to: "/home",          label: "Home",        icon: HomeIcon,           tourId: "nav-home" },
-  { to: "/maintenance",   label: "Tasks",       icon: ListChecksIcon,     tourId: "nav-tasks" },
-  { to: "/inventory",     label: "Items",       icon: PackageIcon,        tourId: "nav-inventory" },
-  { to: "/chat",          label: "Ask",         icon: SparklesIcon,       tourId: "nav-ask" },
-  { to: "/settings",      label: "Settings",    icon: Settings2Icon,      tourId: "nav-settings",    mobileOnly: true },
-] as const
+import { NOTIFICATION_SETTINGS_PATH } from "@/lib/notifyGate"
+import { settingsPane } from "@/lib/settingsPaths"
+// The tab list and its active rules live in appNav.ts, shared with the iPhone
+// Duo's side column (docs/duo/iphone-duo-spec.md 2.4).
+import { nav, inItems, inTasks, inSettings } from "@/components/appNav"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { DuoTabColumn } from "@/duo/DuoTabColumn"
+import { LIST_PATH, detailOf, leftSectionFor } from "@/duo/pairSection"
 
 // Desktop navigation GROWS with the user's level (spec: the desktop nav grows
-// rather than gating in-screen). Maps to dt-kit `navFor`: standard adds Clean +
-// Warranties; advanced adds Providers. (engaged ≈ standard, power ≈ advanced.)
+// rather than gating in-screen). Advanced (power) adds Providers. Clean and
+// Warranties used to be entries here too; they are views of Tasks and Items now
+// — Tasks → Cleaning, Items → Warranties (design/tasks-items-views.md) — so the
+// header no longer lists them.
 const DESKTOP_LEVEL_NAV: { to: string; label: string; tourId: string; minLevel: "engaged" | "power" }[] = [
-  { to: "/clean", label: "Clean", tourId: "nav-clean", minLevel: "engaged" },
-  { to: "/warranties", label: "Warranties", tourId: "nav-warranties", minLevel: "engaged" },
-  { to: "/providers", label: "Providers", tourId: "nav-providers", minLevel: "power" },
+  { to: "/providers", label: "Pros", tourId: "nav-providers", minLevel: "power" },
 ]
 const LEVEL_RANK: Record<string, number> = { essentials: 0, engaged: 1, power: 2 }
 
-/** The Items tab owns the list, the add flow and an item's own page — the page
- *  lives at /items/:id, so matching /inventory alone left no tab lit there. */
-const inItems = (pathname: string) =>
-  pathname === "/inventory" || pathname.startsWith("/inventory/") || pathname.startsWith("/items/")
-
 export function AppLayout() {
+  const { home } = useCurrentHome()
+  // One subscription to the home's reads for the whole app (scanStatus.tsx).
+  return (
+    <ScanTrayProvider homeId={home?.home_id ?? null}>
+      <AppShell />
+    </ScanTrayProvider>
+  )
+}
+
+function AppShell() {
   const location = useLocation()
+  const scan = scanCount(useScanTray())
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { level } = useUserLevel()
-
-  // Hydrate the interface-level cache from the user's saved preference (Phase 5).
-  useInterfaceLevelSync(user?.id)
+  // The iPhone Duo's closed phone, Split View and open phone: the side column
+  // replaces the bottom bar (on the right, under the camera, when open —
+  // docs/duo/iphone-duo-spec-r2r3.md 2.4). Upright and every other device
+  // render as before.
+  const duoPose = useDuoPose()
+  const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
+  // Open, with a detail page on the right: the lit tab is the LEFT page's
+  // section (O9) — Home stays lit for a task opened from Home.
+  const navType = useNavigationType()
+  const leftSection = duoPose === "open" && detailOf(location.pathname) ? leftSectionFor(location, navType) : null
+  const columnPath = leftSection ? LIST_PATH[leftSection] : location.pathname
 
   // Mobile tabs are fixed; desktop grows with level.
   const visibleNav = nav
@@ -75,26 +87,31 @@ export function AppLayout() {
               const isActive =
                 to === "/inventory"
                   ? inItems(location.pathname)
-                  : location.pathname === to || (to === "/maintenance" && location.pathname.startsWith("/tasks"))
+                  : to === "/maintenance"
+                    ? inTasks(location.pathname) || location.pathname.startsWith("/tasks")
+                    : location.pathname === to
               return (
                 <Link
                   key={to}
                   to={to}
                   data-tour={tourId}
+                  // The name stays "Items"; what is being read is its description.
+                  aria-describedby={to === "/inventory" && scan.count > 0 ? "items-scan-status" : undefined}
                   className={cn(
-                    "hit-44 rounded-lg px-3 py-1.5 text-[length:min(0.875rem,21px)] font-semibold transition-colors",
+                    "hit-44 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[length:min(0.875rem,21px)] font-semibold transition-colors",
                     isActive ? "bg-[var(--hh-teal-wash)] text-[var(--hh-teal)]" : "text-[var(--hh-sub)] hover:text-[var(--hh-ink)]"
                   )}
                 >
                   {label}
+                  {to === "/inventory" && <ScanCountBadge count={scan.count} />}
                 </Link>
               )
             })}
             {/* From lg: only. These grow with the user's level, so a power user
                 on an iPad had a header that needed ~1102px in an 820px viewport
                 and ran off the right edge — Settings and the avatar simply gone.
-                Everything here stays reachable: Clean, Warranties and Providers
-                are all linked from Home. */}
+                Everything here stays reachable: Providers is linked from
+                Settings and from every pro task. */}
             {desktopExtraNav.map(({ to, label, tourId }) => {
               const isActive = location.pathname === to
               return (
@@ -143,9 +160,9 @@ export function AppLayout() {
             >
               <MessageSquareWarningIcon className="size-[18px]" />
             </button>
-            {/* Notifications — prefs live in Settings */}
+            {/* Notifications — prefs live in Settings → Notifications */}
             <Link
-              to="/settings"
+              to={NOTIFICATION_SETTINGS_PATH}
               className="hit-44 hidden size-9 items-center justify-center rounded-full text-[var(--hh-sub)] transition-colors hover:bg-[var(--hh-teal-wash)] hover:text-[var(--hh-teal)] lg:flex"
               aria-label="Notifications"
               title="Notifications"
@@ -157,7 +174,7 @@ export function AppLayout() {
               data-tour="nav-settings"
               className={cn(
                 "hit-44 flex size-9 items-center justify-center rounded-full transition-colors",
-                location.pathname === "/settings" ? "text-[var(--hh-teal)] bg-[var(--hh-teal-wash)]" : "text-[var(--hh-sub)] hover:bg-[var(--hh-teal-wash)] hover:text-[var(--hh-teal)]"
+                inSettings(location.pathname) ? "text-[var(--hh-teal)] bg-[var(--hh-teal-wash)]" : "text-[var(--hh-sub)] hover:bg-[var(--hh-teal-wash)] hover:text-[var(--hh-teal)]"
               )}
               aria-label="Settings"
               title="Settings"
@@ -166,7 +183,7 @@ export function AppLayout() {
             </Link>
             {/* Account avatar — signed-in user's initial */}
             <Link
-              to="/settings"
+              to={settingsPane("account")}
               className="hit-44 flex size-8 items-center justify-center rounded-full text-[length:min(0.8125rem,19.5px)] font-bold text-white transition-opacity hover:opacity-90 pointer-coarse:ml-0.5"
               style={{ background: "var(--hh-teal-fill)" }}
               aria-label="Account"
@@ -191,19 +208,44 @@ export function AppLayout() {
           indicator, so on every notched iPhone the last element of every page sat
           under it — reported as "Back and Add item are still partially cut off".
           It never reproduced in a browser, where env() resolves to 0. */}
-      <main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
+      {/* iPhone Duo, open: the frame's header row (r2r3 spec 2.4) — the
+          wordmark on the left half, nothing under the inner camera. Rendered
+          before <main> so <main> and <Outlet /> keep their place in the tree
+          (a pose change never remounts the page). */}
+      {duoPose === "open" && (
+        <header data-duo-header>
+          <Link to="/home" className="hit-44 flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-[10px]" style={{ background: "var(--hh-teal-fill)" }}>
+              <HomeIcon className="size-[18px] text-white" strokeWidth={2.4} />
+            </span>
+            <span className="text-[length:min(1.125rem,27px)] font-extrabold tracking-[-0.5px]" style={{ color: "var(--hh-ink)" }}>Homehub</span>
+          </Link>
+        </header>
+      )}
+      <main data-duo-main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
         <Outlet />
       </main>
 
-      {/* HH-87: the in-progress window — parses in flight and reviews waiting,
-          so the review sheet stops appearing out of nowhere. Renders null when
-          nothing is happening, which is almost always. */}
-      <ParseTrayPill />
+      {/* What the Items tab's count means, read as the link's DESCRIPTION.
+          Outside both links on purpose: text inside a link becomes part of its
+          name, and the link is called "Items". */}
+      {scan.count > 0 && <span id="items-scan-status" className="sr-only">{scan.label}</span>}
+      {/* HH-87's in-progress window is no longer a floating pill (owner,
+          2026-11-20: nothing may cover what people read). A read in flight or
+          waiting for review is a count on the Items tab, and a line on that
+          item's row in the Items list — scanStatus.tsx. */}
+
+      {/* iPhone Duo, compact and open poses: the side column INSTEAD OF the
+          bottom bar (never both). Keyed by pose so a side swap starts it fresh. */}
+      {sideColumn && (
+        <DuoTabColumn key={duoPose} side={duoPose === "compactL" ? "left" : "right"} pathname={columnPath} scanCount={scan.count} />
+      )}
 
       {/* Mobile bottom nav — translucent, iOS-native (redesign shell).
           Its height is --hh-tabbar-h (index.css) plus the home-indicator inset;
           bars that sit ON it (Mark done, the Deep Clean footer) read the same
           variable, so the min-height here is what keeps them honest. */}
+      {!sideColumn && (
       <nav className="fixed bottom-0 inset-x-0 z-50 min-h-[var(--hh-tabbar-clear)] border-t border-[var(--hh-line)] backdrop-blur-xl md:hidden pb-[env(safe-area-inset-bottom)] hh-frost-bg" style={{ background: "color-mix(in srgb, var(--hh-bg) 85%, transparent)" }}>
         <div className="flex items-start justify-around px-1.5 pt-2.5">
           {visibleNav.filter((n) => !("desktopOnly" in n && n.desktopOnly)).map(({ to, label, icon: Icon, tourId }) => {
@@ -211,25 +253,30 @@ export function AppLayout() {
               to === "/inventory"
                 ? inItems(location.pathname)
                 : to === "/settings"
-                  ? location.pathname === "/settings"
-                  : location.pathname === to
+                  ? inSettings(location.pathname)
+                  : to === "/maintenance"
+                    ? inTasks(location.pathname)
+                    : location.pathname === to
             return (
               <Link
                 key={to}
                 to={to}
                 data-tour={tourId}
+                aria-describedby={to === "/inventory" && scan.count > 0 ? "items-scan-status" : undefined}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 px-3 py-1 min-w-[58px] min-h-11 transition-colors",
+                  "relative flex flex-col items-center justify-center gap-1 px-3 py-1 min-w-[58px] min-h-11 transition-colors",
                   isActive ? "text-[var(--hh-teal)]" : "text-[var(--hh-sub)]"
                 )}
               >
                 <Icon className="size-6" strokeWidth={isActive ? 2.4 : 2} />
+                {to === "/inventory" && <ScanCountBadge count={scan.count} className="absolute left-[calc(50%+6px)] top-0" />}
                 <span className={cn("text-[length:var(--hh-tabbar-label)] leading-tight", isActive ? "font-semibold" : "font-medium")}>{label}</span>
               </Link>
             )
           })}
         </div>
       </nav>
+      )}
     </div>
   )
 }

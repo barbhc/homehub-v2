@@ -18,41 +18,46 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { AlertTriangle, BellRingIcon, CheckCircle2, ChevronDownIcon, ChevronUpIcon, Circle, GitBranchIcon, RotateCcw, SlidersHorizontalIcon, Check, BellOff, Pencil, ArrowUpRight } from "lucide-react"
+import { AlertTriangle, BellRingIcon, CheckCircle2, ChevronDownIcon, ChevronUpIcon, Circle, GitBranchIcon, RotateCcw, SlidersHorizontalIcon, Check, BookOpen, Wrench } from "lucide-react"
 import type { ItemUnit, KnowledgeChunk, Json } from "@/integrations/types"
 import { getTaskInstances, type TaskInstanceWithDetails, type TaskSupplyEmbed, type TaskTemplateWithSchedule } from "@/modules/care"
 import { addLibraryTask, dismissLibrarySuggestion, applyLibraryBackstop, archiveTaskTemplate, libraryKeyOf } from "@/modules/care"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { UnscheduledUndo } from "@/components/tasks/UnscheduledUndo"
 import { InlineError } from "@/components/layout/LoadStates"
 import { useTaskActions } from "@/components/home/tasks/shared"
 import { diffDays, localToday } from "../../../shared/dates/calendar"
 import { SuggestedRow, SuggestedSource } from "@/components/care/SuggestedRow"
 import { KIND_LABELS } from "@/components/care/kindLabels"
-import { suggestionsForItem, kindOf, entryByKey } from "../../../shared/care/library"
+import { suggestionsForItem, kindOf, entryByKey, entriesForKind } from "../../../shared/care/library"
 import { dueKindOf, windowPhrase } from "@/lib/dueWindow"
-import { reviewBucketFor, isScheduledTask, notifiesPhone, showsInTasks, type ReviewBucket } from "../../../shared/tasks/reviewBuckets"
+import { reviewBucketFor, isScheduledTask, notifiesPhone, type ReviewBucket } from "../../../shared/tasks/reviewBuckets"
 import { cadenceLabel } from "../../../shared/tasks/cadenceLabel"
 import { getTaskGuidance } from "@/pages/item-detail/utils"
 import { classifyTaskActor } from "@/lib/taskActor"
-import { StepList, InfoBlurb, ManualBlurb } from "@/components/tasks/TaskHowTo"
+import { StepList } from "@/components/tasks/TaskHowTo"
 import { StepsOrProNotice } from "@/components/tasks/StepsOrProNotice"
-import { CautionCallout } from "@/components/tasks/CautionCallout"
 import { useSetupCompletion } from "@/pages/item-detail/useSetupCompletion"
 import { SYMPTOM_TAGS, type ReCheckTrigger } from "@/lib/symptomTaxonomy"
 import { USAGE_TIP_TAG } from "../../../shared/tasks/taxonomy"
 import { isAgendaEligible } from "../../../shared/tasks/agendaEligibility"
 import { comesDueOn } from "../../../shared/tasks/snooze"
 import { updateItemUnit } from "@/modules/items/services/itemService"
+import { hasPlaceholderName, nameForKnownKind } from "@/modules/inventory/services/postCreateLookup"
+import { WHAT_IS_IT_CHIPS, KIND_CATEGORY } from "@/components/smart-add/identifyData"
 import { ScanningLine } from "@/components/manuals/ScanningLine"
 import type { ManualReading } from "@/lib/manualReviewState"
 import { SupplyRows } from "./SupplyRows"
-import { upkeepKindsPhrase } from "@/lib/upkeepKinds"
+import { RowGroup, RowButton } from "./RowGroup"
+import { TemplateGuideCard } from "@/components/guides/TemplateGuideCard"
 import type { TemplateSupply } from "@/integrations/types"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)", TEAL = "var(--hh-teal)"
 const TEALD = "var(--hh-teal-deep)", TEAL_WASH = "var(--hh-teal-wash)", CLAY = "var(--hh-clay)"
 const CLAY_SOFT = "var(--hh-clay-soft)", SLATE = "var(--hh-slate)", SLATE_SOFT = "var(--hh-slate-soft)"
 const LINE = "var(--hh-line)"
+/** Snooze · Edit · Open task under Mark done: plain teal text, 44pt tall (HIG). */
+const PLAIN_BTN = "inline-flex min-h-11 items-center px-3.5 text-[0.9375rem] font-medium disabled:opacity-60"
 
 function scheduleTypeOf(t: TaskTemplateWithSchedule): string {
   return t.schedule_rule?.[0]?.schedule_type ?? "as_needed"
@@ -84,13 +89,13 @@ function taskLikeOf(t: TaskTemplateWithSchedule) {
   }
 }
 const bucketOf = (t: TaskTemplateWithSchedule): ReviewBucket => reviewBucketFor(taskLikeOf(t))
-/** Friendly cadence label. `after_each_use` is spelled out because a per-use
- *  habit shares the "When needed" band with condition-triggered work and its
- *  trigger is the one distinguishing fact; `as_needed` needs no label there
- *  since the band header already says it. */
+/** Friendly cadence label. `setup` needs none: the Setup band says it.
+ *  `as_needed` is said ("When needed") since round 18 grouped rows by kind,
+ *  not timing: a Maintenance row that never comes due otherwise looks like one
+ *  whose date is missing (and Edit task's "When needed" lands you here). */
 function freqLabel(t: TaskTemplateWithSchedule): string {
   const st = t.schedule_rule?.[0]?.schedule_type
-  if (!st || st === "as_needed" || st === "setup") return ""
+  if (!st || st === "setup") return ""
   return cadenceLabel(st, t.schedule_rule?.[0]?.interval_days)
 }
 function manualPageOf(t: TaskTemplateWithSchedule): number | null {
@@ -298,6 +303,8 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
     if (kind === "done") setJustDone(res.undone ? null : "saved")
   }
   const [open, setOpen] = useState(!!focused)
+  const [partsOpen, setPartsOpen] = useState(false)
+  const [supplyCount, setSupplyCount] = useState(() => templateSuppliesOf(t).length)
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (focused) rowRef.current?.scrollIntoView({ block: "center" })
@@ -371,14 +378,14 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
                   and blindly prefixing the separator rendered a stray "· 15 min". */}
               {/* HH-97 (was HH-82's leading chip): the off-agenda marker lives
                   in the meta line now — the chip broke row alignment, and
-                  "In guides" named a concept nobody had met. "Deep Clean" is
-                  the surface's own name on Home, so the words point somewhere
+                  "In guides" named a concept nobody had met. "Clean" is
+                  the surface's own name in the nav, so the words point somewhere
                   visible. */}
               {/* The cadence moved to the chip on the right — same slot, same
                   mono, same box as the review's. What stays here is what the
                   chip cannot carry: effort, and the due phrase, which is the
                   most important thing on the row. */}
-              {[freqLabel(t), t.estimated_minutes ? `${t.estimated_minutes} min` : "", onAgenda ? "" : "Deep Clean"].filter(Boolean).join(" · ")}
+              {[freqLabel(t), t.estimated_minutes ? `${t.estimated_minutes} min` : "", onAgenda ? "" : "Clean"].filter(Boolean).join(" · ")}
               {due != null && days != null && (
                 <span style={{ color: neverStarted ? SUB : dueStatusColor(days), fontWeight: !neverStarted && days <= 7 ? 700 : 500 }}>
                   {" · "}{neverStarted ? "Start anytime" : duePhraseOf(t, due)}
@@ -392,7 +399,10 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
                  came from the manual when it didn't. */
               <div className="mt-1 flex items-center gap-2 text-[0.75rem]" style={{ color: FAINT }}>
                 <span>Added from typical care{entryByKey(libraryKeyOf(t)!)?.source ? ` · ${entryByKey(libraryKeyOf(t)!)!.source}` : ""}</span>
-                <button type="button" onClick={(e) => { e.stopPropagation(); void archiveLibraryTask() }} className="hit-44 font-semibold" style={{ color: TEAL }}>Not this one</button>
+                {/* "Remove", not "Don't Add" (before-friends D7): this task is
+                    already added, so the way back takes it off again. Only an
+                    un-added suggestion says "Don't Add". */}
+                <button type="button" onClick={(e) => { e.stopPropagation(); void archiveLibraryTask() }} className="hit-44 font-semibold" style={{ color: TEAL }}>Remove</button>
               </div>
             )}
           </div>
@@ -409,51 +419,78 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
         <span className="flex w-[14px] shrink-0 justify-center">
           {reminds && <BellRingIcon className="size-[14px]" style={{ color: TEAL }} aria-label="Notifies you" />}
         </span>
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="hit-44 inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[0.78125rem] font-bold" style={{ color: TEAL }}>
-          {open ? "Hide" : "See how"}{open ? <ChevronUpIcon className="size-4" /> : <ChevronDownIcon className="size-4" />}
+        {/* Open, the arrow alone closes the row: "Hide" beside it said what the
+            arrow already says (owner-approved HIG redesign, 2026-12-02). */}
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={open ? "Hide how-to" : undefined} className="hit-44 inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[0.78125rem] font-bold" style={{ color: TEAL }}>
+          {open ? <ChevronUpIcon className="size-4" /> : <>See how<ChevronDownIcon className="size-4" /></>}
         </button>
       </div>
       {open && (
-        <div className="px-4 pb-4 pt-1.5" style={{ background: SLATE_SOFT }}>
-          <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr] lg:items-start">
-            <div className="flex min-w-0 flex-col gap-3">
-              {safetyNote && (
-                <div className="flex items-start gap-2.5 rounded-[12px] border p-3" style={{ background: CLAY_SOFT, borderColor: "color-mix(in srgb, var(--hh-clay) 25%, transparent)" }}>
-                  <AlertTriangle className="mt-px size-4 shrink-0" style={{ color: CLAY }} />
-                  <div className="min-w-0">
-                    <div className="mb-0.5 text-[0.6875rem] font-extrabold uppercase tracking-[0.5px]" style={{ color: CLAY }}>Safety</div>
-                    <div className="text-[0.8125rem] leading-snug" style={{ color: "var(--hh-clay-ink)" }}>{safetyNote}</div>
-                  </div>
-                </div>
+        /* The open row, redesigned with Apple's Human Interface Guidelines
+           (owner, 2026-12-02: "very busy with different colors and fonts …
+           this task looks overwhelming"; mock: guide-lab/hig-row). One font,
+           teal only on what you can tap, no tinted boxes or uppercase labels.
+           Reading order: safety, why, steps, cautions; then the places this
+           task leads (guide, manual, parts) as one grouped list; then the one
+           filled button, Mark done, with Snooze · Edit · Open task as text.
+           One column at every width, capped so lines stay readable. */
+        <div className="px-4 pb-3 pt-0.5" data-testid="row-body">
+          <div className="flex max-w-[640px] flex-col gap-3.5">
+            {safetyNote && (
+              <div className="flex items-start gap-2.5" data-testid="row-safety">
+                <AlertTriangle className="mt-0.5 size-[18px] shrink-0" style={{ color: CLAY }} aria-label="Safety" />
+                <p className="text-[0.9375rem] leading-5" style={{ color: INK }}>{safetyNote}</p>
+              </div>
+            )}
+            {t.justification && <p className="text-[0.9375rem] leading-5" style={{ color: SUB }} data-testid="row-why">{t.justification}</p>}
+            <StepsOrProNotice actor={actor}>
+              {steps.length > 0 ? (
+                <StepList key={instanceId ?? "none"} steps={steps} label="" collapseAfter={4} textClass="text-[0.9375rem] leading-5" />
+              ) : actor === "diy" && !hasManual ? (
+                <p className="text-[0.8125rem] leading-[18px]" style={{ color: SUB }}>Add this item's manual to unlock steps.</p>
+              ) : null}
+            </StepsOrProNotice>
+            {cautions.map((c, i) => (
+              <div key={i} className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 size-[18px] shrink-0" style={{ color: "var(--hh-caution-icon)" }} aria-label="Caution" />
+                <p className="text-[0.9375rem] leading-5" style={{ color: INK }}>{c}</p>
+              </div>
+            ))}
+            <RowGroup testId="row-links">
+              {actor === "diy" && <TemplateGuideCard homeId={homeId} templateId={t.task_template_id} asRow />}
+              {page != null && onOpenManualPage && (
+                <RowButton icon={BookOpen} label="Manual" value={`Page ${page}`} chevron="right" onClick={() => onOpenManualPage(page)} ariaLabel={`Open the manual at page ${page}`} testId="row-manual" />
               )}
-              <StepsOrProNotice
-                actor={actor}
-                /* Item Option B: the part lives with the task that uses it. */
-                between={<SupplyRows homeId={homeId} taskTemplateId={t.task_template_id} supplies={templateSuppliesOf(t)} nextInstanceId={instanceId} />}
-              >
-                {steps.length > 0 ? (
-                  <StepList key={instanceId ?? "none"} steps={steps} />
-                ) : actor === "diy" ? (
-                  <div className="text-[0.84375rem]" style={{ color: SUB }}>
-                    {hasManual ? "Open the manual for step-by-step instructions." : "Add this item's manual to unlock steps."}
-                  </div>
-                ) : null}
-              </StepsOrProNotice>
-              <CautionCallout cautions={cautions} />
-            </div>
-            <div className="flex flex-col gap-3">
-              {t.justification && <InfoBlurb text={t.justification} />}
-              {page != null && onOpenManualPage && <ManualBlurb page={page} onOpen={() => onOpenManualPage(page)} />}
-            </div>
+              <RowButton
+                icon={Wrench}
+                label="Parts"
+                value={supplyCount > 0 ? `${supplyCount} saved` : "Add"}
+                chevron={partsOpen ? "down" : "right"}
+                onClick={() => setPartsOpen((v) => !v)}
+                ariaExpanded={partsOpen}
+                testId="row-parts"
+              />
+            </RowGroup>
+            {/* Item Option B: the part lives with the task that uses it — now
+                one tap in, behind the Parts row, rather than always open. */}
+            {partsOpen && (
+              <SupplyRows
+                homeId={homeId}
+                taskTemplateId={t.task_template_id}
+                supplies={templateSuppliesOf(t)}
+                nextInstanceId={instanceId}
+                onChange={(next) => setSupplyCount(next.length)}
+              />
+            )}
           </div>
-          {/* HH-157 (E2): the task's verbs, where the task lives. Mark done owns
-              a line; Snooze · Edit · Open task share the next. A task with no
-              open instance (nothing scheduled) keeps only Edit. */}
+          {/* HH-157 (E2): the task's verbs, where the task lives. Mark done is
+              the one filled button; Snooze · Edit · Open task are text. A task
+              with no open instance (nothing scheduled) keeps only Edit. */}
           {(instanceId || onEditTask) && (
-            <div className="mt-3 flex flex-col gap-2" data-testid="row-actions">
+            <div className="mt-4 flex max-w-[640px] flex-col gap-1" data-testid="row-actions">
               {instanceId && onMarkDone && (
                 justDone ? (
-                  <div className="flex items-center gap-2 rounded-[12px] border px-3 py-2.5 text-[0.8125rem]" style={{ background: TEAL_WASH, borderColor: "color-mix(in srgb, var(--hh-teal) 25%, transparent)", color: "var(--hh-teal-deep)" }} data-testid="row-done">
+                  <div className="flex items-center gap-2 rounded-[12px] border px-3 py-2.5 text-[0.9375rem]" style={{ background: TEAL_WASH, borderColor: "color-mix(in srgb, var(--hh-teal) 25%, transparent)", color: "var(--hh-teal-deep)" }} data-testid="row-done">
                     <CheckCircle2 className="size-4 shrink-0" style={{ color: TEAL }} />
                     <span><b>Done today.</b>{justDone === "saved" && due ? ` Next one lands ${landsPhrase(duePhraseOf(t, due))}.` : ""}</span>
                   </div>
@@ -462,31 +499,27 @@ function ScheduleRow({ t, homeId, focused, due, completed, instanceId, onOpenTas
                     type="button"
                     onClick={() => void runAction("done")}
                     disabled={actBusy !== null}
-                    className="flex w-full items-center justify-center gap-2 rounded-[11px] py-2.5 text-[0.84375rem] font-bold text-white disabled:opacity-60"
-                    style={{ background: "var(--hh-teal-fill)" }}
+                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[12px] text-[1.0625rem] font-semibold disabled:opacity-60"
+                    style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
                   >
-                    <Check className="size-4" strokeWidth={2.6} />{actBusy === "done" ? "Marking done…" : "Mark done"}
+                    <Check className="size-[18px]" strokeWidth={2.6} />{actBusy === "done" ? "Marking done…" : "Mark done"}
                   </button>
                 )
               )}
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap justify-center gap-x-1">
                 {instanceId && onSnooze && (
-                  <button type="button" onClick={() => void runAction("snooze")} disabled={actBusy !== null} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold disabled:opacity-60" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <BellOff className="size-3.5" />{actBusy === "snooze" ? "Snoozing…" : "Snooze"}
+                  <button type="button" onClick={() => void runAction("snooze")} disabled={actBusy !== null} className={PLAIN_BTN} style={{ color: TEAL }}>
+                    {actBusy === "snooze" ? "Snoozing…" : "Snooze"}
                   </button>
                 )}
                 {onEditTask && (
-                  <button type="button" onClick={onEditTask} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <Pencil className="size-3.5" />Edit
-                  </button>
+                  <button type="button" onClick={onEditTask} className={PLAIN_BTN} style={{ color: TEAL }}>Edit</button>
                 )}
                 {instanceId && onOpenTask && (
-                  <button type="button" onClick={() => onOpenTask(instanceId)} className="flex flex-1 items-center justify-center gap-1.5 rounded-[11px] border px-2 py-2.5 text-[0.78125rem] font-bold" style={{ borderColor: LINE, background: "var(--hh-surface)", color: INK }}>
-                    <ArrowUpRight className="size-3.5" />Open task
-                  </button>
+                  <button type="button" onClick={() => onOpenTask(instanceId)} className={PLAIN_BTN} style={{ color: TEAL }}>Open task</button>
                 )}
               </div>
-              {actError && <div role="alert" className="text-[0.78125rem] font-medium" style={{ color: CLAY }}>{actError}</div>}
+              {actError && <div role="alert" className="text-[0.8125rem] font-medium" style={{ color: CLAY }}>{actError}</div>}
             </div>
           )}
         </div>
@@ -766,13 +799,30 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   // reads as calm "Start anytime", not "N days overdue" (app-wide calm model).
   const [completedTemplates, setCompletedTemplates] = useState<Set<string>>(new Set())
   const [instanceTick, setInstanceTick] = useState(0)
+  /**
+   * The occurrence reads failed (Codex review F8). A row's due phrase and its
+   * Mark done / Snooze come from these reads; a failure used to be read as
+   * "no occurrences", so the dates and the buttons were simply absent and the
+   * item's upkeep looked unscheduled. It is said above the rows, with Try
+   * again — and whatever an earlier read found stays on screen meanwhile.
+   */
+  const [instancesFailed, setInstancesFailed] = useState(false)
   useEffect(() => {
     let cancelled = false
+    const failed = (why: unknown) => {
+      if (cancelled) return
+      console.warn(`[item care] could not read the task occurrences of item ${item.item_unit_id} (home ${homeId}):`, why instanceof Error ? why.message : why)
+      setInstancesFailed(true)
+    }
     Promise.all([
       getTaskInstances(homeId, { item_unit_id: item.item_unit_id, status: ["scheduled", "snoozed"] }),
       getTaskInstances(homeId, { item_unit_id: item.item_unit_id, status: ["done"] }),
     ]).then(([openRes, doneRes]) => {
       if (cancelled) return
+      // The service answers a failed read with `error`, not a rejection.
+      const error = openRes.error ?? doneRes.error
+      if (error) { failed(error.message); return }
+      setInstancesFailed(false)
       const map = new Map<string, { due: string; instanceId: string }>()
       for (const inst of (openRes.data ?? []) as TaskInstanceWithDetails[]) {
         const tid = inst.task_template_id
@@ -789,11 +839,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         if (inst.task_template_id) done.add(inst.task_template_id)
       }
       setCompletedTemplates(done)
-    }).catch(() => {
-      // No spinner rides on this one — the rows render without due dates. Caught
-      // so it fails as "no due date shown" rather than as an unhandled rejection
-      // that Sentry reports and nobody can act on.
-    })
+    }).catch(failed)
     return () => { cancelled = true }
   }, [homeId, item.item_unit_id, taskIdsKey, instanceTick])
 
@@ -914,6 +960,34 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
     setDismissedLocal((d) => [...d, key])
     return { error: null }
   }
+
+  // "What is it?" (PR C): shown only while we genuinely don't know. An item
+  // filed under a kind the library has no care for (a garbage disposal) is
+  // known, and "We couldn't tell what this is" would be untrue of it. Nor is
+  // one she NAMED (seventeen fixes, mock m4): "Kitchen faucet" was asked if it
+  // was a dishwasher. Only the composed "Brand Model" placeholder — the same
+  // rule nameForKnownKind renames by — means nobody has said what it is.
+  const unidentified = kindOf(item) === null && (!item.sub_type || item.sub_type === "other") && hasPlaceholderName(item)
+  const [picking, setPicking] = useState<string | null>(null)
+  const [pickError, setPickError] = useState<string | null>(null)
+  // Her tap is the only thing that files it. The name changes only when it is
+  // still the composed "Brand Model" placeholder (nameForKnownKind, the
+  // lookup's own rule). On success the page's item updates and this card
+  // re-renders with that kind's typical care; on failure the chips stay.
+  const pickKind = async (subType: string) => {
+    setPickError(null)
+    setPicking(subType)
+    const kind = { item_category: KIND_CATEGORY, sub_type: subType }
+    const display_name = await nameForKnownKind(item, kind)
+    const res = await updateItemUnit(homeId, item.item_unit_id, { ...kind, category: subType, ...(display_name ? { display_name } : {}) })
+    setPicking(null)
+    if (res.data) {
+      onItemUpdate?.(res.data)
+      return
+    }
+    console.warn(`[item care] could not file ${item.item_unit_id} (home ${homeId}) as ${subType}:`, res.error?.message)
+    setPickError("Couldn't save that. Try again.")
+  }
   // Order the schedule sensibly: genuinely due/overdue first (soonest first),
   // with never-started cadences ("Start anytime") sinking to the bottom instead
   // of dominating the top with alarming back-dated "overdue" dates.
@@ -942,8 +1016,8 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   // line, the page count, the keeps-going promise and the rail — and holds the
   // space its tasks will fill. The rows are deliberately blank: the worker
   // writes its draft in one go at the end, so anything more specific here would
-  // be invented. It never says "No upkeep yet — add the manual" and never shows
-  // that button while a read runs, including for a manual added this session
+  // be invented. It never says "No upkeep yet" and never shows Add the Manual
+  // while a read runs, including for a manual added this session
   // (the page reads its manuals live now, so that manual's stage arrives here).
   if (nothing && !critical && reading) {
     return (
@@ -976,38 +1050,117 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   }
 
   if (nothing && !critical) {
-    // The no-manual case is the whole product in miniature: upkeep comes from
-    // the manual, and this is where someone finds out they haven't got one.
-    // It used to say exactly that and then offer nothing to press.
+    // Before-friends mock 2 (owner-approved 2026-11-24), superseding HH-91's
+    // "No upkeep yet — add the manual" headline. Upkeep no longer comes only
+    // from a manual: a known kind of item gets its typical care right here,
+    // each task one tap to add or decline, and Add the Manual stays the way to
+    // this one's exact schedule. Nothing is added until she taps Add.
+    //
+    // The card exists only while the item has no tasks, so the first Add moves
+    // the page on: the task lands under Maintenance and anything left over
+    // sits in the Suggested band below it (before-friends D6).
+    const offered = !hasManual ? suggestions.slice(0, 2) : []
+    // PR C: no typical care because we don't know what it is. Needs the page's
+    // item update; without it the pick would land and nothing would change.
+    const askKind = !hasManual && offered.length === 0 && unidentified && !!onItemUpdate
+    // Mock m4: a named item, or a known kind, the library has no typical care
+    // for. Its two ways forward, stacked at one width: its manual (the card's
+    // one filled button) or a task of her own, on this item. A kind that HAS
+    // typical care she passed on keeps the earlier sentence (owner, Nov 25:
+    // Don't Add stays as it is).
+    const noTypicalCare = !hasManual && offered.length === 0 && !askKind && entriesForKind(kindOf(item)).length === 0
     return (
       <Card>
-        <div className="flex flex-col items-center gap-3 px-4 py-7 text-center">
-          {/* HH-91: the no-manual state leads with the thing that unlocks the
-              page, in the same voice as Home's no-upkeep hero — two screens,
-              one lesson. The upload/link lanes themselves live in the manual
-              section below; this is the headline, not a second set of doors. */}
+        <div data-testid="no-upkeep-card" className="flex flex-col items-center gap-3 px-4 py-7 text-center">
           {!hasManual && (
             <p className="text-[0.9375rem] font-extrabold tracking-[-0.01em]" style={{ color: "var(--hh-ink)" }}>
-              No upkeep yet — add the manual
+              No upkeep yet
             </p>
           )}
           <p className="text-[0.84375rem]" style={{ color: SUB }}>
             {hasManual
               ? "No upkeep found in this manual yet."
-              : "The manual is where this item's schedule, warranty window and answers come from."}
+              : offered.length > 0
+                ? `Here's what most ${kindLabel} need. Add the manual for this one's exact schedule.`
+                : askKind
+                  // Only a "Brand Model" placeholder asks now, so the model is always there to name.
+                  ? "We couldn't tell what this is from its model. Pick one to see its typical care."
+                  : noTypicalCare
+                    ? "No typical care for this yet. Add its manual, or add your own task."
+                    : "The manual is where this item's schedule, warranty window and answers come from."}
           </p>
-          {!hasManual && onAddManual && (
+          {askKind && (
+            <>
+              <div role="group" aria-label="What is it?" data-testid="what-is-it" className="flex flex-wrap justify-center gap-2">
+                {WHAT_IS_IT_CHIPS.map((k) => (
+                  <button
+                    key={k.subType}
+                    type="button"
+                    onClick={() => void pickKind(k.subType)}
+                    disabled={picking !== null}
+                    aria-busy={picking === k.subType}
+                    className="min-h-11 rounded-full border px-4 text-[0.875rem] font-medium disabled:opacity-50"
+                    style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: INK }}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              {pickError && (
+                <p role="alert" className="text-[0.75rem] font-medium" style={{ color: CLAY }}>{pickError}</p>
+              )}
+              {onAddManual && <p className="text-[0.84375rem]" style={{ color: SUB }}>Or add the manual for the exact schedule.</p>}
+            </>
+          )}
+          {offered.length > 0 && (
+            <div className="flex w-full flex-col gap-2">
+              {offered.map((sug) => (
+                <SuggestedRow
+                  key={sug.entry.key}
+                  variant="card"
+                  suggestion={sug}
+                  onAdd={() => addSuggestion(sug.entry.key)}
+                  onDismiss={() => dismissSuggestion(sug.entry.key)}
+                />
+              ))}
+            </div>
+          )}
+          {noTypicalCare && (
+            <div className="flex w-full max-w-[280px] flex-col gap-2.5" data-testid="no-typical-care-actions">
+              {onAddManual && (
+                <button
+                  type="button"
+                  onClick={onAddManual}
+                  className="min-h-11 w-full rounded-full px-6 py-2.5 text-[0.84375rem] font-bold text-white"
+                  style={{ background: "var(--hh-teal-fill)" }}
+                >
+                  Add the Manual
+                </button>
+              )}
+              {/* The add-task form with this item already picked (OwnTasksPage reads ?item=). */}
+              <Link
+                to={`/maintenance/custom?item=${encodeURIComponent(item.item_unit_id)}`}
+                className="flex min-h-11 w-full items-center justify-center rounded-full border px-6 py-2.5 text-[0.84375rem] font-bold"
+                style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: INK }}
+              >
+                Add Your Own Task
+              </Link>
+            </div>
+          )}
+          {!noTypicalCare && !hasManual && onAddManual && (
+            // The card's ONE filled button (design/task-card.md, HH-109): each
+            // task's Add above is outlined, Don't Add is text.
             <button
               type="button"
               onClick={onAddManual}
-              className="rounded-xl px-4 py-2.5 text-[0.84375rem] font-bold text-white"
+              className="min-h-11 rounded-full px-6 py-2.5 text-[0.84375rem] font-bold text-white"
               style={{ background: "var(--hh-teal-fill)" }}
             >
               {/* Says what the button DOES. It opens the add-manual flow —
                   upload or paste a link — and the automatic search is a
                   labelled beta option inside that. "Find the manual" promised a
                   search this button does not run. */}
-              Add the manual
+              Add the Manual
             </button>
           )}
         </div>
@@ -1015,17 +1168,11 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
     )
   }
 
-  // HH-161 (S3c): after Save, a manual with no maintenance leaves upkeep that
-  // lives on this page and nowhere else — cleaning, usage and setup never reach
-  // Tasks or Home (isAgendaEligible), and none of it notifies. The review said
-  // "Nothing here goes into Tasks." before Save; the page keeps saying it after,
-  // rather than letting a column of cadences imply a schedule.
-  const usageCount = usageTips.length + fUsageTasks.length
-  const anyInTasks = tasks.some((t) => showsInTasks(taskLikeOf(t), t.scope_type ?? null))
-  const livesHere = fMaintenance.length === 0 && !anyInTasks
-    ? upkeepKindsPhrase({ cleaning: fCleaning.length, usage: usageCount, setup: fSetup.length })
-    : ""
-
+  // HH-161 (S3c)'s "Nothing here goes into Tasks / N cleaning tips live
+  // below." card, and the Cleaning band's "These live in your cleaning guides —
+  // nothing here reminds you. Open guides ›", are gone (owner, 2026-11-21: no
+  // side explanation lines unless critical). Each row's meta still says
+  // "Clean" when it lives off the agenda.
   return (
     <div className="flex flex-col" style={{ gap: m ? 16 : 20 }}>
       {/* A read of a manual this item already has upkeep from (Read again, or
@@ -1039,17 +1186,9 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         </Card>
       )}
 
-      {livesHere.length > 0 && (
-        <Card>
-          <div className="px-4 py-3.5" data-testid="upkeep-lives-here">
-            <p className="text-[0.9375rem] font-extrabold tracking-[-0.01em]" style={{ color: INK }}>
-              Nothing here goes into Tasks
-            </p>
-            <p className="mt-0.5 text-[0.84375rem]" style={{ color: SUB }}>
-              {livesHere} live below.
-            </p>
-          </div>
-        </Card>
+      {/* Only where there are dated rows to be missing a date (F8). */}
+      {instancesFailed && (fMaintenance.length > 0 || fCleaning.length > 0) && (
+        <InlineError onRetry={refetchInstances} className="px-1">Couldn&apos;t load this item&apos;s due dates.</InlineError>
       )}
 
       {supportsVariant && (
@@ -1102,18 +1241,6 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
 
       {fCleaning.length > 0 && (
         <Band tone="gold" title="Cleaning" count={fCleaning.length}>
-          {fCleaning.every((t) => !isAgendaEligible({ careType: t.care_type ?? null, scopeType: t.scope_type ?? null })) && (
-            /* HH-151 (owner, 2026-09-05): "looks too close to header and
-               stylistically different". It was an 11.5px one-off with almost no
-               padding, jammed under the gold band. It now sits INSIDE the band
-               on the rows' own inset and type, and the link says where it goes. */
-            <div className="border-t px-4 py-2.5 text-[0.75rem] leading-snug" style={{ borderColor: LINE, color: SUB }}>
-              These live in your cleaning guides — nothing here reminds you.{" "}
-              <Link to="/clean" className="hit-44 font-bold" style={{ color: TEAL }}>
-                Open guides ›
-              </Link>
-            </div>
-          )}
           {orderInBand(fCleaning).map((t, i) => (
             <ScheduleRow
               onLibraryTaskRemoved={onTaskAdded}
@@ -1139,7 +1266,10 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         </Band>
       )}
 
-      {actions.bar && <UndoBar {...actions.bar} />}
+      {actions.bar ? <UndoBar {...actions.bar} /> : (
+        // Arrived from Edit task's "When needed" (mock unschedule/, screen 3).
+        <UnscheduledUndo homeId={homeId} onRestored={() => { refetchInstances(); onTaskAdded?.() }} />
+      )}
       {suggestions.length > 0 && (
         <Band tone="gold" title="Suggested" count={suggestions.length} note={`typical for ${kindLabel}`}>
           {suggestions.map((sug, i) => (

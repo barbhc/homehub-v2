@@ -2,11 +2,6 @@ import { useState, useCallback, useMemo, useEffect } from "react"
 import { markBoot } from "@/lib/bootTiming"
 import { Link } from "react-router-dom"
 import {
-  PlusIcon,
-  PackageIcon,
-  FileTextIcon,
-  BellRingIcon,
-  MessageCircleIcon,
   CloudOffIcon,
   HomeIcon,
   ChevronDownIcon,
@@ -24,16 +19,18 @@ import { AskFirstHero } from "@/components/dashboard/AskFirstHero"
 import { RefinedHome } from "@/components/home/RefinedHome"
 import { HomeSwitcherSheet } from "@/components/home/HomeSwitcherSheet"
 import { NextStepCard } from "@/components/home/NextStepCard"
+import { WhatsInYourHomeCard } from "@/components/home/WhatsInYourHomeCard"
+import { MonthlyRefreshCard } from "@/components/home/MonthlyRefreshCard"
 import { useReminderAsk } from "@/hooks/useReminderAsk"
-import { askStarters } from "../../shared/care/dayOne"
+import { askStartersForHome } from "../../shared/care/dayOne"
 import { localToday } from "../../shared/dates/calendar"
 import { DesktopHome } from "@/components/home/DesktopHome"
-import { ProfileCompletionBanner } from "@/components/dashboard/ProfileCompletionBanner"
+import { ZipRow } from "@/components/home/ZipRow"
+import { collapsedKey, readLocal } from "@/components/home/dayOneData"
 import { PushOptInNudge } from "@/components/dashboard/PushOptInNudge"
 import { HomeSkeleton } from "@/components/home/HomeSkeleton"
 
 import { WhatsNewBanner } from "@/components/dashboard/WhatsNewBanner"
-import { LevelUnlockBanner } from "@/components/dashboard/LevelUnlockBanner"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 
 // ── Agenda ──────────────────────────────────────────────────────────────────
@@ -78,67 +75,21 @@ function NoUpkeepYetHero() {
   )
 }
 
-function EmptyHomeHero() {
+/** The empty-Home card in its one-row stage, standing where Next up goes. */
+function SetupRow({ homeId, onCollapsedChange, onEngaged, onFinished }: {
+  homeId: string
+  onCollapsedChange: (collapsed: boolean) => void
+  onEngaged: () => void
+  onFinished: () => void
+}) {
   return (
-    // data-tour-halt: this screen IS the onboarding — the feature tour defers
-    // to it rather than narrating a dashboard the user cannot see yet.
-    <div data-tour-halt="" className="rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)] shadow-sm px-6 py-8 sm:px-10 sm:py-10 text-center">
-      <div className="max-w-md mx-auto">
-        <div className="flex justify-center mb-4">
-          <span className="inline-flex items-center justify-center size-14 rounded-2xl bg-primary/10 text-primary">
-            <PackageIcon className="size-7" />
-          </span>
-        </div>
-        <h2 className="font-display text-2xl sm:text-3xl font-bold text-foreground mb-2 leading-tight">
-          Let&apos;s set up your home
-        </h2>
-        <p className="text-[0.9375rem] sm:text-base text-muted-foreground mb-6 leading-relaxed">
-          {/* HH-77: "fixture" was the least motivating thing we could name to
-              someone who has added nothing, and the old line described what we
-              PARSE rather than what they get back. Owner picked this wording. */}
-          Add one appliance and its manual.
-          Homehub reads the manual and builds the upkeep schedule for you.
-        </p>
-        <Link
-          to="/inventory/add"
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--hh-teal-fill)] text-primary-foreground font-semibold text-base hover:bg-[var(--hh-teal-fill)]/90 transition-colors shadow-sm"
-        >
-          <PlusIcon className="size-5" />
-          Add your first item
-        </Link>
-
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 text-left">
-          <div className="flex items-start gap-2.5">
-            <FileTextIcon className="size-5 shrink-0 text-primary mt-0.5" />
-            <div>
-              {/* Never "parse" (lib/scanCopy.ts). Still "Scan" here — the app READS a manual since HH-161; docs/add-item-flow.md lists the lines left to convert. */}
-              <div className="text-sm font-semibold text-foreground">Scan manuals</div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                Upload a PDF and we extract the key info.
-              </div>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <BellRingIcon className="size-5 shrink-0 text-primary mt-0.5" />
-            <div>
-              <div className="text-sm font-semibold text-foreground">Get reminders</div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                Never miss a filter change or service.
-              </div>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <MessageCircleIcon className="size-5 shrink-0 text-primary mt-0.5" />
-            <div>
-              <div className="text-sm font-semibold text-foreground">Ask anything</div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                "How do I reset the HVAC?" — we'll find it.
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <WhatsInYourHomeCard
+      key={homeId}
+      homeId={homeId}
+      onEngaged={onEngaged}
+      onFinished={onFinished}
+      onCollapsedChange={onCollapsedChange}
+    />
   )
 }
 
@@ -154,8 +105,22 @@ export default function Home() {
   // legacy home with no createdBy keeps the name: hide only what we know is
   // yours. Adding a home lives in Settings → Homes.
   const showHomeName = !!home && (homes.length > 1 || home.created_by !== user?.id)
-  const { level, derivedLevel } = useUserLevel()
+  const { level } = useUserLevel()
   const homeId = home?.home_id ?? ""
+  // The empty-Home card's pin (before-friends B3): her first Add makes the home
+  // non-empty, and without this a background refresh would swap the whole card
+  // for the normal Home while she still has rows to add — the same reason
+  // NextStepCard has appliancesPinned. Reset when the home changes.
+  const [setupPinned, setSetupPinned] = useState(false)
+  // The empty-Home card shrunk to its one row (Not now): Home then shows its
+  // own top around that row (seventeen fixes, mock m3). Read from the card's
+  // per-device flag so a reload keeps the layout; the card reports changes.
+  const [setupCollapsed, setSetupCollapsed] = useState(() => !!homeId && readLocal(collapsedKey(homeId)) === "1")
+  if (useDepsChanged([homeId])) {
+    if (setupPinned) setSetupPinned(false)
+    const collapsedHere = !!homeId && readLocal(collapsedKey(homeId)) === "1"
+    if (collapsedHere !== setupCollapsed) setSetupCollapsed(collapsedHere)
+  }
 
   const {
     tasks: dashTasks,
@@ -164,14 +129,19 @@ export default function Home() {
     expiringWarranties,
     notices,
     cleaningGuides,
+    extras = { ready: true, failed: [] },
     isLoading,
     error: dashError,
     refresh,
   } = useDashboard(homeId || null)
-  const { profile: homeProfile, error: profileError } = useHomeProfile(homeId || null)
+  const { profile: homeProfile, error: profileError, refresh: refreshProfile } = useHomeProfile(homeId || null)
   const askFirst = homeProfile?.preferred_mode === "ask_first"
   const profileIncomplete =
     !profileError && (homeProfile === null || homeProfile?.completed_at === null)
+  // The zip row (mock m5) replaces the profile-completion banner: the zip is the
+  // one answer that changes what Homehub suggests. Only once the profile has
+  // been READ and has no zip — a failed or pending read asks nothing.
+  const zipMissing = !profileError && !!homeProfile && !homeProfile.zip
   useFeatureTour()
   // Flips true if the first paint is still a skeleton after SKELETON_PATIENCE_MS.
   const [skeletonSlow, setSkeletonSlow] = useState(false)
@@ -301,6 +271,14 @@ export default function Home() {
   // gives way to the one next step, a label (design/first-minute-onboarding.md,
   // "Two things the build must change outside onboarding", 2).
   const isNewUser = noItems && (stats?.scheduledTaskCount ?? 0) === 0
+  // The set-up card's branch: a new home, or one she is part-way through
+  // filling from that card. Every JSX gate below reads this; the derived
+  // values keep reading isNewUser.
+  const showSetup = isNewUser || setupPinned
+  // Not now on the card (mock m3): an empty home that is not mid-setup shows
+  // Home's own top — greeting, Ask, the row where Next up goes, In a pinch —
+  // rather than one row on a blank page.
+  const setupRowOnly = showSetup && setupCollapsed && !setupPinned
   const tasksBeforeItems = noItems && !isNewUser
   // HH-80: the state between "no items" and "a working home". The owner added
   // an item, its manual search offered her two wrong documents (HH-73), so it
@@ -313,12 +291,21 @@ export default function Home() {
   // question, then the label. Keyed by home so a switch starts it fresh.
   // And two starter questions under Ask (release B): Ask answers a home with
   // nothing to read from general know-how now, so a first question works.
-  const starters = !isNewUser && (stats?.totalItems ?? 0) < 3
-    ? askStarters({ month: Number(localToday().slice(5, 7)), freezeRisk: homeProfile?.freeze_risk ?? null, hazards: homeProfile?.area?.hazards ?? [] })
+  const starters = (!isNewUser || setupRowOnly) && (stats?.totalItems ?? 0) < 3
+    ? askStartersForHome(homeProfile, localToday())
     : []
-  const nextStep = !isNewUser && !hasItemsNoUpkeep && homeId && (stats?.totalItems ?? 0) < 3
+  const earlyCard = !isNewUser && !hasItemsNoUpkeep && homeId && (stats?.totalItems ?? 0) < 3
     ? <NextStepCard key={homeId} homeId={homeId} totalItems={stats?.totalItems ?? 0} onChanged={() => refresh()} />
     : null
+  // The monthly refresh (release D) takes the same one slot when this month
+  // has something to offer — for every working home, not only early ones.
+  const nextStep = !isNewUser && !hasItemsNoUpkeep && homeId
+    ? <MonthlyRefreshCard key={`m-${homeId}`} homeId={homeId} profile={homeProfile} fallback={earlyCard}
+        onChanged={() => { void refresh(); void refreshProfile() }} />
+    : null
+
+  const zipRowFor = (tree: "phone" | "desktop") =>
+    zipMissing && homeId && user?.id ? <ZipRow key={homeId} homeId={homeId} userId={user.id} tree={tree} /> : null
 
   return (
     <div className="flex flex-col pb-8">
@@ -344,11 +331,8 @@ export default function Home() {
         {/* What's new banner */}
         {user?.id && <WhatsNewBanner userId={user.id} />}
 
-        {/* Progressive-complexity: celebrate when the user grows into a new level */}
-        <LevelUnlockBanner derivedLevel={derivedLevel} />
-
-        {/* ── New-user empty state ── */}
-        {isNewUser && (
+        {/* ── New-user empty state: "What's in your home?" (before-friends mock 1) ── */}
+        {showSetup && !setupRowOnly && (
           <div className="mt-2 mb-4">
             {/* The greeting header is replaced in this branch, so the pill
                 stands in for it — under the same rule (showHomeName). Adding a
@@ -372,31 +356,83 @@ export default function Home() {
                 <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden />
               </button>
             )}
-            <EmptyHomeHero />
+            {homeId && (
+              <WhatsInYourHomeCard
+                key={homeId}
+                homeId={homeId}
+                onEngaged={() => setSetupPinned(true)}
+                onFinished={() => {
+                  setSetupPinned(false)
+                  void refresh()
+                }}
+                onCollapsedChange={setSetupCollapsed}
+              />
+            )}
           </div>
         )}
 
-        {/* The profile banner yields to the upkeep prompt. Both are asking for
-            the user's next action, and answering four profile questions does
-            not get them a single task — adding a manual does. */}
-        {!isNewUser && !hasItemsNoUpkeep && !tasksBeforeItems && profileIncomplete && homeId && (
-          <ProfileCompletionBanner homeId={homeId} />
-        )}
+        {/* The profile-completion banner is gone from Home (seventeen fixes, mock
+            m5): nothing sits above the greeting for it. Its one question that
+            changes Home — the zip — is the row below Next up (zipRow). */}
 
-        {hasItemsNoUpkeep && <NoUpkeepYetHero />}
+        {!showSetup && hasItemsNoUpkeep && <NoUpkeepYetHero />}
 
         {/* Push opt-in nudge: self-gates on browser support + existing
             subscription + dismissal, so it's safe to always render when the
-            user has a home. Only one opt-in banner shows at a time — if the
-            profile banner is still visible, skip the push nudge to avoid
-            stacking. */}
-        {!isNewUser && !hasItemsNoUpkeep && !tasksBeforeItems && !profileIncomplete && user?.id && homeId && (
+            user has a home. It still waits for a completed profile, as it did
+            while the profile banner stood here, so removing that banner does
+            not put a new card above the greeting. */}
+        {!showSetup && !hasItemsNoUpkeep && !tasksBeforeItems && !profileIncomplete && user?.id && homeId && (
           <PushOptInNudge userId={user.id} homeId={homeId} />
         )}
 
-        {!isNewUser && askFirst && <AskFirstHero />}
+        {!showSetup && askFirst && <AskFirstHero />}
 
-        {!isNewUser && (
+        {setupRowOnly && homeId && (
+          <>
+            <div className="lg:hidden -mx-4">
+              <div className="mx-auto w-full max-w-[460px]">
+                <RefinedHome
+                  homeName={showHomeName ? (home?.name ?? null) : null}
+                  onSelectHome={() => setSwitcherOpen(true)}
+                  tasks={[]}
+                  upcoming={[]}
+                  askStarters={starters}
+                  warranties={[]}
+                  notices={notices}
+                  extras={extras}
+                  onRetryExtras={() => void refresh()}
+                  level={level}
+                  homeId={homeId}
+                  completingId={null}
+                  onComplete={handleMarkComplete}
+                  onSnooze={handleSnooze}
+                  setupRow={<SetupRow homeId={homeId} onCollapsedChange={setSetupCollapsed} onEngaged={() => setSetupPinned(true)} onFinished={() => { setSetupPinned(false); void refresh() }} />}
+                />
+              </div>
+            </div>
+            <div className="hidden lg:block">
+              <DesktopHome
+                tasks={[]}
+                warranties={[]}
+                notices={notices}
+                extras={extras}
+                onRetryExtras={() => void refresh()}
+                upcoming={[]}
+                askStarters={starters}
+                cleaningGuides={[]}
+                level={level}
+                homeId={homeId}
+                completingId={null}
+                onComplete={handleMarkComplete}
+                onSnooze={handleSnooze}
+                setupRow={<SetupRow homeId={homeId} onCollapsedChange={setSetupCollapsed} onEngaged={() => setSetupPinned(true)} onFinished={() => { setSetupPinned(false); void refresh() }} />}
+              />
+            </div>
+          </>
+        )}
+
+        {!showSetup && (
           <>
         {/* ── Redesigned Home — RefinedHome (mobile) · DesktopHome (lg+) ── */}
         <div className="lg:hidden -mx-4">
@@ -410,6 +446,11 @@ export default function Home() {
             comingUp={stats?.comingUp ?? null}
             askStarters={starters}
               warranties={expiringWarranties}
+              notices={notices}
+              extras={extras}
+              onRetryExtras={() => void refresh()}
+              nextStep={nextStep}
+              belowNextUp={zipRowFor("phone")}
               cleaningGuides={cleaningGuides}
               level={level}
               homeId={homeId || null}
@@ -418,7 +459,6 @@ export default function Home() {
               onComplete={handleMarkComplete}
               onSnooze={handleSnooze}
             />
-            {nextStep && <div className="mx-5 mt-6">{nextStep}</div>}
           </div>
         </div>
         {/* Break out of the page's max-w-5xl wrapper: DesktopHome owns its own
@@ -428,6 +468,8 @@ export default function Home() {
             tasks={homeTasks}
             warranties={expiringWarranties}
             notices={notices}
+            extras={extras}
+            onRetryExtras={() => void refresh()}
             upcoming={visibleUpcoming}
             nextUp={stats?.nextUp ?? null}
             comingUp={stats?.comingUp ?? null}
@@ -440,6 +482,7 @@ export default function Home() {
             onComplete={handleMarkComplete}
             onSnooze={handleSnooze}
             nextStep={nextStep ?? undefined}
+            belowNextUp={zipRowFor("desktop")}
           />
         </div>
           </>

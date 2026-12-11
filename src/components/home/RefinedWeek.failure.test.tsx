@@ -38,7 +38,15 @@ vi.mock("@/modules/care", () => ({
   snoozeTaskInstance: (...a: unknown[]) => snoozeTaskInstance(...a),
   getTaskDetail: (...a: unknown[]) => getTaskDetail(...a),
 }))
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }))
+// useSearchParams: the Upkeep | Cleaning control reads ?view= (none here → Upkeep).
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  // The Duo row mark and view (src/duo) read the location; off the Duo they answer null.
+  useLocation: () => ({ pathname: "/maintenance", search: "", hash: "", state: null, key: "default" }),
+  // The list ends in a link ("Add your own task"); these tests are about the rows above it.
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}))
 // The standing Suggested group fetches items/templates/profile on its own; this
 // file tests the check-off contract, so the library is quiet here. (Without the
 // mock its fetch fails in jsdom and the group's own error alert trips the
@@ -71,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   // With the agenda's own tally of the cleaning it withheld (HH-94) — none here.
   getWeekAgenda.mockResolvedValue({ data: [TASK], error: null, withheld: { beyondHorizon: 0, nextDueDate: null, itemCleaning: 0 } })
-  getTaskDetail.mockResolvedValue({ data: { steps: [], infoBlurb: null }, error: null })
+  getTaskDetail.mockResolvedValue({ data: { title: "", steps: [], infoBlurb: null, supplies: [] }, error: null })
   previewNextDue.mockResolvedValue("2026-11-15")
   unsnoozeTaskInstance.mockResolvedValue({ success: true })
 })
@@ -91,7 +99,8 @@ const renderAndSettle = async () => {
 
 /** The row toggles on a tap expressed as pointerdown+pointerup with no move. */
 const expandRow = async () => {
-  const row = screen.getByText(/replace the furnace filter/i).closest("div")!.parentElement!
+  // The title sits inside the row's button; pointer events bubble to the row.
+  const row = screen.getByText(/replace the furnace filter/i)
   fireEvent.pointerDown(row, { clientX: 10, pointerId: 1 })
   fireEvent.pointerUp(row, { clientX: 10, pointerId: 1 })
   await waitFor(() => expect(screen.getByRole("button", { name: /^snooze$/i })).toBeInTheDocument())

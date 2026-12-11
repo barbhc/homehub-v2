@@ -1,0 +1,213 @@
+{
+  "t": {
+    "id": "hood",
+    "corpus": "range-hood-zline",
+    "title": {},
+    "fixture": "zephyrHoodMeshFilters"
+  },
+  "template": {
+    "id": "fixture:zephyrHoodMeshFilters",
+    "title": "Clean the range hood filters",
+    "sourcePage": 20,
+    "synthetic": true
+  },
+  "eligibility": {
+    "ok": false,
+    "reason": "no_manual"
+  },
+  "pages": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+  ],
+  "result": {
+    "kind": "ready",
+    "draft": {
+      "notNeeded": false,
+      "title": "Clean the range hood filters",
+      "supplies": [
+        {
+          "name": "Non-phosphate detergent"
+        },
+        {
+          "name": "Spray degreasing detergent",
+          "note": "Only for heavily soiled filters"
+        },
+        {
+          "name": "Sink or dishwasher"
+        }
+      ],
+      "cautions": [
+        {
+          "text": "Do not use corrosive or abrasive detergents or oven cleaners.",
+          "from": {
+            "sourceId": "manual",
+            "page": 20,
+            "quote": "Do not use corrosive detergents, abrasive detergents or oven cleaners."
+          }
+        },
+        {
+          "text": "Do not use steel wool or abrasive scrubbing pads.",
+          "from": {
+            "sourceId": "manual",
+            "page": 20,
+            "quote": "Do not use steel wool or abrasive scrubbing pads which will scratch and damage surface."
+          }
+        }
+      ],
+      "phases": [
+        {
+          "id": "wash",
+          "title": "Remove and wash",
+          "summary": "Take the mesh filters out and wash them.",
+          "steps": [
+            {
+              "id": "s1",
+              "title": "Remove the aluminum mesh filters",
+              "detail": "Take the aluminum mesh filters out of the hood.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": "Remove and clean by hand or in dishwasher using a non-phosphate detergent."
+              }
+            },
+            {
+              "id": "s2",
+              "title": "Soak heavily soiled filters",
+              "detail": "If the filters are heavily soiled, spray them with degreasing detergent and leave them to soak.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": "Spray degreasing detergent and leave to soak if heavily soiled."
+              }
+            },
+            {
+              "id": "s3",
+              "title": "Wash by hand or in dishwasher",
+              "detail": "Use a non-phosphate detergent. Phosphate detergents may discolor the filter, which is not covered by the warranty.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": "Remove and clean by hand or in dishwasher using a non-phosphate detergent."
+              }
+            }
+          ]
+        },
+        {
+          "id": "dry",
+          "title": "Dry and refit",
+          "summary": "Dry the filters and put them back.",
+          "steps": [
+            {
+              "id": "s4",
+              "title": "Dry the filters",
+              "detail": "Let the filters dry fully before using the hood.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": "Dry filters and re-install before using hood."
+              },
+              "tip": "Stand them on a towel in a spot with good airflow."
+            },
+            {
+              "id": "s5",
+              "title": "Re-install the filters",
+              "detail": "Put the dry filters back in the hood before you use it.",
+              "from": {
+                "sourceId": "manual",
+                "page": 20,
+                "quote": "Dry filters and re-install before using hood."
+              }
+            }
+          ]
+        },
+        {
+          "id": "reset",
+          "title": "Reset the reminder",
+          "summary": "Clear the clean filters light.",
+          "steps": [
+            {
+              "id": "s6",
+              "title": "Make sure the hood is off",
+              "detail": "The reset only works with the hood off.",
+              "from": {
+                "sourceId": "manual",
+                "page": 19,
+                "quote": "To Reset: With hood off: hold the"
+              }
+            },
+            {
+              "id": "s7",
+              "title": "Hold the minus button three seconds",
+              "detail": "Hold the minus button, Fan Speed Decrease. The clean filters indicator turns off, confirming the 30 hour timer is reset.",
+              "from": {
+                "sourceId": "manual",
+                "page": 19,
+                "quote": "confirming the 30 hour timer has been reset."
+              },
+              "control": [
+                {
+                  "kind": "button",
+                  "action": "hold",
+                  "label": "Minus button (Fan Speed Decrease)",
+                  "holdSeconds": 3
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "indicators": [
+        {
+          "color": "white",
+          "pattern": "steady",
+          "label": "Clean filters light on",
+          "meaning": "After 30 hours of fan use, it is time to clean the mesh filters."
+        }
+      ]
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 26160,
+        "output": 2146
+      },
+      "check": {
+        "input": 24053,
+        "output": 831
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 22,
+  "dollars": 0.186612,
+  "score": {
+    "published": true,
+    "steps": 7,
+    "referenceSteps": 8,
+    "matched": 6,
+    "stepRecall": 0.75,
+    "manualSteps": 7,
+    "manualMatched": 6,
+    "manualRecall": 0.8571428571428571,
+    "inOrder": false,
+    "numbersFound": 2,
+    "numbersTotal": 2,
+    "missingNumbers": [],
+    "cautionsOk": true,
+    "unmatchedReference": [
+      "Unlatch and lower both filters",
+      "Set aside any charcoal filters"
+    ],
+    "pass": false
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

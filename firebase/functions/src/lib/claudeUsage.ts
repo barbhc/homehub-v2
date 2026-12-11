@@ -31,6 +31,7 @@ export type ClaudeCallSite =
   | "proposeReminders"
   | "discussTask"
   | "classifyExistingTasks"
+  | "guideWorker"
 
 export const CLAUDE_USAGE_MESSAGE = "claude usage"
 

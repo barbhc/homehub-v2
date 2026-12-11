@@ -3,8 +3,8 @@ import { test, expect, type Page } from "@playwright/test"
 /**
  * The part inside its task, end to end on the seeded emulator (the part card,
  * design/spares-and-notes.md): add a part, link it, turn buy-ahead on — it all
- * survives a reload (the transactional writers, not local state) and reaches
- * Buy first on /week. Then rename it on the task page, and record where the
+ * survives a reload (the transactional writers, not local state). Then rename
+ * it on the task page, and record where the
  * spare is kept: the place survives a reload and reaches Home's open row (5b).
  */
 const visible = { visible: true } as const
@@ -31,7 +31,7 @@ async function furnaceTaskWithPart(page: Page) {
 }
 
 test.describe("emulator e2e — the part card", () => {
-  test("add a part, link it, turn buy-ahead on; it persists and reaches Buy first", async ({ page }) => {
+  test("add a part, link it, turn buy-ahead on; it persists", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto("/items/furnace")
     await expect(page.getByText("Carrier Infinity Furnace").filter(visible).first()).toBeVisible({ timeout: 20_000 })
@@ -39,6 +39,8 @@ test.describe("emulator e2e — the part card", () => {
     // Open the task's how-to; the part card lives with the task.
     await expect(page.getByText("Replace HVAC furnace filter").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    // Parts sit one tap in, behind the row's Parts line (HIG redesign, 2026-12-02).
+    await page.getByTestId("row-parts").filter(visible).first().click()
 
     await page.getByRole("button", { name: "Add a part" }).filter(visible).first().click()
     await page.getByLabel("Part", { exact: true }).fill("Furnace filter")
@@ -53,13 +55,14 @@ test.describe("emulator e2e — the part card", () => {
     await page.reload()
     await expect(page.getByText("Carrier Infinity Furnace").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    await expect(page.getByTestId("row-parts").filter(visible).first()).toContainText("1 saved")
+    await page.getByTestId("row-parts").filter(visible).first().click()
     await expect(page.getByRole("button", { name: /^Size 16x25x1/ }).filter(visible).first()).toBeVisible()
     await expect(page.getByRole("switch", { name: "Remind me to buy the next Furnace filter" })).toBeChecked()
 
-    // The seeded furnace task is due this week → the part is a Buy-first row.
-    await page.goto("/week")
-    await expect(page.getByText("Buy first").filter(visible).first()).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText("Furnace filter · 16x25x1").filter(visible).first()).toBeVisible()
+    // "Buy first" was a list on Your week, which is parked
+    // (design/settings-your-home.md): /week lands on Tasks. What goes in that
+    // list stays pinned in src/lib/buyFirst.test.ts and YourWeek.test.tsx.
   })
 
   test("the task page's part card renames the part, and the item page agrees", async ({ page }) => {
@@ -86,6 +89,7 @@ test.describe("emulator e2e — the part card", () => {
     await expect(page.getByTestId("task-supplies").filter(visible).first()).toContainText("16x25x1 MERV 8 filter", { timeout: 15_000 })
     await page.goto("/items/furnace")
     await page.getByRole("button", { name: /See how/ }).filter(visible).first().click()
+    await page.getByTestId("row-parts").filter(visible).first().click()
     await expect(page.getByText("16x25x1 MERV 8 filter").filter(visible).first()).toBeVisible({ timeout: 15_000 })
   })
 
@@ -107,13 +111,10 @@ test.describe("emulator e2e — the part card", () => {
     await expect(page.getByTestId("task-supplies").filter(visible).first()
       .getByRole("button", { name: /^Kept in Hall closet, top shelf/ })).toBeVisible({ timeout: 15_000 })
 
-    // Home: the furnace row's prep line carries the place as a pill.
+    // Home: Next up (the furnace task) carries the place under its supply line.
     await page.goto("/home")
-    const row = page.getByTestId("week-row").filter({ hasText: "Replace HVAC furnace filter" }).filter(visible).first()
-    await expect(row).toBeVisible({ timeout: 20_000 })
-    if ((await row.getAttribute("data-open")) !== "true") {
-      await row.getByRole("button", { name: /^Replace HVAC furnace filter/ }).click()
-    }
-    await expect(row.getByTestId("prep-place")).toHaveText(/Hall closet, top shelf/, { timeout: 15_000 })
+    const card = page.getByTestId("next-up-card").filter({ hasText: "Replace HVAC furnace filter" }).filter(visible).first()
+    await expect(card).toBeVisible({ timeout: 20_000 })
+    await expect(card.getByTestId("prep-place")).toHaveText(/Hall closet, top shelf/, { timeout: 15_000 })
   })
 })

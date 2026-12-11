@@ -19,11 +19,13 @@ The prototypes use inline-styled React function components transpiled in-browser
 ---
 
 ## Core Concept: The "Level" system (progressive disclosure)
-Homehub reveals features as a home "grows," to keep first-run calm. There are three levels, set in Settings:
+Homehub reveals features as a home "grows," to keep first-run calm. There are three levels.
+
+> **As built (2026-11-23):** the level is derived from the home and nobody sets it. The Simple / Standard / Advanced picker was removed from Settings (`design/settings-your-home.md`); the names below are the original handoff's.
 
 - **Simple** — Home, Items, Tasks, Ask, Settings. Just this week's tasks + items.
 - **Standard** — adds **Home upkeep** (recurring home-level tasks) on Home, plus Warranties and Cleaning surfaces.
-- **Advanced** — adds **deep-clean guides**, a tasks calendar, and **Service providers**.
+- **Advanced** — adds **deep-clean guides**, a tasks calendar, and **Pros** (one name everywhere since 2026-11-25; the route stays `/providers`).
 
 On **mobile** the level changes *in-screen content* (the bottom tab bar is fixed at 5: Home · Tasks · Items · Ask · Settings). On **desktop** the level changes *navigation destinations* (the nav grows: Home · Tasks · Items · Clean · Warranties · Providers · Ask). Implement the level as a single piece of app state that gates surfaces on both platforms.
 
@@ -184,10 +186,11 @@ A rounded-square teal tile (radius ≈ 30% of size) containing a white `house` g
 ### 9. Warranties (`hh-warranty.jsx`; desktop `DesktopWarranties`)
 - Coverage across the home, grouped Expiring soon / Active / Lapsed, with summary counts. Calm gold/teal/faint tones.
 
-### 10. Service providers (`hh-providers.jsx`; desktop `DesktopProviders`)
+### 10. Pros (`hh-providers.jsx`; desktop `DesktopProviders`)
 - Trusted pros grouped by trade; provider detail with call/email/website, notes, and items they've worked on.
 
 ### 11. Settings (`hh-settings*.jsx`; desktop `DesktopSettings`)
+> **As built (2026-11-23):** Settings is one short menu with a page per row; Rooms moved to Items, custom tasks to Tasks, the home's facts to Your home. See `design/settings-your-home.md`; the bullet below is the original handoff.
 - **Level** segmented control (Simple/Standard/Advanced) — the disclosure driver. Appearance (Light/Dark). Profile, Home profile, Rooms, **Home members** (with **Invite** modal: email + role + share link; recipient gets an accept-and-join screen), and managers: **Rooms** and **Custom tasks** (unified with Home upkeep; editor has a rolling-vs-seasonal cadence toggle).
 
 ### 12. Notifications (`hh-settings-sub.jsx` → `NotificationsScreen`)

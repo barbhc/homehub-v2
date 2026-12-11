@@ -101,11 +101,26 @@ firebase deploy --only hosting
 ```
 `firebase.json` already has the SPA rewrite (`** → /index.html`) and serves `dist/`.
 
+Hosting has two targets (`.firebaserc` maps them to sites in `homehub-2068d`), and
+`--only hosting` deploys both:
+
+| Target | Site | Uploads | Built by (predeploy) |
+|---|---|---|---|
+| `app` | https://homehub-2068d.web.app (the app, and `/beta`) | `dist/` | `npm run build:hosting` |
+| `landing` | https://homehubapp.web.app (the friends-beta landing page) | `dist-landing/` | `npm run build:landing` |
+
+The landing site is `public/beta.html` as its home page, with og:url/og:image
+pointing at itself and Privacy/Terms linking to the app's site
+(`scripts/ops/landingPage.ts`). Never upload it by hand: edit `public/beta.html`
+and deploy. To ship one site only: `--only hosting:app` or `--only hosting:landing`.
+Verify the landing site by fetching it and checking the edit is there, e.g.
+`curl -s https://homehubapp.web.app/ | grep '<a phrase you changed>'`.
+
 ## 8. Push notifications (device verification — do this once)
 FCM has no emulator, so verify on a real device after deploy:
 1. Register a device token from the app (Phase 4 client FCM wiring writes to
    `users/{uid}/private/fcmTokens`).
-2. Call `sendTestPush` → expect the "Push notifications are working 🎉" banner on
+2. Call `sendTestPush` → expect the "Notifications are working on this phone." banner on
    **desktop Chrome AND the iOS PWA** (add-to-home-screen). iOS web push needs the installed PWA.
 
 ---

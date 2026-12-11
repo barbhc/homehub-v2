@@ -112,7 +112,7 @@ export const sendTestPush = onCall({ region: REGION, secrets: APNS_SECRETS }, as
   const db = getFirestore()
   const res = await sendToUser(db, uid, {
     title: "Homehub",
-    body: "Push notifications are working. 🎉",
+    body: "Notifications are working on this phone.",
   })
   if (res.sent === 0) throw new HttpsError("failed-precondition", "No registered devices for this account.")
   return { ok: true as const, ...res }

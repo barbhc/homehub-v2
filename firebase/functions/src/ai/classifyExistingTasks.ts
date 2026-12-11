@@ -19,12 +19,12 @@ import { chargeAiQuota } from "../lib/quota.js"
 import { logClaudeUsage } from "../lib/claudeUsage.js"
 import { DocId, isDocIdSegment, parseCallableInput, storedText } from "../lib/validate.js"
 import { ScheduleTypeSchema, storedDocId } from "../lib/storedTask.js"
-import { assertNotRefused, thinkingParamsFor } from "../../../../shared/parse/modelParams.js"
+import { MODEL_HAIKU, assertNotRefused, thinkingParamsFor } from "../../../../shared/parse/modelParams.js"
 import { cadenceValue, provenanceUpdatePaths, type ProvenanceValues } from "../../../../shared/tasks/fieldProvenance.js"
 
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY")
 const REGION = "us-central1"
-const MODEL = "claude-haiku-4-5"
+const MODEL = MODEL_HAIKU
 const BATCH_SIZE = 25
 
 type CareType = "cleaning" | "maintenance" | "mixed"
@@ -513,7 +513,7 @@ export const classifyExistingTasks = onCall(
         try {
           res = await client.messages.create({
             model: MODEL,
-            max_tokens: 4096,
+            max_tokens: 6144,
             ...thinkingParamsFor(MODEL),
             system: SYSTEM_PROMPT,
             messages: [{ role: "user", content: buildUserPrompt(batch, itemMap) }],

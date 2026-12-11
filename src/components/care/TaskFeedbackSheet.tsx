@@ -17,6 +17,7 @@ import { splitInterval, toDays } from "../../../shared/care/interval"
 import { RepeatEveryInput } from "./RepeatEveryInput"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { CadencePreview } from "./NextDue"
+import { CADENCE_OPTS } from "./cadenceChoices"
 import type { CadenceChangePlan } from "../../../shared/tasks/cadenceChange"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", FAINT = "var(--hh-faint)", CLAY = "var(--hh-clay)"
@@ -32,21 +33,6 @@ const TIER_OPTS: { key: PriorityTier; label: string }[] = [
   { key: "essential", label: "Essential" },
   { key: "recommended", label: "Recommended" },
   { key: "optional", label: "Optional" },
-]
-/**
- * HH-55 (Chris): "every two weeks isn't an option". It wasn't — and `weekly`,
- * which every other cadence picker in the app offers, was missing here too.
- *
- * The owner's call was to let people customise rather than grow a chip per
- * permutation, so this stays the standard set plus one Custom door. Weekly is
- * restored as a consistency fix, not a new permutation.
- */
-const CADENCE_OPTS: { key: ScheduleType; label: string }[] = [
-  { key: "weekly", label: "Weekly" },
-  { key: "monthly", label: "Monthly" },
-  { key: "quarterly", label: "Every 3 months" },
-  { key: "semiannual", label: "Every 6 months" },
-  { key: "annual", label: "Yearly" },
 ]
 const SEASON_OPTS: { key: Season; label: string }[] = [
   { key: "spring", label: "Spring" },
@@ -248,7 +234,7 @@ export function TaskFeedbackSheet({
       // read as done. The tasks above did change; say plainly that this didn't.
       const prof = await upsertHomeProfile(homeId, { climate: "mild", freeze_risk: false })
       if (prof.error || prof.data.freeze_risk !== false) {
-        setClimateError("Your climate didn't save, so new manuals may still add winterizing. Set it in Settings › Home profile.")
+        setClimateError("Your climate didn't save, so new manuals may still add winterizing. Set it in Your home › The basics.")
       }
     }
     setSubmitting(false)
@@ -278,6 +264,7 @@ export function TaskFeedbackSheet({
         style={{ background: "var(--hh-surface)" }}
         role="dialog"
         aria-label="Tune this task"
+        data-duo-span=""
       >
         <div className="shrink-0 px-5 pt-4">
           <div className="mx-auto mb-3 h-1 w-9 rounded-full" style={{ background: "var(--hh-grab)" }} />
@@ -295,7 +282,7 @@ export function TaskFeedbackSheet({
             </div>
             <p className="mb-4 text-[0.84375rem]" style={{ color: SUB }}>
               Updated {result.affected} task{result.affected === 1 ? "" : "s"}.
-              {result.ruleId ? " Saved as a house rule you can review in Settings." : ""}
+              {result.ruleId ? " Saved as a house rule you can review in Your home." : ""}
             </p>
             {climateError && (
               <p className="-mt-2 mb-4 text-[0.8125rem] font-semibold" style={{ color: CLAY }}>{climateError}</p>

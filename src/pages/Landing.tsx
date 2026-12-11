@@ -1,15 +1,10 @@
-import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import {
   HouseIcon,
-  MailIcon,
   PackageIcon,
   ListChecksIcon,
   ShieldCheckIcon,
   SparklesIcon,
-  WindIcon,
-  RefrigeratorIcon,
-  UtensilsIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -41,95 +36,58 @@ function TopBar({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
-/** Email + CTA. Submitting hands the email to /signup. `alignLeftLg` left-aligns
- *  it on desktop (hero); otherwise it stays centered (CTA card). */
-function SignupRow({ cta = "Get started", onGo, alignLeftLg }: { cta?: string; onGo: (email: string) => void; alignLeftLg?: boolean }) {
-  const [email, setEmail] = useState("")
+/** Get started: straight into the first minute (zip → area → list). There is
+ *  nothing to type yet — the account is asked for once they have a list to
+ *  keep (design/account-after-list.md), so the old email box had no job. */
+function GetStarted({ alignLeftLg }: { alignLeftLg?: boolean }) {
   return (
-    <form
-      onSubmit={(e) => { e.preventDefault(); onGo(email) }}
-      className={cn("flex flex-wrap gap-2 max-w-[380px] mx-auto", alignLeftLg && "lg:mx-0")}
+    <Link
+      to="/onboarding/first"
+      className={cn("flex h-[50px] w-full max-w-[340px] items-center justify-center mx-auto rounded-[13px] text-[0.9375rem] font-bold text-white", alignLeftLg && "lg:mx-0")}
+      style={{ background: TEAL_FILL }}
     >
-      <div className="flex-1 min-w-0 flex items-center gap-2.5 rounded-[13px] px-3.5" style={{ background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.22)" }}>
-        <MailIcon size={16} className="shrink-0" style={{ color: "rgba(255,255,255,0.6)" }} />
-        <input
-          type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@email.com" autoComplete="email"
-          className="flex-1 min-w-0 border-none outline-none bg-transparent py-[14px] text-[0.9375rem] text-white placeholder:text-white/45"
-        />
-      </div>
-      <button type="submit" className="shrink-0 rounded-[13px] px-5 h-[50px] text-[0.9375rem] font-bold text-white" style={{ background: TEAL_FILL }}>
-        {cta}
-      </button>
-    </form>
+      Get started
+    </Link>
   )
 }
 
-/** Illustrative in-app preview — static sample data, never a live fetch. */
+/**
+ * The first list a new person sees (seventeen fixes, mock m6): a REAL capture
+ * of the first minute's "Worth doing this month" for a house in 94110, taken
+ * from the emulator, in the visitor's theme. It replaced a drawn Home that no
+ * longer matched the app. Same bezel, size and place as the drawing.
+ */
+const FIRST_LIST_ALT = "Homehub's first list for a house in 94110: Worth doing this month. Nothing is added until you tap Add."
+
 function PhoneMock() {
   return (
     // design-rules: allow raw-color — the phone's bezel is drawn hardware, black in both themes.
     <div className="mx-auto" style={{ width: 285, borderRadius: 39, background: "#0A0C0B", padding: 8, boxShadow: "0 30px 60px rgba(11,26,22,0.30)" }}>
-      <div style={{ borderRadius: 32, overflow: "hidden", background: "var(--hh-bg)" }}>
-        <div className="px-[17px] pt-[18px]">
-          <div className="flex justify-between items-center mb-3.5">
-            <div style={{ width: 62, height: 9, borderRadius: 4, background: INK }} />
-            <div className="flex gap-[3px]">{[0, 1, 2].map((i) => <div key={i} style={{ width: 5, height: 9, borderRadius: 1, background: "var(--hh-icon-faint)" }} />)}</div>
-          </div>
-          <div className="text-[0.6875rem] font-bold uppercase tracking-[0.4px]" style={{ color: TEAL }}>TUESDAY</div>
-          <div className="text-[1.25rem] font-extrabold tracking-[-0.5px]" style={{ color: INK }}>Good morning, Barb</div>
-        </div>
-        <div className="mx-[17px] my-3.5 p-3.5" style={{ background: "var(--hh-surface)", borderRadius: 18, boxShadow: "0 6px 18px rgba(11,26,22,0.08)" }}>
-          <div className="flex justify-between mb-2.5">
-            <span className="text-[0.6875rem] font-bold uppercase tracking-[0.3px] px-2 py-1 rounded-full" style={{ color: "var(--hh-clay)", background: "var(--hh-clay-soft)" }}>ESSENTIAL</span>
-            <span className="text-[0.75rem] font-bold" style={{ color: TEAL }}>Today · 2 min</span>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center justify-center shrink-0" style={{ width: 38, height: 38, borderRadius: 12, background: "var(--hh-teal-wash)" }}>
-              <WindIcon size={19} style={{ color: TEAL }} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-[0.875rem] font-extrabold tracking-[-0.2px]" style={{ color: INK }}>Replace the HVAC filter</div>
-              <div className="text-[0.75rem] mt-0.5" style={{ color: SUB }}>Furnace &amp; A/C · Utility</div>
-            </div>
-            <div className="shrink-0" style={{ width: 24, height: 24, borderRadius: 12, border: `2px solid ${TEAL}` }} />
-          </div>
-        </div>
-        <div className="mx-[17px] mb-[18px]">
-          {[
-            { Icon: RefrigeratorIcon, t: "Clean fridge coils", w: "In 4 days" },
-            { Icon: UtensilsIcon, t: "Dishwasher clean cycle", w: "In 9 days" },
-          ].map(({ Icon, t, w }) => (
-            <div key={t} className="flex items-center gap-2.5 py-2">
-              <div className="flex items-center justify-center shrink-0" style={{ width: 29, height: 29, borderRadius: 9, background: "var(--hh-surface2)" }}>
-                <Icon size={14} style={{ color: TEAL }} />
-              </div>
-              <div className="flex-1 text-[0.78125rem] font-semibold" style={{ color: INK }}>{t}</div>
-              <div className="text-[0.75rem] font-semibold" style={{ color: "var(--hh-faint)" }}>{w}</div>
-            </div>
-          ))}
-        </div>
+      <div style={{ borderRadius: 32, overflow: "hidden", background: "var(--hh-bg)" }} data-testid="landing-phone">
+        <img src="/landing/first-list-light.webp" width={269} height={386} alt={FIRST_LIST_ALT} className="block h-auto w-full dark:hidden" />
+        <img src="/landing/first-list-dark.webp" width={269} height={386} alt={FIRST_LIST_ALT} className="hidden h-auto w-full dark:block" />
       </div>
     </div>
   )
 }
 
+// Most compelling first (owner, 2026-11-27): Maintenance, Ask, Warranties, then
+// Inventory — the same order and titles as the marketing page (public/beta.html).
 const FEATURES = [
-  { Icon: PackageIcon, kicker: "Inventory", t: "Every appliance, organized", s: "Scan a label or snap a photo. Homehub identifies the model and files it by room." },
-  { Icon: ListChecksIcon, kicker: "Maintenance", t: "A schedule that builds itself", s: "From your real manuals, not generic advice — with calm reminders so nothing slips." },
-  { Icon: ShieldCheckIcon, kicker: "Warranties", t: "Coverage you won't forget", s: "See what's protected and what's lapsing soon, all in one tidy list." },
-  { Icon: SparklesIcon, kicker: "Ask", t: "Answers from your manuals", s: "Ask a question to any item's manual and get a clear, sourced answer in seconds." },
+  { Icon: ListChecksIcon, t: "A schedule that builds itself", s: "Common upkeep for what most homes have, plus the exact schedule from your manual when you add one. Proactive reminders so nothing slips." },
+  { Icon: SparklesIcon, t: "Answers about your home", s: "Ask about anything you own. With its manual you get a clear, sourced answer; without one, general guidance." },
+  { Icon: ShieldCheckIcon, t: "Know what’s still under warranty", s: "One list of what’s covered and what runs out soon. Each item shows the date its coverage ends." },
+  { Icon: PackageIcon, t: "Every appliance, organized", s: "Model, purchase date, warranty and manual for every appliance, kept in one place." },
 ]
 
 const STEPS: [string, string, string][] = [
-  ["1", "Add your home's items", "Photo, scan, or search — a few taps each."],
-  ["2", "We build the care plan", "Tailored to your manuals and your home."],
+  ["1", "Set up in a minute", "Your zip code and type of home are all it takes to get started."],
+  ["2", "We build the care plan", "Tailored to your home, your climate and what you own."],
   ["3", "Stay ahead, calmly", "Get proactive reminders on maintenance tasks."],
 ]
 
 export default function Landing() {
   const navigate = useNavigate()
-  const goSignup = (email: string) => navigate("/signup", { state: email.trim() ? { email: email.trim() } : undefined })
 
   return (
     <div className="min-h-[100dvh]" style={{ background: "var(--hh-surface)", color: INK }}>
@@ -140,14 +98,14 @@ export default function Landing() {
           <div className="px-6 pt-[34px] pb-10 lg:px-0 lg:pt-14 lg:pb-20 lg:flex lg:items-center lg:gap-12">
             <div className="text-center lg:text-left lg:flex-1">
               {/* Larger Text: the headline grows at most 1.5x — titles grow less
-                  than body text on iOS, and "Everything" must still fit a phone. */}
+                  than body text on iOS, and its longest word must still fit a phone. */}
               <h1 className="text-[length:min(2.375rem,57px)] lg:text-[length:min(3.25rem,78px)] font-extrabold leading-[1.1] tracking-[-1px] text-balance">
-                Everything your home needs, in one place.
+                See what your home needs this month.
               </h1>
               <p className="text-[1.03125rem] lg:text-[1.125rem] leading-[1.5] mt-4 mb-6 max-w-[340px] lg:max-w-[420px] mx-auto lg:mx-0" style={{ color: "rgba(255,255,255,0.78)" }}>
-                Items, manuals, warranties, maintenance and a built-in assistant — organized to effortlessly care for your home.
+                Enter your zip and the kind of home you have. Homehub gives you the few tasks that matter this month and reminds you when they&rsquo;re due.
               </p>
-              <SignupRow onGo={goSignup} alignLeftLg />
+              <GetStarted alignLeftLg />
             </div>
             <div className="mt-[38px] lg:mt-0 lg:flex-1 lg:flex lg:justify-center">
               <PhoneMock />
@@ -160,18 +118,17 @@ export default function Landing() {
       <section style={{ background: "var(--hh-surface2)" }}>
         <div className="mx-auto max-w-[480px] lg:max-w-[1000px] px-6 lg:px-8">
           <div className="pt-7 lg:pt-16 pb-1.5 lg:pb-6 text-center">
-            <h2 className="text-[1.625rem] lg:text-[2rem] font-extrabold tracking-[-0.6px]">Built around your home</h2>
+            <h2 className="text-[1.625rem] lg:text-[2rem] font-extrabold tracking-[-0.6px]">What Homehub does</h2>
           </div>
           <div className="lg:grid lg:grid-cols-2 lg:gap-x-14 lg:gap-y-2">
             {FEATURES.map((f, i) => (
-              <div key={f.kicker}>
+              <div key={f.t}>
                 {i > 0 && <div className="h-px lg:hidden" style={{ background: "var(--hh-line)" }} />}
                 <div className={cn("flex items-center gap-4 py-[18px] lg:py-7", i % 2 === 1 && "flex-row-reverse lg:flex-row")}>
                   <div className="flex items-center justify-center shrink-0" style={{ width: 76, height: 76, borderRadius: 20, background: "var(--hh-teal-wash)" }}>
                     <f.Icon size={34} strokeWidth={1.6} style={{ color: TEAL }} />
                   </div>
                   <div className="flex-1">
-                    <div className="text-[0.6875rem] font-bold uppercase tracking-[0.5px] mb-1" style={{ color: TEAL }}>{f.kicker}</div>
                     <div className="text-[1.125rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{f.t}</div>
                     <div className="text-[0.875rem] leading-[1.5] mt-1" style={{ color: SUB }}>{f.s}</div>
                   </div>
@@ -208,11 +165,11 @@ export default function Landing() {
       <section>
         <div className="mx-auto max-w-[480px] lg:max-w-[760px] px-6 lg:px-8 pt-[30px] lg:pt-16 pb-11 lg:pb-20">
           <div className="text-center text-white" style={{ background: "var(--hh-hero-card)", borderRadius: 24, padding: 28 }}>
-            <h2 className="text-[1.5625rem] lg:text-[1.875rem] font-extrabold tracking-[-0.5px] mb-2">Create your free account</h2>
+            <h2 className="text-[1.5625rem] lg:text-[1.875rem] font-extrabold tracking-[-0.5px] mb-2">Start with your zip</h2>
             <p className="text-[0.90625rem] lg:text-[1rem] leading-[1.5] mb-5 lg:max-w-[440px] lg:mx-auto" style={{ color: "rgba(255,255,255,0.74)" }}>
-              Start keeping your home in order — add your first item in minutes.
+              Your zip, your kind of home, then a short list. Free.
             </p>
-            <SignupRow cta="Sign up" onGo={goSignup} />
+            <GetStarted />
           </div>
           <div className="mt-[26px] text-center text-[0.78125rem]" style={{ color: SUB }}>
             © Homehub ·{" "}

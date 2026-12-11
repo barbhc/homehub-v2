@@ -100,7 +100,9 @@ export function ManualDockPanel({
   }
 
   return (
-    <div className="z-[60] flex flex-col shadow-[0_-2px_24px_rgba(11,26,22,0.12)]" style={{ ...panelStyle, background: "var(--hh-surface)" }}>
+    // data-duo-dock: the iPhone Duo's compact poses offset this INLINE-styled
+    // panel by the side column (src/duo/duo.css, with !important).
+    <div data-duo-dock="" className="z-[60] flex flex-col shadow-[0_-2px_24px_rgba(11,26,22,0.12)]" style={{ ...panelStyle, background: "var(--hh-surface)" }}>
       {/* Divider handle on the inner edge. The grab area is 44px, centred on
           the edge (it was 8px — a finger-sized miss); the bar drawn stays the
           same thin line. touch-none: a vertical drag here resizes the panel

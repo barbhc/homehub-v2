@@ -43,7 +43,9 @@ const db = getFirestore()
 const NOW = new Date("2026-06-23T00:00:00Z")
 const DAY = "2029-02-15"
 const MONTH = "2029-02"
-const SONNET = "claude-sonnet-5"
+// The default parse model. Since 2026-12 it is Sonnet 5.5, which (like Opus 5.5)
+// rejects forced tool use, so its extraction streams with tool_choice auto.
+const SONNET = "claude-sonnet-5-5"
 const OPUS = "claude-opus-5-5"
 
 let n = 0
@@ -92,6 +94,10 @@ function fakeAnthropic(replies) {
         status: next.httpStatus,
         headers: { "content-type": "application/json", "retry-after-ms": "5" },
       })
+    }
+    // A streamed request (Sonnet 5.5, Opus 5.5) gets the same message as SSE events.
+    if (JSON.parse(String(init.body)).stream === true) {
+      return new Response(sseOf(next), { status: 200, headers: { "content-type": "text/event-stream" } })
     }
     return new Response(JSON.stringify(next), { status: 200, headers: { "content-type": "application/json" } })
   }
@@ -157,7 +163,7 @@ async function seedRun({ requestId, mode = "commit", itemCategory = "small_appli
   const homeId = fresh("home")
   const uid = fresh("uid")
   const manual = db.doc(`homes/${homeId}/manuals/m1`)
-  // pickParseModel: an appliance is read by Sonnet 5 (forced tool); a "system" escalates to Opus 5.5 (unforced).
+  // pickParseModel: an appliance is read by Sonnet 5.5; a "system" escalates to Opus 5.5. Both are unforced (tool_choice auto).
   await db.doc(`homes/${homeId}/items/item1`).set({ displayName: "Nespresso Vertuo", itemCategory })
   await manual.set({
     itemUnitId: "item1",
@@ -240,7 +246,7 @@ for (const [label, malformed] of [
     // Two calls, and the second is the SAME request — not a reworded or softened one.
     assert.equal(api.bodies.length, 2)
     assert.equal(api.bodies[1], api.bodies[0])
-    assert.deepEqual(JSON.parse(api.bodies[0]).tool_choice, { type: "tool", name: "record_extraction" })
+    assert.deepEqual(JSON.parse(api.bodies[0]).tool_choice, { type: "auto" })
 
     // Both paid calls are on the record, and the retry says why it happened.
     assert.deepEqual(usage.map((l) => l.call), [1, 2])

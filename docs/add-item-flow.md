@@ -36,6 +36,13 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   here; `/inventory/:id/setup` was a second wizard and is deleted. — HH-81
 - Pinned by `src/lib/retiredDesigns.test.ts`, which fails if a second creator
   appears.
+- **Route shape only, no flow change (iPhone Duo release 3, 2026-12-03).**
+  `/inventory/add` is now a sibling route with its full path instead of a
+  child of a `/inventory` parent, so `/inventory` itself can sit in the open
+  Duo's pair layout. Same path, same `AddItem` → `SmartAddItem`, same query
+  (`?lane=`), same screens. On the open Duo it is a single page on the left
+  with the right page blank (owner ruling, spec 2.6); every other device is
+  unchanged. No rule in this file is superseded.
 - **An unfinished session resumes into the wizard only if the wizard still has
   that screen.** The prompt ("Pick up where you left off") appears for any
   saved session of this home, and Continue goes to one of two places, decided
@@ -78,10 +85,45 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
 - **Everything else** — a name is enough; **no manual step at all**.
 - The chooser is a **state, not a route**, which is why Back exists on the next
   screen and why removing it would strand anyone who picked the wrong lane. — HH-110
+- **The empty Items tab shows the same chooser** (`AddLaneChooser`, one
+  component), headed "Add your first item" with the House notes card under it.
+  A pick there opens `/inventory/add?lane=appliance|simple`, which starts the
+  wizard in that lane; it is still a state — Back returns to the chooser, and
+  any other `lane` value is just the chooser. It replaced "No items yet" (two
+  add buttons and a promise that Homehub finds and reads the manual). Still one
+  door: `SmartAddItem` is the only creator. — owner, 2026-11-21
+- **`?lane=appliance&kind=<subType>` pre-picks "What is it?"** (before-friends
+  B5, 2026-11-24). Sent only by Home's **Add My Exact Models** — on the
+  empty-Home card ("What's in your home?", `WhatsInYourHomeCard`) and on the
+  appliances card for a home with tasks but no items (`NextStepCard`) — when
+  exactly one appliance chip is ticked and the add screen has a chip for it
+  (dishwasher, washing-machine, dryer, refrigerator, water-heater,
+  hvac-furnace; `KIND_SUBTYPE` in `shared/care/dayOne.ts`). `SmartAddItem` reads
+  it on first render only, and only with `lane=appliance` and a value from
+  `KIND_CHIPS` (an allowlist; anything else is ignored). It sets exactly what
+  tapping that chip sets. A saved session still prompts and wins; Start fresh
+  still resets to the chooser. When an item was already made from those cards
+  in that visit, the button opens that item (`/items/:id`, or `/inventory` for
+  several) instead, so it never starts a second dishwasher. Those two cards are
+  the other way items are made: a ticked appliance becomes an item, named for
+  the chip, when its first task is added (`createApplianceItem`,
+  `src/components/home/dayOneData.ts`; D1).
 
 ## Screen 2 — Identify it (appliance lane)
 
-- **Two fields and nothing else.** No stepper anywhere in the flow. — HH-110
+- **Two fields, then one optional question.** No stepper anywhere in the flow.
+  — HH-110. SUPERSEDED IN PART 2026-11-20: under the model field an optional
+  **"What is it?"** offers one-tap kinds (Washer, Dryer, Dishwasher, Fridge,
+  Water heater, Furnace, Oven or range, Something else). The lookup runs only
+  after the item exists, and when it missed, an appliance was created as "LG
+  WM4000HWA", filed under Other, offered the name "Other" and missed its
+  typical care. A picked kind names the item for its type ("Washer") and files
+  it; the lookup still fills a blank. It is never required, it hides once a
+  label scan has filed the item under another kind, and the brand and model
+  stay the only fields. Owner's walk comment: "Make sure and use the item name.
+  I don't know if this is the Washer by just the model number." Mock:
+  https://claude.ai/artifact/Cz4hWKhTjR5YenPBdaJjeU. The item page never offers
+  "Other" as a name (`lateNameSuggestion`).
 - A disabled button **says why**: once something is typed and the button still
   cannot go, one line under it names what is missing ("Add the model to
   continue."). The untouched screen shows no such line — its empty fields
@@ -217,9 +259,31 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
 The scan is **started and never awaited**. The worker runs server-side; the item
 page watches it.
 
+- **A manual another home already scanned is copied, not read again.** When
+  the PDF is byte-for-byte a file the worker has read before, with the same
+  model and prompt, the worker copies that extraction instead of calling
+  Claude, refunds the scan's units, and the run goes through the same stages,
+  review and commit as a fresh read (it just reaches the review sooner). Never
+  for fill-gaps rescans, whose prompt carries the home's own titles. Switch:
+  `config/spend.reuseAcrossHomes`. — owner, 2026-12-11 ("Scans and guides"),
+  `firebase/functions/src/lib/sharedLibrary.ts`
+
 - Leaving is safe and **said out loud** on every surface showing a live
   scan. — HH-116, HH-117
-- **One reading indicator: the pill, at the bottom of every page** — the item
+- **SUPERSEDED 2026-11-20 — no floating pill.** Owner (walk comments): "the
+  navigation should never block the text that should be readable by the
+  user", and a floating pill always covers what scrolls under it. A read in
+  flight or waiting for review is now a **count on the Items tab** (the tab
+  keeps the name "Items" and describes the count aloud: "1 reading, 1 ready to
+  review") and **a line on that
+  item's row in the Items list** ("Reading the manual · 42 pages", "Queued to
+  read", "Ready to review"; a ready row opens its review on arrival). The item
+  page itself is unchanged: its Upkeep card shows the read and the hand-off
+  card leads to the review. The Items list carries the keeps-going line while
+  anything is being read (HH-116/117). `components/manuals/scanStatus.ts`,
+  `ScanTray.tsx`. Mock: https://claude.ai/artifact/Cz4hWKhTjR5YenPBdaJjeU.
+  The rule below is kept as the record of what this replaced.
+- ~~**One reading indicator: the pill, at the bottom of every page**~~ — the item
   whose manual is being read included ("1 reading", then "1 ready to review").
   On that item's own page its Review opens the review IN PLACE, with no
   navigation; anywhere else it goes to the item, which opens it on arrival. The
@@ -303,6 +367,50 @@ page watches it.
 
 - **The name is the first thing.** The photo is a 44px control beside it, never
   a block above it. — HH-136
+- **No manual, no tasks: typical care in the "No upkeep yet" card.** The card
+  says "No upkeep yet". For a kind the care library knows, the line is "Here's
+  what most {kind} need. Add the manual for this one's exact schedule." and up
+  to two of that kind's typical tasks follow, each a bordered row with its
+  cadence and minutes ("Call a pro" when it is pro work), an outlined **Add**
+  and a text **Don't Add**. Nothing is added until Add; Don't Add saves the key
+  to the item's `dismissedCare`. A failed write shows its reason on the row and
+  leaves it there. For a kind the library has no care for (a microwave, or a
+  sub-type she filed it under such as a garbage disposal) — and for any item
+  she named herself that the library doesn't cover ("Kitchen faucet") — the
+  line is "No typical care for this yet. Add its manual, or add your own
+  task." with **Add the Manual** (filled) over **Add Your Own Task**
+  (outlined), stacked at one width; Add Your Own Task opens
+  `/maintenance/custom?item=<id>` with that item picked, and the task saved
+  there lives on the item (seventeen fixes mock m4, owner 2026-11-25,
+  **superseding** "The manual is where this item's schedule, warranty window
+  and answers come from." for these items). A kind that HAS typical care she
+  passed on with Don't Add keeps that earlier sentence (owner, 2026-11-25:
+  Don't Add stays as it is). **Add the Manual** is the card's one filled
+  button in every case. The card exists only while the item
+  has no tasks, so the first Add moves the page on: the task lands under
+  Maintenance and anything left sits in the Suggested band. A manual with
+  nothing found keeps "No upkeep found in this manual yet." — before-friends
+  mock 2 (owner, 2026-11-24), **superseding HH-91**'s headline "No upkeep yet —
+  add the manual"
+- **An item we couldn't identify asks "What is it?" in that card.** When
+  `kindOf` finds no kind, the item has no sub-type (or "other"), AND its name
+  is still the composed "Brand Model" placeholder (`hasPlaceholderName`, the
+  rule `nameForKnownKind` renames by — seventeen fixes mock m4, owner
+  2026-11-25: a name she typed already says what it is, so it is never asked;
+  this **supersedes** the no-brand "Pick what this is to see its typical
+  care." line, which no item can reach now), the line is "We couldn't tell
+  what this is from its model. Pick one to see its typical care.", then outlined 44pt chips for only the kinds with item-level care, by
+  the add screen's labels: Dishwasher, Washer, Dryer, Fridge, Furnace (Water
+  heater and Oven or range have none, so a pick would show nothing). Then "Or
+  add the manual for the exact schedule." and **Add the Manual**, still the one
+  filled button. A pick writes `item_category: major_appliance`, its
+  `sub_type` and `category`, and renames the item ONLY while its name is the
+  composed "Brand Model" placeholder, by the lookup's own rule
+  (`nameForKnownKind`, exported from `postCreateLookup.ts`). The card then
+  shows that kind's typical care. A failed write shows "Couldn't save that. Try
+  again." and the chips stay. `kindOf` reads the category's hyphens as spaces
+  so a stored "washing-machine" is a washer (names keep theirs: "Heat-Pump
+  Dryer" stays a dryer). — before-friends PR C (mock r4-m2-nokind, 2026-11-24)
 - Renaming lives **on the name**. — HH-125
 - Reading shows **one line and an indeterminate rail**, not a paragraph —
   "Reading the manual", the worker's page count once THIS read has counted it
@@ -333,8 +441,8 @@ page watches it.
   trees and the pill. No copy is patched by hand, so a manual added this
   session shows its read like any other. — HH-141; HH-161, mock 2026-09-30
   - **Being read:** Upkeep carries the read (above) and holds the space its
-    tasks will fill. It **never** says "No upkeep yet — add the manual" or
-    shows that button while a read runs — including for a manual added this
+    tasks will fill. It **never** says "No upkeep yet" or shows Add the
+    Manual while a read runs — including for a manual added this
     session, from the moment the dialog hands it over. The Ask card says
     "Works best once we've read the manual." — HH-161 (S1)
   - **Read, nothing saved yet:** stage "done" with a preview draft waiting —
@@ -373,12 +481,15 @@ page watches it.
   A manual read and waiting offers "Review what we found", not another read.
   The manual section opens no review of its own, so the page mounts one draft
   review by construction (HH-120). — HH-161
-- **After Save, a manual with no maintenance says where its upkeep lives:**
-  Upkeep leads with "Nothing here goes into Tasks" and "4 cleaning tips and 2
-  setup steps live below.", then the rows in kind order (Cleaning open, Setup
-  closed, "already installed?"), each cadence in its row's detail line
-  (HH-155), no bell on any of them — and no hand-off card or pill left for that
-  manual. — HH-161 (S3c)
+- **After Save, a manual with no maintenance shows its upkeep, unexplained:**
+  the rows in kind order (Cleaning open, Setup closed, "already installed?"),
+  each cadence in its row's detail line (HH-155), no bell on any of them — and
+  no hand-off card or pill left for that manual. — HH-161 (S3c). *Amended
+  2026-11-21 (owner: no side explanation lines unless critical):* the lead card
+  ("Nothing here goes into Tasks" / "4 cleaning tips and 2 setup steps live
+  below.") and the Cleaning band's "These live in your cleaning guides — nothing
+  here reminds you. Open guides ›" are removed. The review sheet's own summary
+  ("Nothing here goes into Tasks.", before Save) is unchanged.
 - **One tree for the width, never two.** The page renders the phone layout OR
   the desktop one (`useIsDesktop`, Tailwind's `lg`), not both with CSS hiding
   one: a portaled dialog escapes `display:none`, so two trees meant one tap
@@ -467,13 +578,14 @@ setup."*
     the review and its unsaved edits. Opened, "Turn on in Settings" sits
     beside the reminder switch. The summary says "None will notify you.
     Notifications are off on this phone."; on the item page the row simply
-    carries no bell. The link goes to the app's own Notifications section
-    (`/settings#notifications`), which, on a device that refused, says where
+    carries no bell. The link goes to the app's own Notifications page
+    (`/settings/notifications`; it was the `#notifications` section until
+    Settings became a menu, `design/settings-your-home.md`, 2026-11-23),
+    which, on a device that refused, says where
     the switch is: "Notifications are off for Homehub on this phone. Open
     iPhone Settings → Homehub → Notifications." (on the web, the browser's
     site settings). A native deep link into the phone's Settings is a
-    separate follow-up, and Settings does not yet scroll to the section on
-    arrival. — owner's review of #228, 2026-09-30 (S5.2 amended);
+    separate follow-up. — owner's review of #228, 2026-09-30 (S5.2 amended);
   - the owner's choice is kept, so the bell returns with permission, without
     another review. — HH-161, mock 2026-09-30 (S5)
 - It never claims rows are saved while the button underneath is what saves
@@ -498,7 +610,33 @@ setup."*
   task — the household saw each upkeep task twice. A claim expires after five
   minutes, because an attempt that dies mid-save must not wedge the manual:
   losing a paid read is worse than the duplicate. — Codex review 2026-10-29
-- **Every read ends here — a rescan too.** Settings → Manuals' Rescan starts a
+- **A manual's task replaces a typical one only with her say-so.** When the
+  item already has a typical task she added from the care library and the
+  manual's review lists the same job, that row says so inside itself, on the
+  row's own surface, over a Replace / Keep Both choice: "Replaces your typical
+  task “…”" or "Same as your typical task “…”?". The default is Replace only
+  when the row's own words name the same kind of job (the library's archetype
+  rules, without their similarity fallback); a match on wording alone
+  defaults to Keep Both, because "Replace water inlet hoses" scores 0.67
+  against "Replace the water filter" (D11). The answer goes to
+  `commitManualDraft` with Save (`typicalChoices`) and is applied in the SAME
+  commit: Replace creates the manual's task and retires the typical one
+  (inactive and deleted, its open date gone, its done dates kept, its key
+  dismissed on the item); Keep Both creates the manual's task beside it. Only
+  a fresh read asks (`ParsePickupCard` passes `typicalTasks`; the stored-task
+  review passes none and draws none of it); a skipped row, or one re-filed as
+  cleaning, setup or a tip, asks nothing and sends nothing; no answer at all
+  (an old client) is exactly the behaviour before. Replace does not carry the
+  typical task's last-done date (D2), and the row does not promise it.
+  Before this, Save quietly dropped a manual task worded like a typical one
+  (`commitDraft`'s near-duplicate check) while the review still showed it, and
+  an archived typical task kept doing that on every later re-read.
+  — before-friends PR D, mock r4-m2-replace as the owner amended it
+  (2026-11-25: plain, not tinted; fewer words)
+- **Every read ends here — a rescan too.** (The manuals list is on Settings →
+  Internal tools since 2026-11-23, shown only to a person with `dev_tools`;
+  `design/settings-your-home.md`. Its rules below are unchanged, and the item
+  page's own "Read again" is the door everyone has.) Settings → Manuals' Rescan starts a
   PREVIEW and hands off to the item page exactly as the wizard does
   (`markParsePending`); "Rescan all" reads one manual at a time and leaves each
   for its review; a manual already "Read — not saved" offers Review, not
@@ -568,6 +706,57 @@ setup."*
   Reclassifying a row visibly moves it between sections. It is the only route
   tasks from older parses have into the new vocabulary. — HH-144
 
+### D4 — choose before adding (owner, mock approved 2026-11-19 and 2026-11-20)
+
+From the 2026-11-17 demo: friends "would not want a ton of tasks to manage",
+and the owner: *"show them to the user before adding. I found that
+editing/deleting tasks after they've been added can be tedious."* The review
+already showed everything before Save and already had Skip; what D4 changes is
+what a FRESH read's review asks someone to read and decide. Mock and its
+"must be true" lists: https://claude.ai/artifact/Ao4AvquYrsTwZDs4oUUSuo.
+Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
+
+- **A filter the manual leaves "when needed" is offered the usual interval for
+  that kind of appliance**, with "Typical for washers" under its title for as
+  long as the cadence is still that offer. Only `as_needed`, only filter care,
+  never the lint screen, and only when the care library has that filter for
+  that kind (`typicalFilterCadence`). The manual's own cadence always wins. The
+  row can be skipped or set back to "As needed" before Save. — owner,
+  2026-11-18: *"the most critical tasks are cleaning filters … for appliances
+  that you forget to maintain"*
+- **Rows headed for Tasks below the home's task level start skipped**, with the
+  arrow to bring them back. Only rows that would go INTO Tasks: a row that
+  lives on the item page is not what the level is about, and skipping it would
+  drop it unseen. Only for a home that has CHOSEN a level (every home created
+  after this ships is created on "Recommended too"); a home from before sees
+  the review it always had. — owner, 2026-11-18
+- **The level is named under Maintenance, with Change** (Settings › Task
+  level). A line under the section, never inside a row.
+- **Cleaning and Usage arrive tucked away, one tap from open, as Setup does** —
+  on a fresh read that has Maintenance to decide. They still save to the item
+  page. Their sub-lines already say where they live, so the closed state adds
+  no sentence. A read with no Maintenance tucks nothing.
+- **Re-reviewing stored tasks is untouched**: nothing skipped, tucked or
+  re-timed on anyone's behalf, and no level line.
+- **Neither a level skip nor an offered interval is the reviewer correcting the
+  parser.** `review_save` feedback counts neither, and a cadence changed away
+  from an offer is reported against what the MANUAL said.
+
+Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
+
+### Superseded by before-friends mock 2 (owner, 2026-11-24)
+
+| Rule | Why it no longer applies |
+|---|---|
+| HH-91: the empty item page leads *"No upkeep yet — add the manual"* | Upkeep no longer comes only from a manual. A known kind gets its typical care in the same card, so the headline is "No upkeep yet" and Add the Manual is the way to this one's exact schedule. |
+
+### Superseded by D4
+
+| Rule | Why it no longer applies |
+|---|---|
+| Round 18, `TaskReviewSheet.behaviour`: *"shows every section it has rows for — nothing is hidden"* | For a fresh read with Maintenance, Cleaning and Usage are named with their counts and open on one tap. Listing ten rows to decide five is what the demo's "a ton of tasks" was. Stored-task reviews still list everything. |
+| `design/care-library.md`: *"Indicator care is never forced onto a clock. The backstop is an offer"* — for FILTER care in a fresh read | The review now starts a when-needed filter on the library's cadence and says so. It is still an offer in the sense that matters: shown before Save, labelled, one tap from "As needed". Every other indicator entry (descaling) is unchanged. |
+
 ### Superseded by round 18
 
 Named here rather than deleted, because a rule vanishing silently is the failure
@@ -636,9 +825,11 @@ and where they differ, the amended line governs:
 | **This file** | A change quietly undoing an earlier agreement | live |
 | `src/components/manuals/TaskReviewSheet.sections.test.tsx` | A bucket with no rail — the HH-140 mechanism, now impossible because `SECTION_RAIL` is typed `Record<ReviewBucket, string>` | live |
 | `src/components/manuals/TaskReviewSheet.nextDue.test.tsx` + `src/modules/care/services/cadenceRule.integration.test.ts` | Re-review of existing tasks: no "Next due" claimed for an untouched cadence; the date counted from the last completion; seasonal with no season asking and holding Save; the review, Your reminders and "Tune this task" writing the same date for the same change (2026-10-28) | live |
+| `shared/care/manualReplaces.test.ts` + `TaskReviewSheet.replace.test.tsx` + `ParsePickupCard.typical.test.tsx` + `e2e/emu/item-replace-typical.spec.ts` + `firebase/functions/test/typicalChoices.emu.test.mjs` | Replace or Keep Both: a wording-only match defaulting to Replace, two rows claiming one typical task, the question drawn on the stored-task review or on a skipped or re-filed row, an answer Save does not send, a failed read of the item's tasks costing the review; and on the server, through the real callable, Replace and the manual's task not landing together, a Keep Both still suppressed, an old client's save changing, a forged or stale choice being honoured, a retired typical task suppressing or coming back on a re-read (before-friends PR D) | live |
 | `src/components/manuals/TaskReviewSheet.rowstates.test.tsx` | The three timing states drifting — asserts a quiet row's chip is byte-identical to a notifying row's | live |
 | `src/lib/reviewBuckets.agreement.test.ts` | The review, the task page and `sendPush` disagreeing about whether one task notifies | live |
 | `remindsByDefault(tier: PriorityTierName)` | **The compiler.** Passing a bucket where a tier belongs fails `tsc -b`; a runtime test could not catch it, because today the bucket for a scheduled row IS the tier | live |
+| `src/components/item-care/CareBlock.whatIsIt.test.tsx` + `e2e/emu/item-what-is-it.spec.ts` + `shared/care/library.test.ts` (kindOf) | "What is it?" offering a kind with no item-level care, showing for an item whose kind is known, renaming a name she typed, a failed pick claiming anything or losing the chips, a pick that does not show the kind's care or does not survive a reload; a stored sub-type id not resolving to its kind, or a hyphenated name changing kind (before-friends PR C) | live |
 | `src/components/item-care/CareBlock.awaiting.test.tsx` | The page offering to add a manual it has already read; the ONE "waiting for review" definition, rescans included | live |
 | `src/components/item-care/CareBlock.reading.test.tsx` | Upkeep not carrying the read (line, worker's page count, one sweeping rail), offering the manual while one is read, a guessed page count; after Save with no maintenance, the "Nothing here goes into Tasks" heading, the cadences, and no bell on item cleaning (HH-161 S1, S3c) | live |
 | `src/hooks/useItemManuals.test.ts` | The page's manuals not following the worker's writes (created → queued → reading → done → saved), or a run the page never saw running counted as watched (HH-161) | live |

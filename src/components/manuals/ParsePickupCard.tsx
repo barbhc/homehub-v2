@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { readPreviewDraft, commitReviewedDraft } from "@/modules/knowledge/services/parseManualService"
@@ -16,6 +17,12 @@ import { isAwaitingReview } from "@/lib/manualReviewState"
 import { onReviewRequest, pendingReviewFor, takeReviewRequest } from "@/lib/reviewRequest"
 import { useNotificationsBlocked } from "@/hooks/useNotificationsBlocked"
 import { useHomeProfile } from "@/modules/home"
+import { settingsPane } from "@/lib/settingsPaths"
+import { InlineError } from "@/components/layout/LoadStates"
+import { LOAD_TIMEOUT_MS, withTimeout } from "@/lib/withTimeout"
+import { getTaskTemplatesByItem } from "@/modules/care/services/taskService"
+import { libraryKeyOf } from "@/modules/care/services/careSuggestionService"
+import type { TypicalChoiceEntry, TypicalTask } from "../../../shared/care/manualReplaces"
 
 /**
  * Reads whose review we have already opened by ourselves, this session, keyed
@@ -71,12 +78,20 @@ export function ParsePickupCard({
   homeId,
   itemUnitId,
   itemName,
+  itemCategory,
+  itemBrand,
+  itemModel,
   manuals,
   watched,
   onReviewSaved,
 }: {
   homeId: string
   itemUnitId: string
+  /** D4: what the item is, for the care library's usual filter intervals.
+   *  Primitives, so the review's rows are not rebuilt on every render. */
+  itemCategory?: string | null
+  itemBrand?: string | null
+  itemModel?: string | null
   itemName: string
   /** The item's live manual docs (useItemManuals). */
   manuals: ManualDocument[]
@@ -87,9 +102,21 @@ export function ParsePickupCard({
   // Freeze-prep is suppressed before the review rather than at save.
   const { profile } = useHomeProfile(homeId)
   const freezeRiskFalse = profile?.freeze_risk === false
+  // D4: the home's CHOSEN level only. A home that never picked one passes
+  // nothing, and its review is exactly the one it always had.
+  const taskLevel = profile?.task_level ?? undefined
+  const careItem = useMemo(
+    () => ({ display_name: itemName, category: itemCategory ?? null, brand: itemBrand ?? null, model: itemModel ?? null }),
+    [itemName, itemCategory, itemBrand, itemModel],
+  )
+  const navigate = useNavigate()
   const notificationsBlocked = useNotificationsBlocked()
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
   const [loaded, setLoaded] = useState<{ key: string; draft: PreviewResult } | null>(null)
+  /** PR D: the item's typical (care library) tasks, read beside the draft and
+   *  keyed like it. Never waited for: the review opens on the draft alone, and
+   *  its Replace questions appear when this arrives. */
+  const [typical, setTypical] = useState<{ key: string; tasks: TypicalTask[] } | null>(null)
   const [open, setOpen] = useState<"inline" | "sheet" | null>(null)
   const [saving, setSaving] = useState(false)
   /** HH-137: the card's own one-tap save, and what it says if that fails. */
@@ -98,8 +125,16 @@ export function ParsePickupCard({
   /** Runs saved here. The save's answer can beat the listener's news of it by
    *  a moment; without this the card would flash back for that moment. */
   const [savedRuns, setSavedRuns] = useState<ReadonlySet<string>>(new Set())
-  /** Bumped when a door asks for a review, so the pickup below is re-chosen. */
-  const [, setAsked] = useState(0)
+  /**
+   * Bumped by Try again, and when a door asks for a review whose draft is not
+   * on hand: the pickup below is re-chosen AND its draft is read again. (It
+   * used to re-render only — the read did not depend on it, so a Review asked
+   * for after a failed read did nothing at all. Codex review F1.)
+   */
+  const [attempt, setAttempt] = useState(0)
+  /** The draft read that came back with nothing to show: it failed, or the
+   *  manual had no draft. Keyed like `loaded`, so a new read starts clean. */
+  const [unread, setUnread] = useState<{ key: string; why: "failed" | "no-draft" } | null>(null)
 
   // What the callbacks below read. They run outside render (a draft arriving,
   // a door asking), so they read the latest values through refs.
@@ -136,7 +171,7 @@ export function ParsePickupCard({
     // The draft is already on hand: open it now. Otherwise choose the pickup
     // again — the asked-for manual wins — and its draft's arrival opens it.
     if (here && here.manualId === manualId) openIfDue(manualId, here.runKey)
-    else setAsked((n) => n + 1)
+    else setAttempt((n) => n + 1)
   }), [openIfDue])
 
   const awaiting = manuals.filter((m) => isAwaitingReview(m) && !savedRuns.has(`${m.manual_id}:${m.parse_request_id ?? ""}`))
@@ -161,24 +196,64 @@ export function ParsePickupCard({
   useEffect(() => {
     if (!pickupId || !draftKey || !runKey) return
     let cancelled = false
-    readPreviewDraft(homeId, pickupId).then(
+    // PR D: the typical (care library) tasks already on this item. Optional by
+    // nature and never waited for: if this read is slow or fails, the review
+    // still opens and saves — it just asks nothing, and the server behaves as
+    // before. (Blocking the draft on it held the review back for the whole
+    // timeout wherever Firestore did not answer — CI caught it.)
+    void withTimeout(
+      getTaskTemplatesByItem(homeId, itemUnitId), LOAD_TIMEOUT_MS, "Reading the item's tasks timed out.",
+    ).then(
+      (res) => {
+        if (res.error || !res.data) {
+          console.warn(`[pickup] could not read the tasks of item ${itemUnitId} (home ${homeId}); the review will not offer Replace:`, res.error?.message)
+          return []
+        }
+        return res.data.flatMap((t) => {
+          const libraryKey = libraryKeyOf(t)
+          return libraryKey ? [{ templateId: t.task_template_id, title: t.title, libraryKey }] : []
+        })
+      },
+      (e: unknown) => {
+        console.warn(`[pickup] could not read the tasks of item ${itemUnitId} (home ${homeId}); the review will not offer Replace:`, e instanceof Error ? e.message : e)
+        return []
+      },
+    ).then((tasks) => { if (!cancelled) setTypical({ key: draftKey, tasks }) })
+    // Timed: a read that never answers is a failed read, with its Try again.
+    withTimeout(readPreviewDraft(homeId, pickupId), LOAD_TIMEOUT_MS, "Reading the draft timed out.").then(
       (d) => {
-        if (cancelled || !d) return
+        if (cancelled) return
+        if (!d) {
+          // The manual says a review is waiting and has no draft: usually it
+          // was saved a moment ago and the news has not reached this page yet.
+          setUnread({ key: draftKey, why: "no-draft" })
+          return
+        }
+        setUnread(null)
         setLoaded({ key: draftKey, draft: d })
         loadedRef.current = { manualId: pickupId, runKey }
         if (keepableRef.current(d)) quietRuns.current.add(runKey)
         openIfDue(pickupId, runKey)
       },
       (e: unknown) => {
-        // The card simply does not appear; the pill still offers the review
-        // and the Upkeep card still says where the findings are.
-        if (!cancelled) console.warn("[pickup] could not read the draft:", e instanceof Error ? e.message : e)
+        if (cancelled) return
+        console.warn(`[pickup] could not read the draft of manual ${pickupId} (home ${homeId}):`, e instanceof Error ? e.message : e)
+        // Said where the card would be (Codex review F1): the card used to
+        // just not appear, under a pill still offering "Review".
+        setUnread({ key: draftKey, why: "failed" })
       },
     )
     return () => { cancelled = true }
-  }, [homeId, pickupId, draftKey, runKey, openIfDue])
+  }, [homeId, itemUnitId, pickupId, draftKey, runKey, openIfDue, attempt])
 
   const draft = loaded && loaded.key === draftKey ? loaded.draft : null
+  const typicalTasks = typical && typical.key === draftKey ? typical.tasks : undefined
+  // A failed read is always said. "No draft" is said only when someone asked
+  // for this review — otherwise it is the quiet moment after a save elsewhere,
+  // and the card is about to go anyway.
+  const readFailed =
+    !draft && pickup !== null && unread?.key === draftKey &&
+    (unread.why === "failed" || requested === pickup.manual_id)
 
   const dismiss = (manualId: string) => {
     clearParsePending(manualId)
@@ -190,6 +265,18 @@ export function ParsePickupCard({
   // the manual row can still start it again.)
   const failed = manuals.find((m) =>
     m.parse_stage === "error" && !dismissed[m.manual_id] && (watched.has(m.manual_id) || isParsePending(m.manual_id)))
+
+  if (readFailed) {
+    return (
+      <div
+        data-testid="handoff-load-error"
+        className="rounded-xl border px-4 py-2"
+        style={{ borderColor: "var(--hh-line)", background: "var(--hh-surface)" }}
+      >
+        <InlineError onRetry={() => { setUnread(null); setAttempt((n) => n + 1) }}>Couldn&apos;t load what we found.</InlineError>
+      </div>
+    )
+  }
 
   if (!pickup || !draft) {
     if (!failed) return null
@@ -215,15 +302,17 @@ export function ParsePickupCard({
   }
 
   const manualId = pickup.manual_id
-  const counts = draftReviewCounts(draft, freezeRiskFalse)
-  const keepable = firstRead ? keepTheseSummary(draft, freezeRiskFalse) : null
+  const reviewOpts = { taskLevel, item: careItem }
+  const counts = draftReviewCounts(draft, freezeRiskFalse, reviewOpts)
+  const keepable = firstRead ? keepTheseSummary(draft, freezeRiskFalse, reviewOpts) : null
 
   /** "Keep these": the review's Save, untouched rows and all, without the review. */
   const keep = async () => {
     setKeeping(true)
     setKeepError(null)
-    const { tasks, chunks } = savePayloadFrom(rowsFrom(draft, freezeRiskFalse), draft.chunks)
-    const res = await commitReviewedDraft(homeId, manualId, chunks, tasks, draft.draftRequestId)
+    const { tasks, chunks } = savePayloadFrom(rowsFrom(draft, freezeRiskFalse, reviewOpts), draft.chunks)
+    // No Replace answers: a draft with nothing for Tasks asks none.
+    const res = await commitReviewedDraft(homeId, manualId, chunks, tasks, draft.draftRequestId, [])
     setKeeping(false)
     if (!res.ok) { setKeepError(res.error); return }
     setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
@@ -236,11 +325,15 @@ export function ParsePickupCard({
   const reviewSheet = (
     <TaskReviewSheet
       freezeRiskFalse={freezeRiskFalse}
+      taskLevel={taskLevel}
+      careItem={careItem}
+      onChangeTaskLevel={() => navigate(settingsPane("task-level"))}
       notificationsBlocked={notificationsBlocked}
       open={open !== null}
       onOpenChange={(o) => { if (!o) setOpen(null) }}
       itemName={itemName}
       previewData={draft}
+      typicalTasks={typicalTasks}
       focus="maintenance"
       // Round 11: in the flow it is a SECTION of the page; out of the flow it
       // is a drawer. Someone who stayed and watched is still in the flow and
@@ -248,9 +341,9 @@ export function ParsePickupCard({
       // is already somewhere on this page, and sliding it over that IS a detour.
       presentation={open === "inline" ? "inline" : "sheet"}
       saving={saving}
-      onSave={async (tasks: PreviewTask[], chunks: PreviewChunk[], edits: ReviewEditSummary) => {
+      onSave={async (tasks: PreviewTask[], chunks: PreviewChunk[], edits: ReviewEditSummary, typicalChoices: TypicalChoiceEntry[]) => {
         setSaving(true)
-        const res = await commitReviewedDraft(homeId, manualId, chunks, tasks, draft.draftRequestId)
+        const res = await commitReviewedDraft(homeId, manualId, chunks, tasks, draft.draftRequestId, typicalChoices)
         setSaving(false)
         if (!res.ok) return res.error
         // Corrections made in a fresh read's review are parser feedback too —

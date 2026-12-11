@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useRef } from "react"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { Loader2Icon, BellRingIcon, BellOffIcon, CalendarCheckIcon, PackageIcon, XIcon, Undo2Icon, ArrowRightIcon, ChevronLeftIcon } from "lucide-react"
+import { Loader2Icon, BellRingIcon, BellOffIcon, CalendarCheckIcon, PackageIcon, XIcon, Undo2Icon, ArrowRightIcon, ChevronLeftIcon, CheckIcon, WrenchIcon, SprayCanIcon, LightbulbIcon, HammerIcon } from "lucide-react"
 import {
   isScheduledTask,
   willNotify,
@@ -29,10 +29,16 @@ import { TaskReviewFeedback, type ReviewEdit, type ReviewEditSummary, type Resca
 import {
   TIER_RAIL, SECTION_RAIL, rowsFrom, taskLikeOf, bucketOfRow, ROW_SCOPE, inTasksRow, savePayloadFrom, type ReviewRow,
 } from "./reviewRows"
+import { TASK_LEVEL_COPY, type TaskLevel } from "../../../shared/tasks/taskLevel"
+import type { KindInput } from "../../../shared/care/library"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { NextDueLine, SeasonAsk } from "@/components/care/NextDue"
 import { planFor, type CadenceFacts } from "@/modules/care/services/cadenceChangeService"
 import { cadenceChanged, lastDoneClaim, type CadenceChangePlan } from "../../../shared/tasks/cadenceChange"
+import {
+  defaultChoiceFor, matchManualToTypical,
+  type ReplaceMatch, type TypicalChoice, type TypicalChoiceEntry, type TypicalTask,
+} from "../../../shared/care/manualReplaces"
 
 /**
  * The post-parse review — where a manual's extracted tasks become the user's
@@ -63,12 +69,15 @@ import { cadenceChanged, lastDoneClaim, type CadenceChangePlan } from "../../../
  * Setup is a SCHEDULE fact rather than a kind of work, so picking it sets
  * `schedule = "setup"` and leaves care_type alone. `displayKind` reads that back
  * so the tiles always reflect where the row is actually going.
+ *
+ * Line icons, not emoji (seventeen fixes, m8): every other screen uses the one
+ * lucide set, and emoji draw differently on every phone.
  */
 const KINDS = [
-  { id: "maintenance", icon: "🔧", label: "Maintenance", hint: "keeps it working" },
-  { id: "cleaning", icon: "🧽", label: "Cleaning", hint: "keeps it nice" },
-  { id: "usage", icon: "💡", label: "Usage", hint: "good to know" },
-  { id: "setup", icon: "🧰", label: "Setup", hint: "once, at install" },
+  { id: "maintenance", icon: WrenchIcon, label: "Maintenance", hint: "keeps it working" },
+  { id: "cleaning", icon: SprayCanIcon, label: "Cleaning", hint: "keeps it nice" },
+  { id: "usage", icon: LightbulbIcon, label: "Usage", hint: "good to know" },
+  { id: "setup", icon: HammerIcon, label: "Setup", hint: "once, at install" },
 ] as const
 type KindChoice = (typeof KINDS)[number]["id"]
 
@@ -211,7 +220,14 @@ interface TaskReviewSheetProps {
   /** `edits` is the structured diff of every correction made in this review —
    *  the caller records it as parse feedback on save, so feedback capture does
    *  not depend on the user also tapping "these don't look right". */
-  onSave: (tasks: PreviewTask[], chunks: PreviewChunk[], edits: ReviewEditSummary) => Promise<string | null>
+  onSave: (
+    tasks: PreviewTask[],
+    chunks: PreviewChunk[],
+    edits: ReviewEditSummary,
+    /** Before-friends PR D: her Replace / Keep Both answer for each row that
+     *  matched a typical task — empty when `typicalTasks` was not passed. */
+    typicalChoices: TypicalChoiceEntry[],
+  ) => Promise<string | null>
   saving: boolean
   /** Fires when the user says the parse looks wrong. Carries their corrections. */
   onFeedback?: (payload: { reasons: string[]; note: string; edits: ReviewEditSummary; rescan: boolean }) => void
@@ -240,6 +256,30 @@ interface TaskReviewSheetProps {
    * season asks for one. A fresh parse has no stored tasks, so no facts.
    */
   cadenceFacts?: Map<string, CadenceFacts>
+  /**
+   * D4 — a FRESH read's review only (ParsePickupCard). The home's chosen task
+   * level: rows headed for Tasks below it start skipped, and the screen names
+   * the level beside a way to change it. Left out when the home has never
+   * picked one (a home from before the setting sees no change) and whenever
+   * stored tasks are re-reviewed (nothing there is skipped on anyone's behalf).
+   */
+  taskLevel?: TaskLevel
+  /** D4 — fresh read only: what the item is, so a filter the manual leaves
+   *  "when needed" can be offered the usual interval for that kind of appliance. */
+  careItem?: KindInput
+  /** D4: "Change" beside the task level. The caller navigates; this component
+   *  is rendered in tests without a router (see freezeRiskFalse). */
+  onChangeTaskLevel?: () => void
+  /**
+   * Before-friends PR D — a FRESH read's review only (ParsePickupCard): the
+   * typical tasks (care library) already on this item. A maintenance row that
+   * is the same job asks, inside the row, Replace or Keep Both; Save sends the
+   * answer and the server applies it in the same commit.
+   *
+   * Absent (the default, and what ReviewItemTasksButton passes) draws none of
+   * it: re-reviewing stored tasks has nothing to replace.
+   */
+  typicalTasks?: TypicalTask[]
 }
 
 export function TaskReviewSheet({
@@ -249,9 +289,31 @@ export function TaskReviewSheet({
   freezeRiskFalse,
   notificationsBlocked,
   cadenceFacts,
+  taskLevel,
+  careItem,
+  onChangeTaskLevel,
+  typicalTasks,
 }: TaskReviewSheetProps) {
-  const initial = useMemo(() => rowsFrom(previewData, freezeRiskFalse), [previewData, freezeRiskFalse])
+  const initial = useMemo(
+    () => rowsFrom(previewData, freezeRiskFalse, { taskLevel, item: careItem }),
+    [previewData, freezeRiskFalse, taskLevel, careItem],
+  )
   const [rows, setRows] = useState<ReviewRow[]>(initial)
+  /**
+   * PR D: which of the manual's tasks is the same job as a typical task on the
+   * item, by row id. Only the manual's TASK rows are matched — a tip is never
+   * a replacement — and from the rows as the read produced them, so a row's
+   * match does not move while she edits it.
+   */
+  const replaceMatches = useMemo(() => {
+    const byRow = new Map<string, ReplaceMatch>()
+    if (!typicalTasks?.length) return byRow
+    const taskRows = initial.filter((r) => r.origin === "task")
+    for (const m of matchManualToTypical(taskRows.map((r) => r.title), typicalTasks)) byRow.set(taskRows[m.rowIndex].id, m)
+    return byRow
+  }, [initial, typicalTasks])
+  /** Her answers, by row id; a row she has not touched takes the default (D11). */
+  const [typicalChoice, setTypicalChoice] = useState<Record<string, TypicalChoice>>({})
   /**
    * "maintenance" opens straight on the schedule screen, listing only the
    * upkeep the user has to decide about. Cleaning, setup steps and tips are
@@ -273,6 +335,11 @@ export function TaskReviewSheet({
   const [showFirstRun] = useState(() => isFirstReview())
   /** HH-85: the setup section starts tucked away; one tap reveals it. */
   const [setupOpen, setSetupOpen] = useState(false)
+  /** D4: on a fresh read with upkeep to decide, Cleaning and Usage arrive
+   *  tucked away exactly as Setup does — they never go into Tasks, so listing
+   *  them is what made "13 things" out of the 5 that needed a decision. */
+  const [cleaningOpen, setCleaningOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -282,6 +349,18 @@ export function TaskReviewSheet({
     setRows(initial)
     setExpandedId(null); setGuideIndex(null); setWalked(false); setSaveError(null)
   }
+  // New matches (a new read, or the item's typical tasks arriving) start the
+  // answers over at their defaults.
+  if (useDepsChanged([replaceMatches])) setTypicalChoice({})
+
+  /** The match this row asks about, when it asks: kept, and filed as
+   *  Maintenance. Skipped, or re-filed as cleaning, setup or a tip, it asks
+   *  nothing and sends nothing (the server then treats it as before). */
+  const replaceAsk = (r: ReviewRow): ReplaceMatch | null => {
+    const m = replaceMatches.get(r.id)
+    return m && r.included && displayKind(r) === "maintenance" ? m : null
+  }
+  const choiceOf = (r: ReviewRow, m: ReplaceMatch): TypicalChoice => typicalChoice[r.id] ?? defaultChoiceFor(m.by)
 
   const patch = useCallback((id: string, next: Partial<ReviewRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...next } : r)))
@@ -290,6 +369,13 @@ export function TaskReviewSheet({
   // The summary's two channels, counted off the rows exactly as the rows draw
   // themselves (HH-161): "N will show up in Tasks" is what the Tasks page will
   // list, and "M of those will also notify your phone" is the bells on screen.
+  /** D4: Cleaning and Usage tuck away only on a fresh read that has upkeep to
+   *  decide. Re-reviewing stored tasks lists everything (that is what the door
+   *  is for), and a read with no Maintenance has nothing to make room for. */
+  const tuckable = !alreadySaved && rows.some((r) => bucketOfRow(r) === "maintenance")
+  const tucks = (bucket: string) => tuckable && (bucket === "cleaning" || bucket === "usage")
+  const tuckOpen = (bucket: string) => (bucket === "cleaning" ? cleaningOpen : usageOpen)
+
   const counts = useMemo(() => ({
     total: rows.filter((r) => r.included).length,
     inTasks: rows.filter(inTasksRow).length,
@@ -329,13 +415,21 @@ export function TaskReviewSheet({
       if (r.kind !== b.kind) { kind++; details.push({ title: r.title, field: "kind", from: b.kind, to: r.kind }) }
       // The whole cadence, not just its type: a new interval ("every 2 weeks" →
       // "every 6 weeks") or a season answered is a schedule correction too.
-      if (cadenceChanged({ scheduleType: b.schedule, intervalDays: b.intervalDays, season: b.season }, { scheduleType: r.schedule, intervalDays: r.intervalDays, season: r.season })) {
+      const now = { scheduleType: r.schedule, intervalDays: r.intervalDays, season: r.season }
+      // D4: on a row offered a usual interval, going back to what the manual
+      // said ("when needed") agrees with the parser — it corrects nothing.
+      const backToManual = b.typical !== null &&
+        !cadenceChanged({ scheduleType: b.origSchedule, intervalDays: b.task?.interval_days ?? null, season: b.season }, now)
+      if (!backToManual && cadenceChanged({ scheduleType: b.schedule, intervalDays: b.intervalDays, season: b.season }, now)) {
         schedule++
         // Enum values, as before: parseFeedbackService and the parse-eval
         // worksheet (scripts/parse-eval/reviewEdits.ts) read them as such.
-        details.push({ title: r.title, field: "schedule", from: b.schedule, to: r.schedule })
+        // A usual interval we offered is not what the manual said: the parser
+        // is credited with its own answer, not ours (D4).
+        details.push({ title: r.title, field: "schedule", from: b.typical ? b.origSchedule : b.schedule, to: r.schedule })
       }
-      if (!r.included) { skipped++; details.push({ title: r.title, field: "skip", from: "kept", to: "skipped" }) }
+      // A row the task level skipped was never the reviewer's correction (D4).
+      if (b.included && !r.included) { skipped++; details.push({ title: r.title, field: "skip", from: "kept", to: "skipped" }) }
     }
     return { tier, kind, schedule, skipped, total: tier + kind + schedule + skipped, details }
   }, [rows, initial])
@@ -389,7 +483,14 @@ export function TaskReviewSheet({
   const handleSave = async () => {
     setSaveError(null)
     const { tasks: keptTasks, chunks: keptChunks } = savePayloadFrom(rows, previewData.chunks)
-    const err = await onSave(keptTasks, keptChunks, edits)
+    // The Replace answers ride beside the payload: one per kept row that asked.
+    const typicalChoices: TypicalChoiceEntry[] = []
+    for (const r of rows) {
+      if (!r.included || r.kind === "usage") continue
+      const ask = replaceAsk(r)
+      if (ask) typicalChoices.push({ title: r.task?.title ?? r.title, templateId: ask.typical.templateId, choice: choiceOf(r, ask) })
+    }
+    const err = await onSave(keptTasks, keptChunks, edits, typicalChoices)
     if (err) setSaveError(err)
     // The explanation retires on the first successful SAVE, not on a "Got it".
     // It answers "what saving these does", so the moment it stops being news is
@@ -410,6 +511,55 @@ export function TaskReviewSheet({
     const next = guideIndex! + 1
     if (next >= rows.length) { setGuideIndex(null); setWalked(true) } else setGuideIndex(next)
     scrollRef.current?.scrollTo?.({ top: 0 })
+  }
+
+  /**
+   * PR D, mock r4-m2-replace as the owner amended it: on the row's own
+   * surface (she found the tinted panel hard to read), one line, then the
+   * choice. The selected half is filled because it is SELECTED, not because it
+   * is a button — Save stays the screen's one filled button.
+   */
+  const replacePanel = (r: ReviewRow, m: ReplaceMatch, className?: string) => {
+    const choice = choiceOf(r, m)
+    const options: { id: TypicalChoice; label: string }[] = [
+      { id: "replace", label: "Replace" },
+      { id: "keep_both", label: "Keep Both" },
+    ]
+    return (
+      <div data-testid="typical-replace" className={className}>
+        <p className="text-[0.8125rem] leading-snug text-muted-foreground">
+          {choice === "replace"
+            ? <>Replaces your typical task &ldquo;{m.typical.title}&rdquo;</>
+            : <>Same as your typical task &ldquo;{m.typical.title}&rdquo;?</>}
+        </p>
+        {/* A radio group's keyboard: one tab stop (the selected option), and
+            the arrow keys move the choice and the focus together. */}
+        <div role="radiogroup" aria-label={`${r.title}: replace your typical task, or keep both`}
+          onKeyDown={(e) => {
+            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return
+            e.preventDefault()
+            const next = choice === "replace" ? "keep_both" : "replace"
+            setTypicalChoice((prev) => ({ ...prev, [r.id]: next }))
+            e.currentTarget.querySelector<HTMLButtonElement>(`[data-choice='${next}']`)?.focus()
+          }}
+          className="mt-2 flex max-w-[22rem] overflow-hidden rounded-full border border-border">
+          {options.map((o) => {
+            const on = choice === o.id
+            return (
+              <button key={o.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-choice={o.id}
+                onClick={() => setTypicalChoice((prev) => ({ ...prev, [r.id]: o.id }))}
+                className={cn(
+                  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-3 text-[0.875rem] font-bold transition-colors",
+                  on ? "bg-[var(--hh-teal-fill)] text-primary-foreground" : "bg-card text-foreground",
+                )}>
+                {on && <CheckIcon className="size-4 shrink-0" aria-hidden />}
+                {o.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
   }
 
   const expandedCard = (r: ReviewRow, opts?: { guided?: boolean }) => {
@@ -455,6 +605,13 @@ export function TaskReviewSheet({
           {bellOn(r) && <BellRingIcon className="size-[13px] shrink-0" aria-label="will remind you" />}
         </div>
 
+        {/* PR D: the same question the collapsed row asks, so the walk and the
+            opened row never hide an answer Save is about to send. */}
+        {(() => {
+          const m = replaceAsk(r)
+          return m ? replacePanel(r, m, "mt-3") : null
+        })()}
+
         {/* The one destructive choice on this screen, stated only when it applies. */}
         {r.kind === "usage" && r.origin === "task" && r.origSchedule === "setup" && (
           <div className="mt-2 rounded-xl px-2.5 py-2 text-[0.75rem]" style={{ background: "var(--hh-clay-soft)", color: "var(--hh-clay)" }}>
@@ -470,7 +627,7 @@ export function TaskReviewSheet({
               onClick={() => setKind(r, k.id)}
               className={`flex items-center gap-2 rounded-xl border px-2.5 py-2.5 text-left transition-colors ${
                 displayKind(r) === k.id ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground"}`}>
-              <span className="text-[1.0625rem] leading-none shrink-0">{k.icon}</span>
+              <k.icon size={18} className="shrink-0" aria-hidden />
               <span className="min-w-0 leading-tight">
                 <span className="block text-[0.78125rem] font-bold">{k.label}</span>
                 <span className="block text-[0.75rem] font-semibold text-muted-foreground">{k.hint}</span>
@@ -736,11 +893,17 @@ export function TaskReviewSheet({
     const rail = r.kind === "usage" ? SECTION_RAIL[b] : TIER_RAIL[r.tier] ?? SECTION_RAIL[b]
     const scheduled = isScheduledTask(taskLikeOf(r))
     const reminds = bellOn(r)
-    return (
+    // PR D: a row that asks Replace or Keep Both carries the question INSIDE
+    // its card, under the row — but outside the row's button, because a
+    // control inside a button is not a control (and the whole row opens).
+    const ask = replaceAsk(r)
+    const rowButton = (
       <button key={r.id} type="button"
         onClick={(e) => expandAnchored(r.id, e.currentTarget)}
-        className={`w-full text-left rounded-xl border px-3 py-2.5 mb-1.5 flex items-center gap-2 transition-colors hover:border-primary ${
-          r.included ? "bg-card border-border" : "border-dashed border-border opacity-50"}`}>
+        className={ask
+          ? "w-full text-left rounded-xl px-3 py-2.5 flex items-center gap-2 bg-card"
+          : `w-full text-left rounded-xl border px-3 py-2.5 mb-1.5 flex items-center gap-2 transition-colors hover:border-primary ${
+            r.included ? "bg-card border-border" : "border-dashed border-border opacity-50"}`}>
         <span aria-hidden="true" className="w-[3px] self-stretch min-h-[26px] shrink-0 rounded-full"
           style={{ background: r.included ? rail ?? "transparent" : "transparent" }} />
         <span className="flex flex-1 min-w-0 flex-col">
@@ -755,6 +918,11 @@ export function TaskReviewSheet({
               section's header already says it lives on the item page, and the
               missing bell says the rest (owner, #228 review). */}
           {notificationsBlocked && canRing(r) && <RemindersOff className="mt-px" />}
+          {/* D4: the cadence on this row is the usual one for this kind of
+              appliance, not the manual's — said for as long as it still is. */}
+          {r.included && r.typical && r.schedule === r.typical.schedule && r.intervalDays === r.typical.intervalDays && (
+            <span className="text-[0.75rem] font-medium text-muted-foreground mt-px">Typical for {r.typical.kindLabel}</span>
+          )}
         </span>
 
         {r.included && kindSaysSomething && (
@@ -801,6 +969,14 @@ export function TaskReviewSheet({
           {r.included ? <XIcon className="size-[13px]" aria-hidden /> : <Undo2Icon className="size-[13px]" aria-hidden />}
         </span>
       </button>
+    )
+    if (!ask) return rowButton
+    return (
+      <div key={r.id} className="mb-1.5 rounded-xl border border-border bg-card transition-colors hover:border-primary">
+        {rowButton}
+        {/* Inset to the title: the 12px row padding, the 3px rail and its 8px gap. */}
+        {replacePanel(r, ask, "pb-3 pl-[23px] pr-3")}
+      </div>
     )
   }
 
@@ -1017,6 +1193,21 @@ export function TaskReviewSheet({
                             {setupOpen ? "Already set up? Hide them" : `Show ${items.length} setup step${items.length === 1 ? "" : "s"}`}
                           </button>
                         )}
+                        {/* D4: the same door for Cleaning and Usage, on a fresh read
+                            that has upkeep to decide. Their sub-lines already
+                            say where they live, so the closed state adds no
+                            sentence of its own. */}
+                        {tucks(bucket) && items.length > 0 && (
+                          <button type="button" aria-expanded={tuckOpen(bucket)}
+                            onClick={() => (bucket === "cleaning" ? setCleaningOpen : setUsageOpen)((v) => !v)}
+                            className="hit-44 rounded-full border border-border px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+                            {tuckOpen(bucket)
+                              ? "Hide them"
+                              : bucket === "cleaning"
+                                ? `Show ${items.length} cleaning job${items.length === 1 ? "" : "s"}`
+                                : `Show ${items.length} tip${items.length === 1 ? "" : "s"}`}
+                          </button>
+                        )}
                         <span className="ml-auto text-[0.78125rem] font-mono font-bold text-muted-foreground tabular-nums">{items.length}</span>
                       </div>
                       <div className="text-[0.75rem] text-muted-foreground mt-0.5 pl-[13px]">{copy.sub}</div>
@@ -1025,9 +1216,29 @@ export function TaskReviewSheet({
                       <div className="text-[0.75rem] text-muted-foreground pl-6 pb-1">
                         Tucked away — they&rsquo;ll be on the item page if you ever need them.
                       </div>
-                    ) : items.length === 0
+                    ) : tucks(bucket) && !tuckOpen(bucket) && items.length > 0
+                      ? null
+                      : items.length === 0
                       ? <div className="text-[0.75rem] text-muted-foreground pl-6 pb-1">{copy.empty}</div>
                       : items.map((r) => (expandedId === r.id ? <div key={r.id}>{expandedCard(r)}</div> : collapsedRow(r)))}
+                    {/* D4: the level is named where it acted, with the way to
+                        change it. A line under the section, never inside a row:
+                        a link in a row was the mis-tap that left the review
+                        (owner, in the review of PR 228). */}
+                    {bucket === "maintenance" && taskLevel && items.length > 0 && (
+                      <div className="text-[0.75rem] text-muted-foreground pl-[13px] pt-0.5 pb-1">
+                        Task level: <b className="font-bold text-foreground">{TASK_LEVEL_COPY[taskLevel].label}</b>
+                        {onChangeTaskLevel && (
+                          <>
+                            {" \u00b7 "}
+                            <button type="button" onClick={onChangeTaskLevel}
+                              className="hit-44 font-bold" style={{ color: "var(--hh-teal)" }}>
+                              Change
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -1157,7 +1368,7 @@ function LastDoneControl({ row, patch }: { row: ReviewRow; patch: (id: string, n
         className={`hit-44 rounded-full border px-2.5 py-1.5 text-[0.75rem] font-semibold ${
           open ? "border-[var(--hh-teal-fill)] bg-[var(--hh-teal-fill)] text-primary-foreground" : "border-border bg-background text-muted-foreground"}`}
       >
-        {open ? "✓ " : ""}I&rsquo;ve been doing this already
+        {open && <CheckIcon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />}I&rsquo;ve been doing this already
       </button>
       {open && (
         <div className="mt-2 flex items-center gap-2">

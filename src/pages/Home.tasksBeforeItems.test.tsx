@@ -7,12 +7,15 @@
  * invisible. Found walking the real flow on the emulator, 2026-11-18.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 
 const dash = vi.hoisted(() => ({ totalItems: 0, scheduledTaskCount: 2, upcoming: [] as unknown[] }))
 
+// Home's In a pinch reads providers (design/home-next.md); none saved here.
+vi.mock("@/hooks/useServiceProviders", () => ({ useServiceProviders: () => ({ providers: [], loading: false, loadFailed: false }) }))
 vi.mock("@/modules/care", () => ({
+  getHomeNotes: vi.fn(async () => ({ data: [], error: null })),
   markTaskInstanceDone: vi.fn(), snoozeTaskInstance: vi.fn(), unsnoozeTaskInstance: vi.fn(), previewNextDue: vi.fn(async () => null),
 }))
 vi.mock("@/lib/useDashboard", () => ({
@@ -34,10 +37,18 @@ vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentia
 vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/LevelUnlockBanner", () => ({ LevelUnlockBanner: () => null }))
 vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => <div data-testid="push-nudge" /> }))
-vi.mock("@/components/dashboard/ProfileCompletionBanner", () => ({ ProfileCompletionBanner: () => <div data-testid="profile-banner" /> }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
+// The card's own states are WhatsInYourHomeCard.test.tsx's; here, only whether Home places it and honours its pin.
+vi.mock("@/components/home/WhatsInYourHomeCard", () => ({
+  WhatsInYourHomeCard: ({ onEngaged, onFinished }: { onEngaged: () => void; onFinished: () => void }) => (
+    <div data-testid="empty-home-card">
+      <button type="button" onClick={onEngaged}>stub: engaged</button>
+      <button type="button" onClick={onFinished}>stub: finished</button>
+    </div>
+  ),
+}))
+
 // The card's own states are NextStepCard.test.tsx's; here, only whether Home places it.
 vi.mock("@/components/home/NextStepCard", () => ({
   NextStepCard: ({ totalItems }: { totalItems: number }) => <div data-testid="next-step-card" data-items={totalItems} />,
@@ -64,11 +75,13 @@ beforeEach(() => {
 })
 
 describe("Home — tasks before any item", () => {
-  it("shows This week's tasks, not the set-up hero", () => {
+  it("shows the week's first task as Next up, not the set-up hero; the rest are one tap away in Tasks", () => {
     renderHome()
     expect(screen.queryByText("Let's set up your home")).toBeNull()
-    expect(screen.getAllByText("Test smoke and CO alarms").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("Check the water heater's quake straps").length).toBeGreaterThan(0)
+    // Home, next (design/home-next.md): ONE task on Home; the week lives in Tasks.
+    expect(screen.getAllByTestId("next-up-title")[0]).toHaveTextContent("Test smoke and CO alarms")
+    expect(screen.queryByText("Check the water heater's quake straps")).toBeNull()
+    expect(screen.getAllByRole("link", { name: /1 more this week/ })[0]).toHaveAttribute("href", "/maintenance")
   })
 
   it("offers one next step under the list (design/day-one-home.md)", () => {
@@ -80,16 +93,53 @@ describe("Home — tasks before any item", () => {
 
   it("the next step is the only one: no profile banner, no push nudge beside it", () => {
     renderHome()
-    expect(screen.queryByTestId("profile-banner")).toBeNull()
+    expect(screen.queryByText("Finish your home profile")).toBeNull()
     expect(screen.queryByTestId("push-nudge")).toBeNull()
   })
 
-  it("a home with nothing at all is still new: the hero, and no label card", () => {
+  it("a home with nothing at all is still new: What's in your home?, and no label card (before-friends mock 1)", () => {
     dash.scheduledTaskCount = 0
     dash.upcoming = []
     renderHome()
-    expect(screen.getByText("Let's set up your home")).toBeInTheDocument()
+    expect(screen.getByTestId("empty-home-card")).toBeInTheDocument()
+    // Not rendered at all (toHaveCount(0) in the e2e walk): the old hero, its
+    // button, the monthly card (decision 5), the label card, and the week.
+    expect(screen.queryByText("Let's set up your home")).toBeNull()
+    expect(screen.queryByText("Add your first item")).toBeNull()
+    expect(screen.queryByText("This month at your home")).toBeNull()
     expect(screen.queryByTestId("next-step-card")).toBeNull()
+    expect(screen.queryByTestId("next-up-title")).toBeNull()
+  })
+
+  it("the pin: once she has engaged, a refresh that finds her first item keeps the card; Done hands Home back", () => {
+    dash.scheduledTaskCount = 0
+    dash.upcoming = []
+    const { rerender } = renderHome()
+    fireEvent.click(screen.getByRole("button", { name: "stub: engaged" }))
+    // Her first Add lands: Home's refresh now says one item and one task.
+    dash.totalItems = 1
+    dash.scheduledTaskCount = 1
+    dash.upcoming = [task("ti-1", "Clean the dishwasher filter", "critical")]
+    rerender(<MemoryRouter><Home /></MemoryRouter>)
+    expect(screen.getByTestId("empty-home-card")).toBeInTheDocument()
+    expect(screen.queryByTestId("next-up-title")).toBeNull()
+    expect(screen.queryByText("Finish your home profile")).toBeNull()
+    expect(screen.queryByTestId("push-nudge")).toBeNull()
+    // Done: the pin lets go, and the normal Home renders.
+    fireEvent.click(screen.getByRole("button", { name: "stub: finished" }))
+    expect(screen.queryByTestId("empty-home-card")).toBeNull()
+    expect(screen.getAllByTestId("next-up-title")[0]).toHaveTextContent("Clean the dishwasher filter")
+  })
+
+  it("without the pin, a home that is no longer empty is the normal Home", () => {
+    dash.scheduledTaskCount = 0
+    dash.upcoming = []
+    const { rerender } = renderHome()
+    expect(screen.getByTestId("empty-home-card")).toBeInTheDocument()
+    dash.scheduledTaskCount = 2
+    dash.upcoming = [task("ti-1", "Test smoke and CO alarms", "critical")]
+    rerender(<MemoryRouter><Home /></MemoryRouter>)
+    expect(screen.queryByTestId("empty-home-card")).toBeNull()
   })
 
   it("an early home keeps the card; three items retire it", () => {

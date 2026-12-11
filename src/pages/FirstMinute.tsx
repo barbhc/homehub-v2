@@ -1,62 +1,361 @@
 /**
- * The first minute, steps 2 and 3 (D8, design/first-minute-onboarding.md;
- * approved mock https://claude.ai/artifact/2VnY3jhXgB2ALEVkB8CzQC).
+ * The first minute (D8, design/first-minute-onboarding.md), before any account
+ * (design/account-after-list.md; approved mock PBDvYh7MXrHZzibneCCRUH).
  *
+ *   1. Where's home? — a zip, or Skip.
  *   2. What your area means for upkeep — only the zip facts that change this
  *      month's list, each with its source and a one-tap "Not true here" with
  *      Undo; then the home type.
- *   3. Worth doing this month — at most three rows and two questions. NOTHING
- *      is saved until Add (the zip and home type, written on the way here,
- *      are kept by "Not now").
+ *   3. Worth doing this month — at most three rows and two questions.
  *
- * Step 1 (the zip) is HomeOnboarding, which creates the home.
+ * NOTHING is written to the database on the way. Every step writes to the
+ * on-device draft (firstMinuteDraft.ts). "Add N tasks" or "Not now" asks for an
+ * account if there isn't one ("Keep your list"), then the home, its profile
+ * and the picked tasks are saved together (firstMinuteCommit.ts).
+ *
+ * The same three screens also run for a signed-in person's EXISTING home, from
+ * Home's "Add your zip" row (ZipForHome, below; seventeen fixes mock m5): the
+ * home type is skipped when the home has one, the list offers only what the
+ * zip brings that the home doesn't have, and the answers go onto that home.
  */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
+import { useSWRConfig } from "swr"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { useCurrentHome, useHomeProfile } from "@/modules/home"
-import { upsertHomeProfile, type HomeProfile, type HomeType } from "@/modules/home/services/homeProfileService"
-import { lookupZipArea, toHomeArea } from "@/modules/home/services/zipAreaService"
+import { KeepListSheet, type KeepSheetView } from "@/components/onboarding/KeepListSheet"
+import { APPLE_REDIRECT_ERROR_EVENT, takeAppleRedirectError, useAuth } from "@/modules/auth"
+import { useCurrentHome } from "@/modules/home"
+import type { HomeProfile, HomeType, Climate } from "@/modules/home/services/homeProfileService"
+import { lookupZipArea, toHomeArea, type ZipLookup } from "@/modules/home/services/zipAreaService"
+import {
+  EMPTY_DRAFT, clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
+  type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Step, type WhyNot,
+} from "@/modules/home/services/firstMinuteDraft"
+import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
 import { OnboardingSteps, OptionRow } from "@/modules/home/components/onboardingParts"
-import { HOME_TYPE_OPTIONS, buildingHandlesByDefault } from "@/modules/home/components/onboardingOptions"
-import { FactRow, HAZARD_TITLE, type AreaHazard } from "@/modules/home/components/areaFacts"
-import { addLibraryTask } from "@/modules/care/services/careSuggestionService"
-import { firstDueDates, firstList, type FirstListInput, type FirstListRow, type LeftOffReason } from "../../shared/care/firstList"
+import { CLIMATE_OPTIONS, HOME_TYPE_OPTIONS, buildingHandlesByDefault, freezeRiskFor } from "@/modules/home/components/onboardingOptions"
+import { FactRow, HAZARD_TITLE } from "@/modules/home/components/areaFacts"
+import { firstDueDates, firstList, type FirstListRow, type LeftOffReason } from "../../shared/care/firstList"
 import { coldestNightF, type ZipArea } from "../../shared/area/zipArea"
-import type { CareFacts } from "../../shared/care/library"
+import type { CareFacts, ExistingTask } from "../../shared/care/library"
 import { localToday } from "../../shared/dates/calendar"
 import { track } from "@/lib/analytics"
+import { listInput, NO_CORRECTIONS, type Corrections } from "@/lib/firstListInput"
 import { cn } from "@/lib/utils"
 
 const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const TYPE_WORD: Record<HomeType, string> = { house: "House", condo: "Condo", townhouse: "Townhouse", apartment: "Apartment", other: "Home" }
 const CADENCE: Record<string, string> = { weekly: "Weekly", monthly: "Monthly", quarterly: "Every 3 months", semiannual: "Twice a year", annual: "Yearly" }
-type Hazard = AreaHazard
+const H1 = "text-[1.75rem] leading-[2.125rem] font-display font-bold tracking-[-0.01em]"
 
 const thisMonth = () => Number(localToday().slice(5, 7))
+const tasksWord = (n: number) => `${n} task${n === 1 ? "" : "s"}`
+const theseTasks = (n: number) => (n === 1 ? "this task" : `these ${n} tasks`)
+
+/** The draft's fields read as a profile, for the steps and the list maths that take one. */
+function asProfile(p: DraftProfile): HomeProfile {
+  return {
+    home_id: "", task_level: null, task_level_hidden: 0, home_type: p.home_type ?? null, ownership: null, ownership_duration: null,
+    top_concerns: [], preferred_mode: "unset", climate: p.climate ?? null, freeze_risk: p.freeze_risk ?? null, zip: p.zip ?? null,
+    area: p.area ?? null, climate_source: p.climate_source ?? null, care_facts: p.care_facts ?? {}, dismissed_care: p.dismissed_care ?? [],
+    winterizing_offer_answered_at: null, refresh_answered_month: null, completed_at: p.completed_at ?? null, created_at: "", updated_at: "",
+  }
+}
+
+/** The account ask, worded for what they are about to keep. */
+function askFor(pending: Pending, profile: DraftProfile, error: string | null): KeepSheetView {
+  if (pending.kind === "add") {
+    return { kind: "ask", title: "Keep your list", description: `Make a free account to save ${theseTasks(pending.tasks.length)}.`, error }
+  }
+  return profile.zip || profile.home_type
+    ? { kind: "ask", title: "Keep your area and home type", description: "Make a free account so they’re here next time.", error }
+    : { kind: "ask", title: "Save your home", description: "Make a free account to start your home.", error }
+}
+
+const savingTitle = (p: Pending) => (p.kind === "add" ? "Saving your list…" : "Saving your home…")
+/** After this long the saving sheet says so and can be closed; the save keeps going. */
+const SLOW_MS = 15_000
 
 export default function FirstMinute() {
-  const { home } = useCurrentHome()
-  const homeId = home?.home_id ?? null
-  const { profile, isLoading, error, refresh } = useHomeProfile(homeId)
+  const navigate = useNavigate()
+  const { user, loading: authLoading } = useAuth()
+  const { home, loading: homeLoading, refresh } = useCurrentHome()
+  const [draft, setDraft] = useState<FirstMinuteDraft>(startingDraft)
+  const draftRef = useRef(draft)
+  const done = useRef(false)
+  const running = useRef(false)
+  const [sheet, setSheet] = useState<KeepSheetView | null>(null)
+  const [existingHomeId, setExistingHomeId] = useState<string | null>(null)
+  // A failed Apple redirect reports on the return load, usually after this
+  // screen has rendered: read it now, and again when AuthProvider stashes it.
+  const [redirectError, setRedirectError] = useState(takeAppleRedirectError)
+  useEffect(() => {
+    const onError = () => setRedirectError(takeAppleRedirectError())
+    window.addEventListener(APPLE_REDIRECT_ERROR_EVENT, onError)
+    return () => window.removeEventListener(APPLE_REDIRECT_ERROR_EVENT, onError)
+  }, [])
 
-  if (!homeId) return <Navigate to="/" replace />
-  if (isLoading && !profile) {
+  useEffect(() => {
+    draftRef.current = draft
+    if (!done.current) saveDraft(draft)
+  }, [draft])
+
+  const update = useCallback((fn: (d: FirstMinuteDraft) => FirstMinuteDraft) => setDraft(fn), [])
+
+  const finish = useCallback(async (homeId: string | null) => {
+    done.current = true
+    clearDraft()
+    setDraft(EMPTY_DRAFT)
+    setSheet(null)
+    await refresh(homeId ?? undefined)
+    navigate("/home", { replace: true })
+  }, [refresh, navigate])
+
+  const runSave = useCallback(async (pending: Pending, intoExisting?: string) => {
+    if (!user || running.current) return
+    running.current = true
+    setSheet({ kind: "saving", title: savingTitle(pending) })
+    const d = draftRef.current
+    const tasks = pending.kind === "add" ? pending.tasks : []
+    const save = intoExisting
+      ? addToExistingHome(intoExisting, tasks, d.addedKeys)
+      : commitFirstMinute({ userId: user.id, patch: pending.patch, tasks, createdHomeId: d.createdHomeId, addedKeys: d.addedKeys })
+    // A write that stalls offline never rejects. Say so and let them close the
+    // sheet; the save keeps going and still lands them on Home when it finishes.
+    const slow = window.setTimeout(() => {
+      setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v))
+    }, SLOW_MS)
+    const r = await save
+    window.clearTimeout(slow)
+    running.current = false
+    if (r.kind === "saved") {
+      if (pending.kind === "add") track("first_list_added", { count: r.addedKeys.length, keys: r.addedKeys.join(",") })
+      await finish(r.homeId)
+      return
+    }
+    if (r.kind === "existing") {
+      // Nothing to add ("Not now"): the home they already have is where they go.
+      if (tasks.length === 0) { await finish(r.homeId); return }
+      setExistingHomeId(r.homeId)
+      setSheet({ kind: "existing", homeName: r.homeName, count: tasks.length })
+      return
+    }
+    update((x) => ({ ...x, createdHomeId: r.createdHomeId, addedKeys: r.addedKeys }))
+    setSheet({ kind: "error", message: r.message })
+  }, [user, finish, update])
+
+  // The account just appeared with a save waiting (signed in from the sheet, or
+  // back from Apple's redirect): run it. Once per sign-in; Try again is manual.
+  const autoRan = useRef<string | null>(null)
+  useEffect(() => {
+    if (!user || !draft.pending || running.current || autoRan.current === user.id) return
+    autoRan.current = user.id
+    void runSave(draft.pending)
+  }, [user, draft.pending, runSave])
+
+  /** Add / Not now: keep what they asked for; save now if there's an account. */
+  const request = (pending: Pending) => {
+    markSaveAsked()
+    update((d) => ({ ...d, pending }))
+    if (user) {
+      autoRan.current = user.id
+      void runSave(pending)
+    }
+  }
+
+  const closeSheet = () => {
+    // A save still running (the slow case) keeps going; only the sheet goes.
+    if (running.current) { setSheet(null); return }
+    // Closing "You already have a home" is "Don't add".
+    if (sheet?.kind === "existing") { void finish(existingHomeId); return }
+    clearSaveAsked()
+    setSheet(null)
+    update((d) => ({ ...d, pending: null }))
+  }
+
+  if (authLoading || (user && homeLoading && !draft.pending)) {
     return <div className="min-h-screen bg-background" aria-busy="true" aria-label="Loading" />
   }
-  if (error && !profile) {
+  // Someone with a home has nothing to set up — unless they just signed in
+  // from the sheet and their list is waiting, or a save made the home and then
+  // failed (Home would be empty; the list and Try again are here).
+  if (user && home && !draft.pending && !draft.createdHomeId) return <Navigate to="/home" replace />
+
+  const view = sheet ?? (draft.pending && !user ? askFor(draft.pending, draft.profile, redirectError) : null)
+
+  return (
+    <>
+      <Flow draft={draft} update={update} onRequest={request} />
+      <KeepListSheet view={view}
+        onClose={closeSheet}
+        onRetry={() => { if (draftRef.current.pending) void runSave(draftRef.current.pending) }}
+        onAddToExisting={() => { if (draftRef.current.pending && existingHomeId) void runSave(draftRef.current.pending, existingHomeId) }}
+        onSkipExisting={() => void finish(existingHomeId)}
+      />
+    </>
+  )
+}
+
+// ── an existing home's zip ────────────────────────────────────────────────────
+
+/** The draft fields over a profile that was read: what the steps see. */
+function withPatch(p: HomeProfile, patch: DraftProfile): HomeProfile {
+  return {
+    ...p,
+    zip: patch.zip ?? p.zip,
+    climate: patch.climate ?? p.climate,
+    freeze_risk: patch.freeze_risk !== undefined ? patch.freeze_risk : p.freeze_risk,
+    climate_source: patch.climate_source ?? p.climate_source,
+    area: patch.area !== undefined ? patch.area : p.area,
+    home_type: p.home_type ?? patch.home_type ?? null,
+    care_facts: { ...p.care_facts, ...(patch.care_facts ?? {}) },
+    dismissed_care: patch.dismissed_care ?? p.dismissed_care,
+    completed_at: p.completed_at ?? patch.completed_at ?? null,
+  }
+}
+
+/**
+ * Every key this month's list would offer the home WITHOUT a zip — so the
+ * zip's list can leave them out. The list holds at most three, so it is read
+ * again with each round left out until it has nothing more to give.
+ */
+function keysWithoutZip(p: HomeProfile, existing: ExistingTask[]): string[] {
+  const out: string[] = []
+  const input = listInput(p, p.home_type, NO_CORRECTIONS, {})
+  for (let i = 0; i < 20; i++) {
+    const rows = firstList({ ...input, existing, dismissed: [...p.dismissed_care, ...out], fillers: false }).rows
+    if (rows.length === 0) break
+    out.push(...rows.map((r) => r.entry.key))
+  }
+  return out
+}
+
+type ZipStage = "zip" | "area" | "list"
+
+/**
+ * Home's "Add your zip" (seventeen fixes, mock m5; owner-approved 2026-11-25):
+ * the first minute's zip, area and list screens for a signed-in person's
+ * EXISTING home. It updates that home's profile and adds only the tasks she
+ * picks; it never creates a home and never asks for an account.
+ *
+ *   1. Where's home? — Not now goes back to Home with nothing written.
+ *   2. What your area means — with "Not true here". The home-type question is
+ *      skipped when the home already has a type, and the step itself when
+ *      there is then nothing to show.
+ *   3. Worth doing this month — only tasks the zip brings that the home
+ *      doesn't already have (its tasks, and what it turned down, are left
+ *      out). Nothing is added until Add; Not now still keeps the zip.
+ *   4. Back to Home, where the row is gone (the zip is on the profile).
+ *
+ * Every failed read and write is said on screen.
+ */
+export function ZipForHome() {
+  const navigate = useNavigate()
+  const { home } = useCurrentHome()
+  const homeId = home?.home_id ?? null
+  const { mutate } = useSWRConfig()
+  const [read, setRead] = useState<{ homeId: string; data: HomeForZip } | { homeId: string; error: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [stage, setStage] = useState<ZipStage>("zip")
+  const [patch, setPatch] = useState<DraftProfile>({})
+  const [list, setList] = useState<DraftList | null>(null)
+  const [sheet, setSheet] = useState<KeepSheetView | null>(null)
+  const pendingRef = useRef<Pending | null>(null)
+  const addedRef = useRef<string[]>([])
+  const running = useRef(false)
+
+  useEffect(() => {
+    if (!homeId) return
+    let cancelled = false
+    void readHomeForZip(homeId).then((r) => {
+      if (cancelled) return
+      if (r.error !== null) console.warn(`[add zip] could not read home ${homeId}:`, r.error)
+      setRead(r.error !== null ? { homeId, error: r.error } : { homeId, data: r.data })
+    })
+    return () => { cancelled = true }
+  }, [homeId, attempt])
+
+  const loaded = read && read.homeId === homeId && "data" in read ? read.data : null
+  const exclude = useMemo(() => (loaded ? keysWithoutZip(loaded.profile, loaded.existing) : []), [loaded])
+  const forHome = useMemo(() => (loaded ? { existing: loaded.existing, exclude } : undefined), [loaded, exclude])
+  const profile = useMemo(() => (loaded ? withPatch(loaded.profile, patch) : null), [loaded, patch])
+
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [stage])
+
+  const save = useCallback(async (pending: Pending) => {
+    if (!homeId || !loaded || running.current) return
+    running.current = true
+    pendingRef.current = pending
+    setSheet({ kind: "saving", title: pending.kind === "add" ? "Saving your list…" : "Saving your zip…" })
+    const tasks = pending.kind === "add" ? pending.tasks : []
+    const r = await saveZipToHome(homeId, loaded.profile, pending.patch, tasks, addedRef.current)
+    running.current = false
+    if (r.kind === "saved") {
+      if (pending.kind === "add") track("first_list_added", { count: r.addedKeys.length, keys: r.addedKeys.join(","), source: "zip_row" })
+      // Home reads the profile through SWR; refresh it so the row is gone on arrival.
+      await mutate(`home_profile:${homeId}`)
+      navigate("/home", { replace: true })
+      return
+    }
+    if (r.kind === "failed") addedRef.current = r.addedKeys
+    setSheet({ kind: "error", message: r.kind === "failed" ? r.message : "Couldn't save your zip. Try again." })
+  }, [homeId, loaded, mutate, navigate])
+
+  if (!homeId || !read || read.homeId !== homeId) {
+    return <div className="min-h-screen bg-background" aria-busy="true" aria-label="Loading" />
+  }
+  if (!loaded || !profile) {
     return (
       <Shell>
-        <h1 className="mb-2 text-2xl font-display font-normal">Couldn&apos;t load your home</h1>
-        <p className="mb-6 text-muted-foreground">Check your connection and try again.</p>
-        <Button onClick={() => void refresh()}>Try again</Button>
+        <h1 className={cn(H1, "mb-2")}>Couldn&apos;t load your home</h1>
+        <p role="alert" className="mb-6 text-muted-foreground">Check your connection and try again.</p>
+        <Button className="h-12 w-full text-base" onClick={() => { setRead(null); setAttempt((n) => n + 1) }}>Try again</Button>
+        <button type="button" onClick={() => navigate("/home")} className="mt-1 block min-h-11 w-full text-center font-medium text-muted-foreground">Back to Home</button>
       </Shell>
     )
   }
-  return <Flow homeId={homeId} profile={profile} onSaved={() => void refresh()} />
+
+  const toArea = (zipPatch: DraftProfile) => {
+    setPatch(zipPatch)
+    const next = withPatch(loaded.profile, zipPatch)
+    const facts = areaFacts(next)
+    // Nothing to ask on step 2: the home has a type and the area changes nothing shown.
+    if (next.home_type && !facts.showFreeze && facts.hazards.length === 0) {
+      setPatch({ ...zipPatch, completed_at: new Date().toISOString() })
+      setStage("list")
+      return
+    }
+    setStage("area")
+  }
+
+  let body: React.ReactNode
+  if (stage === "zip") {
+    body = <ZipStep skipLabel="Not now" onDone={(p) => (p ? toArea(p) : navigate("/home"))} />
+  } else if (stage === "area") {
+    body = <AreaStep profile={profile} askType={!loaded.profile.home_type} onSaved={(p) => { setPatch((x) => ({ ...x, ...p })); setStage("list") }} />
+  } else {
+    body = (
+      <ListStep profile={profile} draftProfile={patch} saved={list} onChange={setList}
+        onAddZip={() => setStage("zip")} onRequest={(p) => void save(p)} forHome={forHome} />
+    )
+  }
+
+  return (
+    <>
+      {body}
+      <KeepListSheet view={sheet}
+        onClose={() => { if (!running.current) setSheet(null) }}
+        onRetry={() => { if (pendingRef.current) void save(pendingRef.current) }}
+        onAddToExisting={() => setSheet(null)}
+        onSkipExisting={() => setSheet(null)}
+      />
+    </>
+  )
 }
 
 function Shell({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
@@ -64,7 +363,7 @@ function Shell({ children, footer }: { children: React.ReactNode; footer?: React
     <div className="min-h-screen bg-background">
       <div className={cn("mx-auto w-full max-w-md px-6 pt-10", footer ? "pb-48" : "pb-10")}>{children}</div>
       {footer && (
-        <div className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
+        <div data-duo-span="" className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
           <div className="mx-auto w-full max-w-md px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">{footer}</div>
         </div>
       )}
@@ -72,62 +371,147 @@ function Shell({ children, footer }: { children: React.ReactNode; footer?: React
   )
 }
 
-type Step = "zip" | "area" | "list"
+type FlowProps = {
+  draft: FirstMinuteDraft
+  update: (fn: (d: FirstMinuteDraft) => FirstMinuteDraft) => void
+  onRequest: (p: Pending) => void
+}
 
-function Flow({ homeId, profile, onSaved }: { homeId: string; profile: HomeProfile | null; onSaved: () => void }) {
-  const navigate = useNavigate()
-  // Where to start: a zip → its facts; a climate answer (unknown zip) → home type; nothing (skipped) → the list.
-  const [step, setStep] = useState<Step>(profile?.zip || profile?.climate ? "area" : "list")
-  const [p, setP] = useState<HomeProfile | null>(profile)
+function Flow({ draft, update, onRequest }: FlowProps) {
+  const step = draft.step
+  const profile = useMemo(() => asProfile(draft.profile), [draft.profile])
   // Each step starts at its top: the list would otherwise open where step 2 was scrolled to.
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [step])
 
-  const done = () => navigate("/home", { replace: true })
+  const go = (next: Step, patch: DraftProfile = {}) =>
+    update((d) => ({ ...d, step: next, profile: { ...d.profile, ...patch } }))
 
-  if (step === "zip") {
-    return (
-      <AddZip homeId={homeId} onBack={() => setStep("list")}
-        onSaved={(next) => { setP(next); onSaved(); setStep("area") }} />
-    )
+  if (step === "zip") return <ZipStep onDone={(patch) => go(patch ? "area" : "list", patch ?? {})} />
+  if (step === "addzip") return <AddZip onBack={() => go("list")} onSaved={(patch) => go("area", patch)} />
+  if (step === "area") return <AreaStep profile={profile} onSaved={(patch) => go("list", patch)} />
+  return (
+    <ListStep profile={profile} draftProfile={draft.profile} saved={draft.list}
+      onChange={(list) => update((d) => ({ ...d, list }))}
+      onAddZip={() => go("addzip")} onRequest={onRequest} />
+  )
+}
+
+// ── step 1 ────────────────────────────────────────────────────────────────────
+
+/**
+ * A zip, or Skip. Only the zip is asked — never a street address, never device
+ * location (must-be-true 1) — and it is looked up in a table on the device (2).
+ * `onDone(null)` is Skip.
+ */
+function ZipStep({ onDone, skipLabel = "Skip for now" }: { onDone: (patch: DraftProfile | null) => void; skipLabel?: string }) {
+  const [zip, setZip] = useState("")
+  const [lookup, setLookup] = useState<ZipLookup | null>(null)
+  const [climate, setClimate] = useState<Climate | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [tableFailed, setTableFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const unknown = lookup?.kind === "unknown"
+
+  async function handleContinue(e: React.FormEvent) {
+    e.preventDefault()
+    if (busy) return
+    if (unknown) {
+      if (!climate) return
+      track("onboarding_zip_entered", { known: false })
+      onDone({ climate, freeze_risk: freezeRiskFor(climate), climate_source: "owner" })
+      return
+    }
+    setBusy(true)
+    let found: ZipLookup
+    try {
+      found = await lookupZipArea(zip)
+      setTableFailed(false)
+    } catch (err) {
+      console.warn("[first minute] the zip table did not load:", err instanceof Error ? err.message : err)
+      setTableFailed(true)
+      setBusy(false)
+      return
+    }
+    setBusy(false)
+    setLookup(found)
+    if (found.kind === "invalid") {
+      setError("Enter the five digits of your zip code.")
+      return
+    }
+    if (found.kind === "unknown") return // the climate choices take over
+    const a = found.area
+    track("onboarding_zip_entered", { known: true })
+    onDone({ zip: a.zip, climate: a.climate, freeze_risk: a.freezeRisk, climate_source: "zip", area: toHomeArea(a) })
   }
-  if (step === "area") {
-    return (
-      <AreaStep homeId={homeId} profile={p}
-        onSaved={(next) => { setP(next); onSaved(); setStep("list") }} />
-    )
-  }
-  return <ListStep homeId={homeId} profile={p} onAddZip={() => setStep("zip")} onDone={done} />
+
+  return (
+    <Shell>
+      <OnboardingSteps step={1} />
+      <h1 className={cn(H1, "mb-2")}>Where&apos;s home?</h1>
+      <p className="mb-6 text-muted-foreground">A house in Minneapolis needs different care than one in Miami. Your zip tells Homehub your winters, your storm season and what homes near you usually need.</p>
+      <form onSubmit={(e) => void handleContinue(e)} className="space-y-5">
+        <div>
+          <label className="mb-1.5 block text-sm font-medium" htmlFor="onboarding-zip">Zip code</label>
+          <Input
+            id="onboarding-zip"
+            inputMode="numeric"
+            autoComplete="postal-code"
+            maxLength={5}
+            value={zip}
+            onChange={(e) => {
+              setZip(e.target.value.replace(/\D/g, "").slice(0, 5))
+              if (lookup) setLookup(null)
+              setClimate(null)
+              setError(null)
+            }}
+            aria-invalid={unknown || undefined}
+            aria-describedby="onboarding-zip-note"
+            className={cn("h-12 text-xl font-semibold tracking-[0.2em]", unknown && "border-[var(--hh-clay)]")}
+          />
+          {unknown ? (
+            <p id="onboarding-zip-note" role="alert" className="mt-1.5 text-sm font-medium" style={{ color: "var(--hh-clay-ink)" }}>
+              We don’t have {zip}. Pick your climate instead.
+            </p>
+          ) : (
+            <p id="onboarding-zip-note" className="mt-1.5 text-sm text-muted-foreground">Just the zip. Never your street.</p>
+          )}
+        </div>
+
+        {unknown && (
+          <div className="space-y-2" role="radiogroup" aria-label="Climate">
+            {CLIMATE_OPTIONS.map((o) => (
+              <OptionRow key={o.value} role="radio" selected={climate === o.value} ariaChecked={climate === o.value}
+                onClick={() => setClimate(o.value)} label={o.label} hint={o.hint} />
+            ))}
+          </div>
+        )}
+
+        {tableFailed && (
+          <div role="alert" className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "var(--hh-line)", background: "var(--hh-surface)" }}>
+            Couldn&apos;t load area data. Try again, or skip for now.
+          </div>
+        )}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
+        <Button type="submit" className="h-12 w-full text-base" disabled={busy || (unknown ? !climate : zip.length !== 5)}>
+          {tableFailed ? "Try again" : "Continue"}
+        </Button>
+        <button type="button" onClick={() => onDone(null)} disabled={busy}
+          className="block min-h-11 w-full text-center text-[0.9375rem] font-medium text-muted-foreground">
+          {skipLabel}
+        </button>
+      </form>
+    </Shell>
+  )
 }
 
 // ── step 2 ────────────────────────────────────────────────────────────────────
 
-interface Corrections { freeze: boolean | null; hazardsOff: Hazard[] }
-
 /** The list for a home type, with the corrections applied — used to decide which facts matter. */
 function listFor(profile: HomeProfile | null, homeType: HomeType | null, c: Corrections) {
   return firstList(listInput(profile, homeType, c, {}))
-}
-
-function listInput(profile: HomeProfile | null, homeType: HomeType | null, c: Corrections, answers: CareFacts): FirstListInput {
-  const facts: CareFacts = { ...(profile?.care_facts ?? {}), ...answers }
-  if (buildingHandlesByDefault(homeType) && facts.building_handles_exterior === undefined) facts.building_handles_exterior = true
-  const freeze = c.freeze ?? profile?.freeze_risk ?? null
-  return {
-    month: thisMonth(),
-    climate: profile?.climate ?? null,
-    freezeRisk: freeze,
-    homeType,
-    hazards: (profile?.area?.hazards ?? []).filter((h) => !c.hazardsOff.includes(h)),
-    facts,
-    derived: {
-      freezeRisk: c.freeze === null && profile?.climate_source === "zip",
-      buildingHandlesExterior: buildingHandlesByDefault(homeType) && profile?.care_facts?.building_handles_exterior === undefined,
-    },
-    hasArea: !!profile?.area,
-    observesDst: profile?.area?.observesDst ?? null,
-  }
 }
 
 const sig = (l: ReturnType<typeof firstList>) => JSON.stringify([l.rows.map((r) => r.entry.key), l.leftOff.map((x) => x.reason)])
@@ -138,24 +522,31 @@ function factMatters(profile: HomeProfile | null, flip: Partial<Corrections>): b
   return HOME_TYPE_OPTIONS.some(({ value }) => sig(listFor(profile, value, base)) !== sig(listFor(profile, value, { ...base, ...flip })))
 }
 
-function AreaStep({ homeId, profile, onSaved }: { homeId: string; profile: HomeProfile | null; onSaved: (p: HomeProfile) => void }) {
-  const area = profile?.area ?? null
-  const [homeType, setHomeType] = useState<HomeType | null>(profile?.home_type ?? null)
-  const [c, setC] = useState<Corrections>({ freeze: null, hazardsOff: [] })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const derivedFreeze = profile?.freeze_risk ?? null
+/** The area facts step 2 shows: only those that change this month's list. */
+function areaFacts(profile: HomeProfile) {
+  const area = profile.area
+  const derivedFreeze = profile.freeze_risk
   const showFreeze = !!area && derivedFreeze !== null && factMatters(profile, { freeze: !derivedFreeze })
   const hazards = (area?.hazards ?? []).filter((h) => factMatters(profile, { hazardsOff: [h] }))
+  return { showFreeze, hazards }
+}
+
+/** `askType` false: the home already has a type (an existing home's zip), so only the area is shown. */
+function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; onSaved: (patch: DraftProfile) => void; askType?: boolean }) {
+  const area = profile.area
+  const [homeType, setHomeType] = useState<HomeType | null>(profile.home_type)
+  const [c, setC] = useState<Corrections>({ freeze: null, hazardsOff: [] })
+
+  const derivedFreeze = profile.freeze_risk
+  const { showFreeze, hazards } = areaFacts(profile)
   const range = coldestNightF(area?.hardinessZone)
 
-  async function save() {
-    if (!homeType || saving) return
-    setSaving(true)
-    setError(null)
+  function save() {
+    if (!homeType) return
     const freezeChanged = c.freeze !== null && c.freeze !== derivedFreeze
-    const r = await upsertHomeProfile(homeId, {
+    if (freezeChanged) track("area_fact_corrected", { fact: "freeze" })
+    for (const h of c.hazardsOff) track("area_fact_corrected", { fact: h })
+    onSaved({
       home_type: homeType,
       ...(freezeChanged ? { freeze_risk: c.freeze, climate_source: "owner" as const } : {}),
       ...(area && c.hazardsOff.length
@@ -164,14 +555,6 @@ function AreaStep({ homeId, profile, onSaved }: { homeId: string; profile: HomeP
       // The zip and home type answer what the old five questions were for.
       completed_at: new Date().toISOString(),
     })
-    setSaving(false)
-    if (r.error || !r.data) {
-      setError("Couldn't save. Check your connection and try again.")
-      return
-    }
-    if (freezeChanged) track("area_fact_corrected", { fact: "freeze" })
-    for (const h of c.hazardsOff) track("area_fact_corrected", { fact: h })
-    onSaved(r.data)
   }
 
   return (
@@ -180,9 +563,9 @@ function AreaStep({ homeId, profile, onSaved }: { homeId: string; profile: HomeP
       {area && (
         <>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
-            {profile?.zip}{area.county ? ` · ${area.county}` : ""}
+            {profile.zip}{area.county ? ` · ${area.county}` : ""}
           </p>
-          <h1 className="mb-4 text-2xl font-display font-normal">What your area means for upkeep</h1>
+          <h1 className={cn(H1, "mb-4")}>What your area means for upkeep</h1>
           {(showFreeze || hazards.length > 0) && (
             <ul className="mb-8 divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }}>
               {showFreeze && (() => {
@@ -215,69 +598,63 @@ function AreaStep({ homeId, profile, onSaved }: { homeId: string; profile: HomeP
           )}
         </>
       )}
-      {!area && <h1 className="mb-6 text-2xl font-display font-normal">What kind of home?</h1>}
-      {area && <p className="mb-3 font-medium">A zip can&apos;t tell us this. What kind of home?</p>}
-      <div className="mb-8 space-y-2" role="radiogroup" aria-label="Home type">
-        {HOME_TYPE_OPTIONS.map((o) => (
-          <OptionRow key={o.value} role="radio" selected={homeType === o.value} ariaChecked={homeType === o.value}
-            onClick={() => setHomeType(o.value)} label={o.label} hint={o.hint} />
-        ))}
-      </div>
-      {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
-      <Button className="h-12 w-full text-base" disabled={!homeType || saving} onClick={() => void save()}>
-        {saving ? "Saving…" : "See this month"}
-      </Button>
+      {askType && (
+        <>
+          {!area && <h1 className={cn(H1, "mb-6")}>What kind of home?</h1>}
+          {area && <p className="mb-3 font-medium">A zip can&apos;t tell us this. What kind of home?</p>}
+          <div className="mb-8 space-y-2" role="radiogroup" aria-label="Home type">
+            {HOME_TYPE_OPTIONS.map((o) => (
+              <OptionRow key={o.value} role="radio" selected={homeType === o.value} ariaChecked={homeType === o.value}
+                onClick={() => setHomeType(o.value)} label={o.label} hint={o.hint} />
+            ))}
+          </div>
+        </>
+      )}
+      <Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>
     </Shell>
   )
 }
 
 // ── adding a zip from the skip path ───────────────────────────────────────────
 
-function AddZip({ homeId, onSaved, onBack }: { homeId: string; onSaved: (p: HomeProfile) => void; onBack: () => void }) {
+function AddZip({ onSaved, onBack }: { onSaved: (patch: DraftProfile) => void; onBack: () => void }) {
   const [zip, setZip] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [busy, setBusy] = useState(false)
   async function save(e: React.FormEvent) {
     e.preventDefault()
-    if (saving) return
+    if (busy) return
     setError(null)
-    setSaving(true)
+    setBusy(true)
     let area: ZipArea
     try {
       const found = await lookupZipArea(zip)
       if (found.kind !== "found") {
-        setSaving(false)
+        setBusy(false)
         setError(found.kind === "unknown" ? `We don’t have ${zip}. Skip it for now, or set your climate in Settings.` : "Enter the five digits of your zip code.")
         return
       }
       area = found.area
-    } catch {
-      setSaving(false)
+    } catch (err) {
+      console.warn("[first minute] the zip table did not load:", err instanceof Error ? err.message : err)
+      setBusy(false)
       setError("Couldn’t load area data. Try again.")
       return
     }
+    setBusy(false)
     track("onboarding_zip_entered", { known: true })
-    const r = await upsertHomeProfile(homeId, {
-      zip: area.zip, climate: area.climate, freeze_risk: area.freezeRisk, climate_source: "zip",
-      area: toHomeArea(area),
-    })
-    setSaving(false)
-    if (r.error || !r.data) {
-      setError("Couldn’t save your zip. Check your connection and try again.")
-      return
-    }
-    onSaved(r.data)
+    onSaved({ zip: area.zip, climate: area.climate, freeze_risk: area.freezeRisk, climate_source: "zip", area: toHomeArea(area) })
   }
   return (
     <Shell>
-      <h1 className="mb-2 text-2xl font-display font-normal">What&apos;s your zip code?</h1>
-      <p className="mb-6 text-muted-foreground">Only the zip, never your street. It stays in Homehub.</p>
-      <form onSubmit={save} className="space-y-5">
+      <h1 className={cn(H1, "mb-2")}>Where&apos;s home?</h1>
+      <p className="mb-6 text-muted-foreground">A house in Minneapolis needs different care than one in Miami. Your zip tells Homehub your winters, your storm season and what homes near you usually need. Just the zip. Never your street.</p>
+      <form onSubmit={(e) => void save(e)} className="space-y-5">
         <Input aria-label="Zip code" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={zip}
           onChange={(e) => { setZip(e.target.value.replace(/\D/g, "").slice(0, 5)); setError(null) }}
           className="h-12 text-xl font-semibold tracking-[0.2em]" />
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" className="h-12 w-full text-base" disabled={zip.length !== 5 || saving}>{saving ? "Saving…" : "Continue"}</Button>
+        <Button type="submit" className="h-12 w-full text-base" disabled={zip.length !== 5 || busy}>Continue</Button>
         <button type="button" onClick={onBack} className="block min-h-11 w-full text-center font-medium text-muted-foreground">Back</button>
       </form>
     </Shell>
@@ -286,23 +663,35 @@ function AddZip({ homeId, onSaved, onBack }: { homeId: string; onSaved: (p: Home
 
 // ── step 3 ────────────────────────────────────────────────────────────────────
 
-type Answer = "yes" | "no" | "unsure"
-type WhyNot = "building" | "none" | "recent" | "not_for_me"
+const freshList = (): DraftList => ({
+  month: thisMonth(), answers: {}, checked: {}, removed: {}, corrections: { freeze: null, hazardsOff: [] }, exteriorMine: false,
+})
 
-function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profile: HomeProfile | null; onAddZip: () => void; onDone: () => void }) {
-  const homeType = profile?.home_type ?? null
-  const [month, setMonth] = useState(thisMonth)
-  // "Change" under Not on your list: a correction like any other, saved on Add.
-  const [c, setC] = useState<Corrections>({ freeze: null, hazardsOff: [] })
-  const [exteriorMine, setExteriorMine] = useState(false)
-  const [answers, setAnswers] = useState<Record<string, Answer>>({})
-  const [checked, setChecked] = useState<Record<string, boolean>>({})
-  const [removed, setRemoved] = useState<Record<string, WhyNot | "skip">>({})
-  const [added, setAdded] = useState<string[]>([])
+type ListProps = {
+  profile: HomeProfile
+  draftProfile: DraftProfile
+  /** The choices from before a reload (Apple's redirect); last month's are not reused. */
+  saved: DraftList | null
+  onChange: (list: DraftList) => void
+  onAddZip: () => void
+  onRequest: (p: Pending) => void
+  /** An existing home's zip (ZipForHome): offer only what the zip brings that
+   *  the home doesn't have — its tasks and the keys to leave out. */
+  forHome?: { existing: ExistingTask[]; exclude: string[] }
+}
+
+function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest, forHome }: ListProps) {
+  const homeType = profile.home_type
+  const [ls, setLs] = useState<DraftList>(() => (saved && saved.month === thisMonth() ? saved : freshList()))
+  const { month, answers, checked, removed, corrections: c, exteriorMine } = ls
   const [askWhy, setAskWhy] = useState<FirstListRow | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+
+  useEffect(() => {
+    onChange(ls)
+    // onChange is a fresh closure each render; the list state is what changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ls])
 
   const answerFacts = (rows: FirstListRow[]): CareFacts => {
     const f: CareFacts = {}
@@ -316,10 +705,15 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
   const list = useMemo(() => {
     const input = listInput(profile, homeType, c, {})
     if (exteriorMine) { input.facts = { ...input.facts, building_handles_exterior: false }; input.derived = { ...input.derived, buildingHandlesExterior: false } }
+    if (forHome) {
+      // Nothing the home has, nothing she turned down, and nothing it would be
+      // offered without a zip: only what the zip brings. No year-round fillers.
+      return firstList({ ...input, month, existing: forHome.existing, dismissed: [...profile.dismissed_care, ...forHome.exclude], fillers: false })
+    }
     return firstList({ ...input, month })
-  }, [profile, homeType, c, exteriorMine, month])
+  }, [profile, homeType, c, exteriorMine, month, forHome])
 
-  const rows = list.rows.filter((r) => !(r.entry.key in removed) && !added.includes(r.entry.key))
+  const rows = list.rows.filter((r) => !(r.entry.key in removed))
   const isChecked = (r: FirstListRow) => {
     const a = answers[r.entry.key]
     if (a === "no") return false
@@ -333,19 +727,17 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
     track("first_list_shown", { rows: firstRows.current, month: thisMonth() })
   }, [])
 
-  async function add() {
-    if (saving || picked.length === 0) return
+  function add() {
+    if (picked.length === 0) return
     // Built on the 30th, tapped on the 1st: the list is this month's, not last month's.
     if (thisMonth() !== month) {
-      setMonth(thisMonth())
+      setLs((x) => ({ ...x, month: thisMonth() }))
       setNote(`It’s ${MONTH[thisMonth() - 1]} now, so the list has changed. Check it and tap Add again.`)
       return
     }
-    setSaving(true)
-    setError(null)
     setNote(null)
 
-    // 1. Her answers and corrections — one write, before any task.
+    // Her answers and corrections, saved with the home.
     const facts: CareFacts = { ...answerFacts(list.rows) }
     const dismissed: string[] = []
     for (const r of list.rows) {
@@ -355,66 +747,44 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
       if (why === "not_for_me") dismissed.push(r.entry.key)
     }
     if (exteriorMine) facts.building_handles_exterior = false
-    else if (buildingHandlesByDefault(homeType) && profile?.care_facts?.building_handles_exterior === undefined && facts.building_handles_exterior === undefined) {
+    else if (buildingHandlesByDefault(homeType) && profile.care_facts.building_handles_exterior === undefined && facts.building_handles_exterior === undefined) {
       facts.building_handles_exterior = true // the default she saw, shown and changeable
     }
-    const freezeChanged = c.freeze !== null && c.freeze !== (profile?.freeze_risk ?? null)
-    const patchNeeded = Object.keys(facts).length > 0 || dismissed.length > 0 || freezeChanged
-    if (patchNeeded) {
-      const r = await upsertHomeProfile(homeId, {
-        care_facts: { ...(profile?.care_facts ?? {}), ...facts },
-        ...(dismissed.length ? { dismissed_care: [...new Set([...(profile?.dismissed_care ?? []), ...dismissed])] } : {}),
-        ...(freezeChanged ? { freeze_risk: c.freeze, climate_source: "owner" as const } : {}),
-      })
-      if (r.error) {
-        console.warn(`[first minute] could not save the answers (home ${homeId}):`, r.error.message)
-        setSaving(false)
-        setError("Couldn’t add your tasks. Nothing was saved. Check your connection and try again.")
-        return
-      }
+    const freezeChanged = c.freeze !== null && c.freeze !== profile.freeze_risk
+    const patch: DraftProfile = {
+      ...draftProfile,
+      care_facts: { ...profile.care_facts, ...facts },
+      ...(dismissed.length ? { dismissed_care: [...new Set([...profile.dismissed_care, ...dismissed])] } : {}),
+      ...(freezeChanged ? { freeze_risk: c.freeze, climate_source: "owner" as const } : {}),
     }
-
-    // 2. The tasks, due this weekend (must-be-true 11).
+    // The tasks, due this weekend (must-be-true 11).
     const due = firstDueDates(localToday(), picked.length)
-    const failed: FirstListRow[] = []
-    const ok: string[] = []
-    for (const [i, r] of picked.entries()) {
-      const res = await addLibraryTask(homeId, null, r.entry, { firstDue: due[i] })
-      if (res.error) {
-        console.warn(`[first minute] could not add ${r.entry.key} (home ${homeId}):`, res.error.message)
-        failed.push(r)
-      } else ok.push(r.entry.key)
-    }
-    setAdded((a) => [...a, ...ok])
-    setSaving(false)
-    if (failed.length === 0) {
-      track("first_list_added", { count: ok.length, keys: ok.join(",") })
-      onDone()
-      return
-    }
-    if (ok.length === 0) {
-      setError(patchNeeded
-        ? "Couldn’t add your tasks. No tasks were saved. Check your connection and try again."
-        : "Couldn’t add your tasks. Nothing was saved. Check your connection and try again.")
-    } else {
-      setError(`Couldn’t add ${failed.map((r) => `“${r.entry.title}”`).join(" or ")}. The others were added. Try again for the rest.`)
-    }
+    onRequest({ kind: "add", patch, tasks: picked.map((r, i) => ({ key: r.entry.key, due: due[i] })) })
   }
 
-  const eyebrow = [MONTH[month - 1], homeType && profile?.area ? TYPE_WORD[homeType] : null, profile?.area ? profile.zip : null].filter(Boolean).join(" · ")
+  const skip = () => onRequest({ kind: "keep", patch: draftProfile })
+
+  const eyebrow = [MONTH[month - 1], homeType && profile.area ? TYPE_WORD[homeType] : null, profile.area ? profile.zip : null].filter(Boolean).join(" · ")
 
   const footer = (
     <>
-      {error && <p role="alert" className="mb-3 text-sm font-medium" style={{ color: "var(--hh-clay-ink)" }}>{error}</p>}
+      {/* Owner, 2026-11-20: after answering Yes it "wasn't clear if it had
+          saved". The count says what is picked and that nothing is saved yet
+          (Footnote, 13/18, secondary). */}
+      {rows.length > 0 && picked.length > 0 && (
+        <p role="status" className="mb-2 text-center text-[0.8125rem] leading-[1.125rem] text-muted-foreground" data-testid="picked-status">
+          {picked.length} picked, not added yet
+        </p>
+      )}
       {rows.length > 0 ? (
-        <Button className="h-12 w-full text-base" disabled={saving || picked.length === 0} onClick={() => void add()}>
-          {saving ? "Adding…" : error ? "Try again" : picked.length === 0 ? "Add" : `Add ${picked.length} task${picked.length === 1 ? "" : "s"}`}
+        <Button className="h-12 w-full text-base" disabled={picked.length === 0} onClick={add}>
+          {picked.length === 0 ? "Add" : `Add ${tasksWord(picked.length)}`}
         </Button>
       ) : (
-        <Button className="h-12 w-full text-base" onClick={onDone}>Go to Home</Button>
+        <Button className="h-12 w-full text-base" onClick={skip}>Go to Home</Button>
       )}
       {rows.length > 0 && (
-        <button type="button" onClick={onDone} disabled={saving} className="mt-1 block min-h-11 w-full text-center font-medium text-muted-foreground">
+        <button type="button" onClick={skip} className="mt-1 block min-h-11 w-full text-center font-medium text-muted-foreground">
           Not now
         </button>
       )}
@@ -423,34 +793,35 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
 
   return (
     <Shell footer={footer}>
-      {profile?.area && <OnboardingSteps step={3} />}
+      {(profile.area || forHome) && <OnboardingSteps step={3} />}
       <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">{eyebrow}</p>
-      <h1 className="mb-2 text-2xl font-display font-normal">Worth doing this month</h1>
+      <h1 className={cn(H1, "mb-2")}>Worth doing this month</h1>
       <p className="mb-6 text-muted-foreground">
-        {profile?.area ? "Nothing is added until you tap Add." : "What most homes need now. Nothing is added until you tap Add."}
+        {profile.area || forHome ? "Nothing is added until you tap Add." : "What most homes need now. Nothing is added until you tap Add."}
       </p>
       {note && <p role="status" className="mb-4 text-sm" style={{ color: "var(--hh-sub)" }}>{note}</p>}
 
       {rows.length === 0 ? (
         <p className="rounded-2xl border bg-[var(--hh-surface)] px-5 py-6 text-center" style={{ borderColor: "var(--hh-line)" }} data-testid="first-list-empty">
-          Nothing pressing this month.
+          {forHome ? "Your zip doesn’t add anything new this month." : "Nothing pressing this month."}
         </p>
       ) : (
         <ul className="divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }} data-testid="first-list">
           {rows.map((r) => (
             <ListRow key={r.entry.key} row={r} checked={isChecked(r)} answer={answers[r.entry.key] ?? null}
-              onToggle={() => setChecked((s) => ({ ...s, [r.entry.key]: !isChecked(r) }))}
-              onAnswer={(a) => {
-                setAnswers((s) => ({ ...s, [r.entry.key]: a }))
-                setChecked((s) => { const n = { ...s }; delete n[r.entry.key]; return a === "yes" ? { ...n, [r.entry.key]: true } : n })
-              }}
+              onToggle={() => setLs((x) => ({ ...x, checked: { ...x.checked, [r.entry.key]: !isChecked(r) } }))}
+              onAnswer={(a) => setLs((x) => {
+                const nextChecked = { ...x.checked }
+                delete nextChecked[r.entry.key]
+                return { ...x, answers: { ...x.answers, [r.entry.key]: a }, checked: a === "yes" ? { ...nextChecked, [r.entry.key]: true } : nextChecked }
+              })}
               onRemove={() => setAskWhy(r)}
             />
           ))}
         </ul>
       )}
 
-      {list.leftOff.length > 0 && (
+      {!forHome && list.leftOff.length > 0 && (
         <div className="mt-4 rounded-2xl px-5 py-4" style={{ background: "var(--hh-gold-soft)" }} data-testid="not-on-your-list">
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em]" style={{ color: "var(--hh-gold-ink)" }}>Not on your list</p>
           <ul className="space-y-2">
@@ -467,7 +838,7 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
         </div>
       )}
 
-      {!profile?.area && (
+      {!profile.area && !forHome && (
         <div className="mt-4 flex items-center gap-3 rounded-2xl border border-dashed px-5 py-4" style={{ borderColor: "var(--hh-line2)" }}>
           <span className="min-w-0 flex-1 text-[0.9375rem] text-muted-foreground">Add your zip for tasks that fit your area.</span>
           <button type="button" onClick={onAddZip} className="min-h-11 shrink-0 font-bold" style={{ color: "var(--hh-teal)" }}>Add zip</button>
@@ -475,13 +846,13 @@ function ListStep({ homeId, profile, onAddZip, onDone }: { homeId: string; profi
       )}
 
       <WhyNotSheet row={askWhy} homeType={homeType} onClose={() => setAskWhy(null)}
-        onPick={(why) => { if (askWhy) setRemoved((s) => ({ ...s, [askWhy.entry.key]: why })); setAskWhy(null) }} />
+        onPick={(why) => { const key = askWhy?.entry.key; if (key) setLs((x) => ({ ...x, removed: { ...x.removed, [key]: why } })); setAskWhy(null) }} />
     </Shell>
   )
 
   function changeLeftOff(reason: LeftOffReason) {
-    if (reason === "freeze_free") setC((x) => ({ ...x, freeze: true }))
-    else setExteriorMine(true)
+    if (reason === "freeze_free") setLs((x) => ({ ...x, corrections: { ...x.corrections, freeze: true } }))
+    else setLs((x) => ({ ...x, exteriorMine: true }))
   }
 }
 
@@ -503,22 +874,32 @@ function ListRow({ row, checked, answer, onToggle, onAnswer, onRemove }: {
         style={checked ? { background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" } : undefined}>
         {checked && <CheckIcon className="size-4" aria-hidden />}
       </button>
-      <div className="min-w-0 flex-1">
+      {/* Owner, walk comments 2026-11-20: the gap above the priority must
+          match the gap below it, and the type must match the rest of the app.
+          Apple text styles — name Headline (17/22 semibold), priority Caption 1
+          (12/16), how often Subhead (15/20), the question Callout (16/21
+          semibold) — on one 6 pt step; the HIG gives no row spacing, so 6 pt
+          and the 12 pt before a question are ours. The × is held to the name's
+          22 pt line (its 44 pt target comes from hit-44), so it no longer makes
+          that line taller than the others. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 font-semibold" style={{ color: "var(--hh-ink)" }}>{e.title}</p>
-          <button type="button" onClick={onRemove} aria-label={`Not ${e.title}`} className="hit-44 -mr-1 shrink-0 p-1 text-muted-foreground">
+          <p className="min-w-0 flex-1 text-[1.0625rem] leading-[1.375rem] font-semibold" style={{ color: "var(--hh-ink)" }}>{e.title}</p>
+          <button type="button" onClick={onRemove} aria-label={`Not ${e.title}`} className="hit-44 -my-0.5 -mr-1 shrink-0 p-0.5 text-muted-foreground">
             <XIcon className="size-5" aria-hidden />
           </button>
         </div>
-        <span className="mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-[0.04em]"
+        <span className="self-start rounded-full px-2.5 py-0.5 text-xs leading-4 font-bold uppercase tracking-[0.04em]"
           style={essential ? { background: "var(--hh-clay-soft)", color: "var(--hh-clay-ink)" } : { background: "var(--hh-teal-wash)", color: "var(--hh-teal)" }}>
           {essential ? "Essential" : "Recommended"}
         </span>
-        <p className="mt-1.5 text-sm text-muted-foreground">{CADENCE[e.scheduleType] ?? e.cadenceLabel} · {e.minutes} min</p>
-        {row.reason && <p className="mt-1 text-sm text-muted-foreground">{row.reason}</p>}
+        <p className="text-[0.9375rem] leading-5 text-muted-foreground">{CADENCE[e.scheduleType] ?? e.cadenceLabel} · {e.minutes} min</p>
+        {/* No "why this month" line: owner, 2026-11-20 — "only include if
+            they're absolutely critical to the task". firstList still computes
+            row.reason; nothing on this screen shows it. */}
         {row.question && (
-          <div className="mt-3">
-            <p className="mb-2 font-medium" style={{ color: "var(--hh-ink)" }}>{row.question.text}</p>
+          <div className="mt-1.5">
+            <p className="mb-2 text-base leading-[1.3125rem] font-semibold" style={{ color: "var(--hh-ink)" }}>{row.question.text}</p>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={row.question.text}>
               {(["yes", "no", "unsure"] as const).map((a) => (
                 <button key={a} type="button" role="radio" aria-checked={answer === a} onClick={() => onAnswer(a)}

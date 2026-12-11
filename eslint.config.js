@@ -18,6 +18,7 @@ export default defineConfig([
     // deliberately not `**/lib/**`.
     'dist/',
     'dist-ssr/',
+    'dist-landing/',
     'firebase/functions/lib/',
     'firebase/functions/dist/',
     // Tool state and other working copies (Claude Code worktrees live in

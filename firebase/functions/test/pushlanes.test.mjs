@@ -9,7 +9,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
-  laParts, localParts, validTimeZone, decideLanes, composeMorning, composeDigest, composeBuyAhead, buyAheadRows,
+  laParts, localParts, validTimeZone, decideLanes, composeMorning, composeDigest, composeBuyAhead, buyAheadRows, whenLabel,
 } from "../lib/firebase/functions/src/push/lanes.js"
 import { normalizeNotificationPrefs } from "../lib/shared/notifications/preferences.js"
 
@@ -98,17 +98,38 @@ const pend = (over = {}) => ({
 
 test("morning copy: a deadline leads, and links straight to it", () => {
   const m = composeMorning([pend({ id: "d1", title: "Warranty claim closes", isDeadline: true })], prefs(), MON, "h1")
-  assert.equal(m.title, "Deadline today")
-  assert.equal(m.body, "Warranty claim closes")
+  assert.equal(m.title, "Warranty claim closes")
+  assert.equal(m.body, "Deadline today · Furnace")
   assert.equal(m.url, "/tasks/d1?home=h1")
+  const late = composeMorning([pend({ id: "d1", title: "Warranty claim closes", isDeadline: true, itemName: null, dueDate: SUN })], prefs(), MON, "h1")
+  assert.equal(late.body, "Deadline passed")
 })
 
 test("morning copy: one curated reminder due today names itself; a null-flag Recommended does not push in curated mode", () => {
   const curated = prefs({ push_mode: "curated" })
   assert.equal(composeMorning([pend({ remindEnabled: null })], curated, MON, "h1"), null)
   const m = composeMorning([pend()], curated, MON, "h1")
-  assert.equal(m.title, "Today: Replace the furnace filter")
+  assert.equal(m.title, "Replace the furnace filter")
+  assert.equal(m.body, "Due today · Furnace")
+  assert.doesNotMatch(m.body, /asked|chose/, "no reassurance filler (owner, 2026-12-06)")
   assert.equal(m.url, "/tasks/i1?home=h1")
+})
+
+test("morning copy: several — a count, deadlines lead with overdue marked, the rest 'also due today'", () => {
+  const two = composeMorning([pend({ id: "a", title: "A" }), pend({ id: "b", title: "B" })], prefs(), MON, "h1")
+  assert.deepEqual([two.title, two.body, two.url], ["2 due today", "A, B.", "/week?home=h1"])
+  const mixed = composeMorning([
+    pend({ id: "d", title: "Renew insurance", isDeadline: true, dueDate: SUN }), pend({ id: "w", title: "Clean filter" }),
+  ], prefs(), MON, "h1")
+  assert.deepEqual([mixed.title, mixed.body], ["Deadline today", "Renew insurance (overdue). Also due today: Clean filter."])
+})
+
+test("whenLabel: overdue, today, tomorrow, weekday inside a week, date beyond", () => {
+  assert.deepEqual(
+    [SUN, MON, "2026-09-08", "2026-09-10", "2026-09-14"].map((d) => whenLabel(d, MON)),
+    ["overdue", "today", "tomorrow", "Thu", "Sep 14"],
+  )
+  assert.equal(whenLabel("2026-09-10", MON, true), "Thursday")
 })
 
 test("morning copy: nothing due → null, never a filler push", () => {
@@ -121,8 +142,8 @@ test("digest copy: names up to three, counts the rest, says what to buy first, l
     pend({ id: "e", title: "E", supplies: [{ name: "Filter", url: null, size: null, buyAhead: true }] }),
   ]
   const d = composeDigest(rows, prefs({ push_mode: "curated" }), SUN, "h1", new Set())
-  assert.equal(d.title, "Your week at home")
-  assert.equal(d.body, "5 reminders: A, B, C and 2 more. One thing to buy first.")
+  assert.equal(d.title, "This week: 5 tasks")
+  assert.equal(d.body, "A tomorrow, B tomorrow, C tomorrow and 2 more. Order first: Filter.")
   assert.equal(d.url, "/week?home=h1")
   assert.equal(d.toBuy, 1)
 })
@@ -130,7 +151,7 @@ test("digest copy: names up to three, counts the rest, says what to buy first, l
 test("digest copy: a covered part ('I have one') is not counted; an empty week is null", () => {
   const rows = [pend({ id: "e", title: "E", supplies: [{ name: "Filter", url: null, size: null, buyAhead: true }] })]
   const d = composeDigest(rows, prefs(), SUN, "h1", new Set(["e::filter"]))
-  assert.equal(d.body, "1 reminder: E.")
+  assert.equal(d.body, "E tomorrow.")
   assert.equal(composeDigest([pend({ dueDate: "2026-10-30" })], prefs(), SUN, "h1", new Set()), null)
 })
 
@@ -138,7 +159,7 @@ test("digest: lapsed safety work the user never chose about rides outside 'Just 
   for (const push_mode of ["curated+essential", "all"]) {
     const d = composeDigest([pend({ remindEnabled: null, safety: true, title: "Test smoke alarms" })], prefs({ push_mode }), SUN, "h1", new Set())
     assert.ok(d, push_mode)
-    assert.match(d.body, /Includes a safety check/)
+    assert.match(d.body, /^Test smoke alarms /)
   }
 })
 
@@ -164,8 +185,8 @@ test("Off: a deadline switched Off is NOT in the morning push, in any mode; neve
     const off = pend({ id: "off", title: "Warranty claim closes", isDeadline: true, remindEnabled: false })
     const never = pend({ id: "never", title: "Warranty registration due", isDeadline: true, remindEnabled: null })
     const m = composeMorning([off, never], prefs({ push_mode }), MON, "h1")
-    assert.equal(m.title, "Deadline today", push_mode)
-    assert.equal(m.body, "Warranty registration due", push_mode)
+    assert.equal(m.title, "Warranty registration due", push_mode)
+    assert.equal(m.body, "Deadline today · Furnace", push_mode)
   }
 })
 
@@ -175,9 +196,9 @@ test("Off: 'Everything on a schedule' no longer overrides a task switched Off �
   const off = pend({ id: "off", title: "Wipe the door seal", remindEnabled: false, supplies: sup })
   const never = pend({ id: "never", title: "Flush the water heater", remindEnabled: null, priorityTier: "optional", supplies: sup })
   const m = composeMorning([off, never], all, MON, "h1")
-  assert.equal(m.title, "Today: Flush the water heater")
+  assert.equal(m.title, "Flush the water heater")
   const d = composeDigest([off, never], all, SUN, "h1", new Set())
-  assert.equal(d.body, "1 reminder: Flush the water heater. One thing to buy first.")
+  assert.equal(d.body, "Flush the water heater tomorrow. Order first: Filter.")
   assert.deepEqual(buyAheadRows([off, never], all, MON, new Set(), {}).map((r) => r.pending.id), ["never"])
 })
 
@@ -189,13 +210,13 @@ test("Just my list: a never-chose deadline gets no morning push, never-chose lap
   const smoke = pend({ id: "s", title: "Test smoke alarms", safety: true, remindEnabled: null, priorityTier: "essential" })
   assert.equal(composeDigest([smoke], curated, SUN, "h1", new Set()), null)
   // ...while a task switched On still reaches both.
-  assert.equal(composeMorning([{ ...deadline, remindEnabled: true }], curated, MON, "h1").title, "Deadline today")
-  assert.match(composeDigest([{ ...smoke, remindEnabled: true }], curated, SUN, "h1", new Set()).body, /Includes a safety check/)
+  assert.equal(composeMorning([{ ...deadline, remindEnabled: true }], curated, MON, "h1").body, "Deadline today · Furnace")
+  assert.match(composeDigest([{ ...smoke, remindEnabled: true }], curated, SUN, "h1", new Set()).body, /^Test smoke alarms /)
 })
 
 test("Off: an explicit On still notifies a deadline and lapsed safety work in every mode", () => {
   for (const push_mode of MODES) {
-    assert.equal(composeMorning([pend({ isDeadline: true, remindEnabled: true })], prefs({ push_mode }), MON, "h1").title, "Deadline today")
+    assert.equal(composeMorning([pend({ isDeadline: true, remindEnabled: true })], prefs({ push_mode }), MON, "h1").body, "Deadline today · Furnace")
     assert.ok(composeDigest([pend({ safety: true, remindEnabled: true })], prefs({ push_mode }), SUN, "h1", new Set()))
   }
 })
@@ -215,14 +236,15 @@ test("buy-ahead rows: lead window, agreement, coverage and already-sent all filt
 
 test("buy-ahead copy: one part lands on its task row; several open Buy first", () => {
   const sup = { name: "Furnace filter", url: "https://filterbuy.com/x", size: "16x25x1", buyAhead: true }
-  const one = composeBuyAhead([{ pending: pend({ dueDate: "2026-09-12" }), supply: sup, key: "k" }], "h1")
-  assert.equal(one.title, "Furnace filter · 16x25x1 — order this week")
-  assert.match(one.body, /lands Saturday/)
+  const one = composeBuyAhead([{ pending: pend({ dueDate: "2026-09-12" }), supply: sup, key: "k" }], "h1", MON)
+  assert.equal(one.title, "Order this week: Furnace filter · 16x25x1")
+  assert.equal(one.body, "Replace the furnace filter is due Saturday.")
   assert.equal(one.url, "/items/u1?task=t1&home=h1")
   const many = composeBuyAhead([
     { pending: pend(), supply: sup, key: "a" },
     { pending: pend({ id: "i2" }), supply: { ...sup, name: "Purifier filter" }, key: "b" },
-  ], "h1")
-  assert.equal(many.title, "2 parts to order this week")
+  ], "h1", SUN)
+  assert.equal(many.title, "Order this week: 2 parts")
+  assert.equal(many.body, "Furnace filter, Purifier filter. The first task is due tomorrow.")
   assert.equal(many.url, "/week?home=h1")
 })

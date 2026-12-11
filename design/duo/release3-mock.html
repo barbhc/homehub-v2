@@ -1,0 +1,126 @@
+<!doctype html>
+<!-- iPhone Duo release 3 — static mock (docs/duo/iphone-duo-spec-r2r3.md, row R3-3).
+     NOT shipped. Device numbers are the spec's section 1; the hazards are drawn
+     in the gate's colours (camera = black, fold / gutter = hatched). Each screen
+     lists what must be true of it: that list is what the build is QA'd against
+     (CLAUDE.md "Claiming something is done" rule 7). Open with ?s=<screen>;
+     no ?s shows every screen. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duo release 3 mock</title>
+<!-- Colours come from the app's tokens, never copied (CLAUDE.md "Design"). -->
+<link rel="stylesheet" href="../../src/index.css">
+<style>
+:root{--bg:var(--hh-bg);--surface:var(--hh-surface);--ink:var(--hh-ink);--sub:var(--hh-sub);--teal:var(--hh-teal);--wash:var(--hh-teal-wash);--line:var(--hh-line);--hz:color-mix(in srgb,var(--hh-clay) 16%,transparent)}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#d9dedb;font:14px/1.35 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:var(--ink)}
+.screen{display:flex;gap:28px;align-items:flex-start;margin-bottom:40px}
+.dev{position:relative;overflow:hidden;background:var(--bg);border-radius:26px;box-shadow:0 0 0 7px #1a1a1a,0 0 0 8px #444;flex:none}
+.abs{position:absolute}
+.cam{background:#0b0b0b;border-bottom-left-radius:18px;z-index:9}
+.lens{background:#0b0b0b;border-radius:12px;z-index:9}
+.keep{outline:1.5px dashed var(--hh-clay);z-index:8}
+.hatch{background:repeating-linear-gradient(45deg,var(--hz) 0 6px,transparent 6px 12px);z-index:7}
+.page{background:var(--bg);padding:14px 16px;overflow:hidden}
+.hdr{display:flex;align-items:center;gap:10px;padding:0 20px;font-weight:800;font-size:17px}
+.logo{width:32px;height:32px;border-radius:10px;background:var(--teal)}
+.card{background:var(--surface);border-radius:16px;padding:12px 14px;margin-bottom:10px;box-shadow:0 0 0 1px var(--line)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--surface);margin-bottom:6px;box-shadow:0 0 0 1px var(--line)}
+.row.cur{background:var(--wash);box-shadow:0 0 0 1px var(--teal)}
+.dot{width:34px;height:34px;border-radius:10px;background:var(--wash);flex:none}
+.t{font-weight:600}.s{color:var(--sub);font-size:12px}
+.h1{font-size:22px;font-weight:800;margin:4px 0 10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 16px;border-radius:22px;background:var(--teal);color:#fff;font-weight:700}
+.btn2{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;height:100%;color:var(--sub);text-align:center;padding:0 30px}
+.empty i{width:40px;height:40px;border-radius:12px;background:var(--wash);display:block}
+.col{display:flex;flex-direction:column;align-items:center;gap:12px;z-index:6}
+.fb{width:48px;height:48px;border-radius:24px;background:var(--surface);box-shadow:0 0 0 1px var(--line)}
+.cap{width:50px;border-radius:25px;background:var(--surface);box-shadow:0 0 0 1px var(--line);padding:4px;display:flex;flex-direction:column;gap:2px}
+.tab{width:40px;height:56px;border-radius:20px}.tab.on{background:var(--wash)}
+.bar{display:flex;justify-content:space-around;align-items:flex-start;padding-top:10px;border-top:1px solid var(--line);background:rgba(243,245,244,.9)}
+.bar span{width:44px;height:36px;border-radius:10px;background:var(--wash)}
+.foot{display:flex;gap:8px;padding:10px 16px;background:var(--surface);border-top:1px solid var(--line)}
+.sheet{background:var(--surface);border-radius:20px 20px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.15);padding:18px;z-index:5}
+.scrim{background:rgba(11,18,32,.35);z-index:4}
+.lbl{font:600 11px/1 ui-monospace,monospace;color:var(--hh-clay);z-index:10;background:rgba(255,255,255,.85);padding:2px 4px;border-radius:4px}
+.must{width:420px;flex:none}
+.must h2{margin:0 0 6px;font-size:17px}
+.must ol{margin:0;padding-left:20px}.must li{margin-bottom:5px}
+</style></head><body><div id="out"></div>
+<script>
+// ── Device numbers (spec section 1) ───────────────────────────────────────
+const OPEN = { w: 951, h: 669, header: 58, left: [0, 443.5], gutter: [443.5, 507.5], right: [507.5, 867], fold: [455.5, 495.5],
+  camBlock: [867, 0, 84, 124], lens: [677.3, 21, 58, 37], keep: [665.3, 0, 82, 58] }
+const UP = { w: 669, h: 951, camBlock: [525, 0, 144, 82], band: [443.5, 507.5], fold: [455.5, 495.5], lowerTop: 507.5 }
+
+const box = (cls, x, y, w, h, inner = "", style = "") =>
+  `<div class="abs ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${style}">${inner}</div>`
+const rows = (names, cur) => names.map((n) => `<div class="row ${n === cur ? "cur" : ""}"><span class="dot"></span><span><div class="t">${n}</div><div class="s">${n === cur ? "open on the right · marked (O7)" : "row"}</div></span></div>`).join("")
+const HOME = `<div class="h1">Home</div><div class="card"><div class="s">NEXT UP · ESSENTIAL</div><div class="t" style="font-size:18px">Replace HVAC furnace filter</div><div style="margin-top:10px;display:flex;gap:8px"><span class="btn">Mark done</span><span class="btn btn2">Snooze</span></div></div><div class="card"><div class="t">Ask about your home</div></div>${rows(["Service AC before summer", "Test smoke alarms", "Clean dishwasher filter"])}`
+const ITEMS = (cur) => `<div class="h1">Items</div><div class="row" style="background:var(--surface)"><span class="s">Search 9 items…</span></div>${rows(["Carrier Infinity Furnace", "Bosch 800 Series Dishwasher", "LG Refrigerator", "Rheem Water Heater"], cur)}`
+const TASKS = (cur) => `<div class="h1">Tasks</div><div class="row"><span class="t">Upkeep</span><span class="s">· Cleaning</span></div>${rows(["Replace HVAC furnace filter", "Service AC before summer", "Flush water heater", "Clean range hood filter"], cur)}`
+const TASK = `<div class="h1" style="font-size:19px">Replace HVAC furnace filter</div><div class="card">Steps · supplies · manual p.12</div><div class="card">Why it matters</div><div class="card">History</div>`
+const ITEM = `<div class="h1" style="font-size:19px">Carrier Infinity Furnace</div><div class="card">Photo · room · warranty</div><div class="card">Care</div><div class="card">Manual</div>`
+const EMPTY = (t) => `<div class="empty"><i></i><div>${t}</div></div>`
+
+function openDevice({ left, right, lit, foot }) {
+  const o = OPEN
+  let h = ""
+  h += box("hdr", 0, 0, 867, o.header, `<span class="logo"></span>Homehub`)
+  h += box("page", 0, o.header, o.left[1], o.h - o.header, left)
+  h += box("page", o.right[0], o.header, o.right[1] - o.right[0], o.h - o.header, right ?? "", right ? "" : "background:var(--bg)")
+  if (foot) h += box("foot", o.right[0], o.h - 78, o.right[1] - o.right[0], 78, `<span class="btn" style="flex:1">Mark done</span><span class="btn btn2">Snooze</span>`)
+  h += box("hatch", o.gutter[0], 0, o.gutter[1] - o.gutter[0], o.h)
+  h += box("lbl", o.gutter[0] + 6, 300, 52, 14, "gutter")
+  h += box("cam", ...o.camBlock)
+  h += box("lens", ...o.lens)
+  h += box("keep", ...o.keep)
+  h += box("lbl", o.keep[0], 60, 82, 14, "keep-out (O3)")
+  const tabs = ["home", "tasks", "items", "ask", "settings"].map((t) => `<div class="tab ${t === lit ? "on" : ""}"></div>`).join("")
+  h += box("col", 867, 0, 84, o.h, `<div style="margin-top:auto" class="fb"></div><div class="cap">${tabs}</div><div style="height:46px"></div>`)
+  return `<div class="dev" style="width:${o.w}px;height:${o.h}px">${h}</div>`
+}
+function uprightDevice({ page, sheet }) {
+  const u = UP
+  let h = ""
+  h += box("page", 0, 82, u.w, u.h - 82 - 84, page)
+  h += box("bar", 0, u.h - 84, u.w, 84, "<span></span><span></span><span></span><span></span><span></span>")
+  if (sheet) {
+    h += box("scrim", 0, 0, u.w, u.h)
+    h += box("sheet", 0, u.lowerTop, u.w, u.h - u.lowerTop, sheet)
+  }
+  h += box("hatch", 0, u.band[0], u.w, u.band[1] - u.band[0])
+  h += box("lbl", 8, u.band[0] + 24, 230, 14, "fold guard band: nothing that stays put")
+  h += box("cam", ...u.camBlock)
+  return `<div class="dev" style="width:${u.w}px;height:${u.h}px">${h}</div>`
+}
+
+const COMMON_OPEN = [
+  "O1 The desktop header is NOT VISIBLE; the bottom tab bar is NOT RENDERED; the side column is in the strip under the camera, five tabs and Send feedback, each ≥ 44 × 44.",
+  "O2 No tappable control overlaps the camera block, the inner camera or the page gutter (443.5–507.5), at any scroll position of either page.",
+  "O3 Nothing with text or an icon in the keep-out (665.3–747.3, 0–58).",
+  "O4 Left page 0–443.5, right page 507.5–867, both from y 58; each scrolls on its own; the document does not scroll.",
+  "O8 Every fixed, sticky or portalled surface lies inside one page, the header or the strip.",
+]
+const SCREENS = {
+  "open-home": { title: "Open · Home, nothing opened", dev: () => openDevice({ left: HOME, right: EMPTY("Open a task or an item and it shows here."), lit: "home" }),
+    must: [...COMMON_OPEN, "O5 Left: Home. Right: the empty state, a quiet icon and one line, no control.", "O9 The Home tab is lit."] },
+  "open-home-task": { title: "Open · a task opened from Home", dev: () => openDevice({ left: HOME, right: TASK, lit: "home", foot: true }),
+    must: [...COMMON_OPEN, "O5 Home STAYS on the left (owner ruling, question 3); the task is on the right.", "O6 Home keeps its scroll position.", "Mark done bar at the right page's foot only.", "O9 The Home tab stays lit."] },
+  "open-items-item": { title: "Open · Items with an item open", dev: () => openDevice({ left: ITEMS("Carrier Infinity Furnace"), right: ITEM, lit: "items" }),
+    must: [...COMMON_OPEN, "O5 Left: Items. Right: the item.", "O6 Search text, sort and scroll survive opening the item.", "O7 The furnace's row is marked (aria-current=true); no other row is.", "O9 The Items tab is lit."] },
+  "open-tasks-task": { title: "Open · Tasks with a task open", dev: () => openDevice({ left: TASKS("Replace HVAC furnace filter"), right: TASK, lit: "tasks", foot: true }),
+    must: [...COMMON_OPEN, "O5 Left: Tasks. Right: the task.", "O7 The task's row is marked; no other row is.", "The action bar is at the right page's foot only.", "O9 The Tasks tab is lit."] },
+  "open-single": { title: "Open · a screen with no second page (Ask, Settings, Add item)", dev: () => openDevice({ left: `<div class="h1">Ask</div><div class="card">Thread…</div><div class="card" style="margin-top:260px">Message composer</div>`, right: null, lit: "ask" }),
+    must: [...COMMON_OPEN, "Left page, right page blank (owner ruling, question 2).", "Ask's composer is visible and the newest message can be reached."] },
+  "upright-page": { title: "Upright · one full page", dev: () => uprightDevice({ page: HOME + ITEMS() }),
+    must: ["U1 The bottom tab bar IS VISIBLE; the side column is NOT RENDERED; the document is the only page scroller.", "U2 No tappable control overlaps the camera block (525, 0, 144, 82).", "U3 Nothing that stays put (bar, sheet, dialog, toast, popover, sticky header) is tappable in the band 443.5–507.5.", "U5 Scrolling content may pass through the band (owner ruling, question 1); the gate prints UPRIGHT REST."] },
+  "upright-sheet": { title: "Upright · a sheet or dialog open", dev: () => uprightDevice({ page: TASK, sheet: `<div class="h1" style="font-size:18px">Edit task</div><div class="card">Name</div><div class="card">Next due</div><span class="btn">Save</span>` }),
+    must: ["U4 Sheets, dialogs and the manual dock sit wholly in the lower half (y ≥ 507.5), scrolling inside.", "U3 Nothing tappable that stays put in the band.", "The scrim stays full-window (on purpose)."] },
+}
+const only = new URLSearchParams(location.search).get("s")
+document.getElementById("out").innerHTML = Object.entries(SCREENS)
+  .filter(([k]) => !only || k === only)
+  .map(([k, s]) => `<div class="screen" id="${k}">${s.dev()}<div class="must"><h2>${s.title}</h2><ol>${s.must.map((m) => `<li>${m}</li>`).join("")}</ol></div></div>`)
+  .join("")
+</script></body></html>

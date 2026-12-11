@@ -28,6 +28,62 @@ Migration phases 0–5 are complete and the shim is deleted. Read
 
 ---
 
+## Before friends (PRs A–D, #305–#307 + PR D) — the gaps they leave
+
+_Added 2026-11-24 with PR D, from `design/before-friends-plan.md` "Known gaps",
+re-checked against the code after A–C shipped. Each line was true on the
+branch that added it._
+
+- **Home's "No upkeep yet — add a manual" hero** (`src/pages/Home.tsx`
+  `NoUpkeepYetHero`, items but no tasks) still says upkeep only comes from a
+  manual. Since PR A the item page offers typical care without one. Not
+  mocked, so not changed.
+- **Two "What's in your home?" cards**: the empty-Home card (PR B) and the
+  older one for homes with tasks but no items, which kept its design (D5;
+  only its footer changed to Add My Exact Models). Make them one card.
+- **Typical care is thin.** One task for dishwashers; none for microwaves,
+  water heater items, ovens and ranges, ceiling fans or smoke-alarm items
+  (`shared/care/library.ts` has kinds for all of them, entries for none).
+- **`suggestionsForItem` counts a manual task as covering a typical one only
+  when the archetypes match**, so a manual's "Clean the filter" does not hide
+  the "Clean the dishwasher filter" suggestion. PR D's matcher
+  (`shared/care/manualReplaces.ts`) could decide it the same way the review does.
+- **Replace or Keep Both covers typical (care library) tasks only.** A manual
+  task worded like another manual's task, or like one she wrote herself, is
+  still dropped at Save by `commitDraft`'s near-duplicate check while the
+  review shows it (no duplicate, nothing lost, but the review overstates). So
+  is a matched row she re-files as cleaning or setup: it asks nothing and the
+  server keeps today's behaviour.
+- **An archived typical task** (`isActive: false`, `deletedAt` null — the
+  item page's archive) still suppresses the manual's matching task, and the
+  review does not ask about it, because it only offers active tasks.
+- **Two saves of one review with DIFFERENT answers** (two tabs: Keep Both in
+  one, Replace in the other) — the second is told it saved, because the
+  commit is keyed by the draft's run, not by what was sent; its answers (and
+  any other edits in it) are not applied. Pre-dates PR D (Codex review
+  2026-10-29 chose the run as the key); Codex flagged it again on PR D. Fix:
+  keep a hash of the reviewed payload with the commit and refuse a different one.
+- **Replace does not carry the typical task's last-done date** to the
+  manual's task (D2). The mock's "Its last done date carries over" was cut.
+- **How often the model lookup recognises a real model is unmeasured.**
+- **`kindOf` reads hyphens as spaces in the item's category only** (PR C),
+  not in its name or model: "Heat-Pump Dryer" stays a dryer, which is right,
+  but a hyphenated kind word typed into a NAME is not normalised. Fine today;
+  revisit if a kind is missed for that reason.
+
+---
+
+## Seventeen fixes (#309, #310, 2026-11-26) — what they leave
+
+- **The first list's order moved** when the air filter became Essential: the
+  list sorts by tier, so the filter now sits above outdoor taps (Minneapolis,
+  November) and hurricane prep (Miami, May), unlike the approved D8 mock.
+  **DECIDED 2026-11-26 (owner): keep it.** Essential first, wherever you
+  live. Not a bug; don't "fix" the order back to the mock.
+- **Share Link / Copy untested on a real iPhone** (#310). Safari may refuse
+  the copy after a dismissed share sheet; "Couldn't copy" plus the link field
+  cover it.
+
 ## Demo feedback 2026-11-17 — seven items, directions decided 2026-11-18, none built
 
 Two friends at the owner's live demo. Designs, requirements, edge cases and the
@@ -41,7 +97,7 @@ Same scoring as §1: (Risk + Impact) / Scope.
 
 | ID | Item | Risk | Impact | Scope | Score | Note |
 |---|---|---|---|---|---|---|
-| D4 | **Task level, chosen before adding** — new homes start on Essential + Recommended; the review shows them before anything is added and reopens from the item page; Optional, cleaning and setup are filed | 3 | 5 | 3 | 2.7 | **Direction decided by the owner 2026-11-18** (mock still required). Client only. Recommended first. Includes the owner's "filters people forget" finding: care-library filter entries join the review, washer filters are added, the lint screen becomes a tip. Amends `docs/add-item-flow.md:368-405`. |
+| D4 | **Task level, chosen before adding** — BUILT 2026-11-20 (branch `feat/task-level`): the review after a scan offers usual intervals for when-needed filters, starts below-level rows skipped and tucks Cleaning and Usage away; Settings › Task level; Home and Tasks leave out what the level hides and say so | — | — | — | done | Both mock screens approved by the owner (2026-11-19, 2026-11-20). No server change. "As built" record, with where it differs from the mock, in `design/demo-feedback-2026-11-18.md`. **Still open from D4:** the dryer lint screen is ranked Essential by the parser and the care library, the opposite of the owner's note; changing it moves a tier the goldens pin, so it goes through the parse eval (§5). |
 | D5 | **Short Ask answers** — fix first, up to 5 steps, about 120 words, detail behind chips | 2 | 3 | 2 | 2.5 | **Direction decided by the owner 2026-11-18:** short for everyone, no setting. Needs a new `evals/ask-shape/` set and a `chatQuery` functions deploy. |
 | D1a | **Camera right after sign-in** — home auto-named, profile questions off the front door | 3 | 4 | 3 | 2.3 | Builds the approved profile nudge (§4.3) and addresses HH-168. **Reordered by D8 (2026-11-18):** the zip and this month's list come first; the camera is the list's closing step. Home auto-naming and the profile questions leaving the front door stand. |
 | D6 | **Monthly AI opportunity scan** for Homehub and SkinIQ | 1 | 3 | 2 | 2.0 | **Decided 2026-11-18: monthly, and scheduled** (first run 2026-12-01). It opens unmerged "AI opportunity scan" docs PRs; it never merges or deploys. |
@@ -51,7 +107,7 @@ Same scoring as §1: (Risk + Impact) / Scope.
 | D1c | **Try before sign-in** (guest mode, 5 labels) | 2 | 3 | 5 | 1.0 | **Decided 2026-11-18: on during the beta**, revisit before a public launch. Needs App Check, guest caps, and an adversarial review. |
 | D7 | **Region from a zip code** — replaces the climate question; sets freeze risk, seasonal timing and regional house tasks | 2 | 4 | 5 | 1.2 | Owner's own addition, **decided 2026-11-18**. Addresses HH-168 at the root. Sources checked 2026-11-18 (see D8). **Amended by D8:** asked on the first screen after sign-in, not after the first item. |
 
-**Recommended order:** D4 (with D7 alongside), D5, D2, D1a, D1b and D1c, D3. D1, D2 and D4 are one journey
+**Recommended order:** ~~D4~~ (built), D5, D2, D1a, D1b and D1c, D3. D1, D2 and D4 are one journey
 (snap, find, few tasks) and it is safer built back to front.
 
 ### D8 (decided 2026-11-18). First-minute onboarding: something true about the home before any item
@@ -181,7 +237,7 @@ calls below. Four phases, in order:
   error buzz when a save fails. Nothing else (Phase 3).
 - **Titles and Back:** large titles on Tasks, Items and Settings; Home keeps its
   compact greeting; chevron-only Back everywhere (Phase 4).
-- **Settings:** drill-in groups, developer sections behind Advanced (Phase 4).
+- **Settings:** drill-in groups, developer sections behind Advanced (Phase 4). **Built 2026-11-23** as a menu with a page per row; the developer sections are one Internal tools page for `dev_tools` (`design/settings-your-home.md`).
 - **Dialogs:** bottom sheets with Cancel / Done (Phases 2 and 4).
 - **Tasks swipe:** stays swipe-to-commit, with flick velocity and the leaving
   row (Phase 2).
@@ -223,7 +279,7 @@ under half an hour … 5 = a week. Ties break security > data > UX > polish.
 | 9 | **Language-aware page selection** (§3.1) | 1 | 3 | 4 | 1.0 | ~35% off parse cost; blocked on #1. |
 | 10 | **Streaming partial parse** (§3.2) | 1 | 3 | 4 | 1.0 | Blocked on #1 and a schema reorder. |
 | 11 | **Offline support** (§6) | 2 | 3 | 5 | 1.0 | Starts with deciding what an empty cache read means. |
-| 12 | **Split `Settings.tsx` (1,754 lines) and `IdentifyStep.tsx` (1,223)** | 1 | 2 | 3 | 1.0 | Maintenance only. |
+| 12 | **Split `Settings.tsx` (1,754 lines) and `IdentifyStep.tsx` (1,223)** | 1 | 2 | 3 | 1.0 | Maintenance only. `Settings.tsx` done 2026-11-23: it is a routing shell, each page a component (`design/settings-your-home.md`). `IdentifyStep.tsx` remains. |
 | 13 | **Section-aware parser** (§4) | 1 | 3 | 5 | 0.8 | Biggest parse-quality lever, biggest scope, blocked on #1. |
 
 **Do now:** #1, because it unblocks four others. Then #2 and #3 in the same

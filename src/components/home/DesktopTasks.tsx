@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react"
+import { useId, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import {
-  CheckIcon, ChevronDownIcon, ChevronUpIcon, FlagIcon, SparklesIcon, XIcon,
+  CheckIcon, ChevronDownIcon, ChevronRightIcon, FlagIcon, SparklesIcon, XIcon,
 } from "lucide-react"
 import type { WeekAgendaItem } from "@/modules/care"
 import { useCareSuggestions } from "@/hooks/useCareSuggestions"
@@ -10,18 +10,26 @@ import { LoadErrorState, StaleDataNote } from "@/components/layout"
 import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
-import { parseSteps } from "@/pages/item-detail/utils"
-import { InfoBlurb, StepList } from "@/components/tasks/TaskHowTo"
-import { StepsOrProNotice } from "@/components/tasks/StepsOrProNotice"
-import { classifyTaskDetail } from "@/lib/taskActor"
+import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
+import { whenTone } from "@/lib/taskCard"
+import { prepLine, prepPlace } from "@/lib/homeWeek"
 import {
   applyTierFilter, useTierFilter, computeInsight, dayLabel, groupTasks, monthCalendar,
-  nothingDueLine, TIER_FILTERS, tierFilterCounts,
-  tasksDueOnDay, useAgendaRowActions, useTaskDetail, whenLabel, phraseUnderGroup, type Lens, CLAY, TEAL, SELECTED_DAY_RING, withoutHidden,
+  nothingDueLine, cleaningGuidesLine, TIER_FILTERS, tierFilterCounts,
+  tasksDueOnDay, useAgendaRowActions, useTaskDetail, whenLabel, phraseUnderGroup, type Lens, CLAY, TEAL, SLATE, SELECTED_DAY_RING, withoutHidden,
   fillFor,
 } from "./tasks/shared"
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
+import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
+import { useTaskSearch } from "./tasks/useTaskSearch"
+import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { SegmentedControl } from "@/components/ui/SegmentedControl"
+import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
+import { QuietLink } from "@/components/layout/QuietLink"
+import { OWN_TASKS_PATH } from "@/lib/settingsPaths"
+import { TASKS_VIEWS, useTasksView } from "@/hooks/usePageView"
+import { useCleaningGuides } from "@/hooks/useCleaningGuides"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", FAINT = "var(--hh-faint)"
 const LINE = "var(--hh-line2)", SURFACE = "var(--hh-surface)"
@@ -29,65 +37,26 @@ const LINE = "var(--hh-line2)", SURFACE = "var(--hh-surface)"
 // The agenda (and how far ahead it reaches) lives in useWeekAgenda, shared with RefinedWeek.
 const NO_TASKS: WeekAgendaItem[] = []
 
-// ── Expanded two-column detail (why · notes left · actions right) ─────────────
+// ── Open row: the task card's lower half (design/task-card.md) ──────────────
+// Supply or who to book, then Mark done and Snooze at one size, held to a
+// readable width. The steps and the why live on the task's page (the arrow).
 function DkDetail({
-  homeId, taskInstanceId, expanded, onDone, onSnooze, onOpenGuide,
+  homeId, taskInstanceId, expanded, onDone, onSnooze,
 }: {
   homeId: string | null
   taskInstanceId: string
   expanded: boolean
   onDone: () => void
   onSnooze: () => void
-  onOpenGuide: () => void
 }) {
   const { detail, loading } = useTaskDetail(homeId, taskInstanceId, expanded)
-  const actor = detail ? classifyTaskDetail(detail) : "diy"
+  const prep = prepLine(detail)
+  const place = prepPlace(detail)
   return (
-    <div className="grid items-start gap-7" style={{ gridTemplateColumns: "1.5fr 1fr", padding: "4px 20px 20px 56px" }}>
-      <div className="flex flex-col gap-3.5">
-        {loading ? (
-          <div className="text-[0.84375rem]" style={{ color: FAINT }}>Loading…</div>
-        ) : (
-          <>
-            {detail?.justification && <InfoBlurb text={detail.justification} />}
-            {/* Hazardous work: the pro notice instead of the steps. */}
-            <StepsOrProNotice actor={actor}>
-              {detail?.notes && <StepList steps={parseSteps(detail.notes)} />}
-            </StepsOrProNotice>
-            {actor === "diy" && !detail?.justification && !detail?.notes && (
-              <div className="text-[0.84375rem]" style={{ color: FAINT }}>No extra details yet.</div>
-            )}
-          </>
-        )}
-      </div>
-      <div className="flex flex-col gap-3.5">
-        <div className="flex gap-2.5">
-          <button
-            type="button"
-            onClick={onDone}
-            className="flex flex-1 items-center justify-center gap-2 rounded-[11px] py-2.5 text-[0.84375rem] font-bold text-white"
-            style={{ background: "var(--hh-teal-fill)" }}
-          >
-            <CheckIcon className="size-4" strokeWidth={2.6} /> Mark done
-          </button>
-          <button
-            type="button"
-            onClick={onSnooze}
-            className="rounded-[11px] px-4 py-2.5 text-[0.84375rem] font-bold"
-            style={{ border: `1.5px solid ${LINE}`, background: SURFACE, color: INK }}
-          >
-            Snooze
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenGuide}
-          className="self-start text-[0.8125rem] font-semibold underline-offset-2 hover:underline"
-          style={{ color: TEAL }}
-        >
-          View full guide
-        </button>
-      </div>
+    <div className="flex max-w-[440px] flex-col gap-3" style={{ padding: "0 20px 20px 58px" }}>
+      {loading && <div className="text-[0.84375rem]" style={{ color: FAINT }}>Loading…</div>}
+      {prep && <TaskSupplyLine text={prep} place={place} />}
+      <TaskCardActions onDone={onDone} onSnooze={onSnooze} />
     </div>
   )
 }
@@ -125,23 +94,38 @@ function DkRow({
             <CheckIcon className="size-3 opacity-0" strokeWidth={3} />
           </span>
         </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-[0.9375rem] font-semibold leading-snug tracking-[-0.2px]" style={{ color: INK }}>{t.title}</div>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="rounded-full px-2.5 py-0.5 text-[0.75rem] font-bold" style={{ background: TIER[tier].soft, color: TIER[tier].dot }}>{TIER[tier].label}</span>
-            {t.isOverdue && <span className="size-[5px] rounded-full" style={{ background: CLAY }} />}
-            <span className="text-[0.8125rem]" style={{ color: SUB }}>{where}</span>
-          </div>
-        </div>
-        {/* Blank, not removed, when it would only repeat the group's header
-            (HH-165) — the minutes column stays aligned down the card. */}
-        <span className="w-[88px] text-right text-[0.8125rem] font-semibold" style={{ color: t.isOverdue ? CLAY : SUB }}>
-          {phraseUnderGroup(whenLabel(t), groupLabel) ?? ""}
-        </span>
-        <span className="w-12 text-right text-[0.8125rem] font-semibold" style={{ color: FAINT }}>{t.estimatedMinutes != null ? `${t.estimatedMinutes} min` : ""}</span>
-        {expanded
-          ? <ChevronUpIcon className="size-[18px] shrink-0" style={{ color: FAINT }} />
-          : <ChevronDownIcon className="size-[18px] shrink-0" style={{ color: FAINT }} />}
+        {/* The row's text IS its button (Codex review F5): focusable, says
+            whether the row is open, and sits BESIDE Mark done and the arrow,
+            never around them. A click on the row's padding still toggles
+            (the handler on the row); a click here toggles once. */}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={(e) => { e.stopPropagation(); onToggle() }}
+          className="flex min-h-11 min-w-0 flex-1 items-center gap-4 text-left"
+        >
+          <span className="block min-w-0 flex-1">
+            <TaskStatusLine tier={tier} when={phraseUnderGroup(t.safetyNote ?? whenLabel(t), groupLabel)} tone={whenTone(t.safetyNote ?? whenLabel(t), { trulyOverdue: t.trulyOverdue, safetyNote: t.safetyNote })} />
+            <span className="mt-0.5 block text-[1.0625rem] font-semibold leading-[1.375rem] tracking-[-0.2px]" style={{ color: INK }}>{t.title}</span>
+            {where && <span className="mt-0.5 block text-[0.8125rem]" style={{ color: SUB }}>{where}</span>}
+          </span>
+          <span className="w-14 shrink-0 text-right text-[0.8125rem] font-semibold" style={{ color: SUB }}>{t.estimatedMinutes != null ? `${t.estimatedMinutes} min` : ""}</span>
+          {/* Closed: the caret says the row opens here. */}
+          {!expanded && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
+        </button>
+        {/* Open: the arrow opens the task's page (owner, 2026-11-21: the
+            arrow instead of a link). */}
+        {expanded && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onOpenGuide() }}
+            aria-label={`Open ${t.title}`}
+            className="hit-44 flex shrink-0 p-1"
+            style={{ color: FAINT }}
+          >
+            <ChevronRightIcon className="size-5" />
+          </button>
+        )}
       </div>
       {/* A failed Done/Snooze is said HERE, beside the task it failed on. In
           the page header it scrolled away above a long list: a failure on a
@@ -158,7 +142,6 @@ function DkRow({
           expanded={expanded}
           onDone={onDone}
           onSnooze={onSnooze}
-          onOpenGuide={onOpenGuide}
         />
       )}
     </div>
@@ -241,9 +224,24 @@ function TierPill({ active, color, onClick, children, dot, count }: {
   )
 }
 
-export function DesktopTasks({ homeId }: { homeId: string | null }) {
+export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
+  homeId: string | null
+  /** Ties this tree's control to its panel (segmentIds); the Tasks page passes the one it labels the Cleaning view with. */
+  idBase?: string
+  /** A cleaning session is under way below: no control, so a click can't throw its ticks away. */
+  inCleaningSession?: boolean
+}) {
   const care = useCareSuggestions(homeId)
   const navigate = useNavigate()
+  // Upkeep | Cleaning, from the URL (?view=) — as on the phone. In Cleaning
+  // this tree is only the header: the count, the control, Ask. The lenses, the
+  // priority chips and the calendar aside are Upkeep's, so they are not drawn;
+  // the Tasks page mounts the Cleaning content once, below.
+  const [pageView, setPageView] = useTasksView()
+  const cleaning = pageView === "cleaning"
+  const guides = useCleaningGuides(homeId, cleaning)
+  const ownId = useId()
+  const base = idBase ?? ownId
   const [tier, setTier] = useTierFilter()
   // Item filtering is the "Item" lens now; kept as a constant so the shared
   // tier helpers keep their signature.
@@ -262,6 +260,7 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
   const items = useMemo(() => withoutHidden(allItems, hidden), [allItems, hidden])
   /** Scheduled work the agenda hides by design (item-scoped cleaning) — HH-94. */
   const hiddenCleaning = agenda.data?.hiddenCleaning ?? 0
+  const hiddenByLevel = agenda.data?.hiddenByLevel ?? 0
   const loadState = pageLoadState(agenda.data !== undefined, agenda.error !== undefined)
   const loading = loadState === "loading"
   const loadFailed = loadState === "error"
@@ -276,30 +275,59 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
   const dayTasks = selDay == null ? null : tasksDueOnDay(all, selDay)
 
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
+  // The phone's search, shared (useTaskSearch): same matches, same "Later".
+  const search = useTaskSearch(homeId, items, hidden, lens)
+  const dkGroup = (g: { key: string; label: string; tone: string; items: WeekAgendaItem[] }) => (
+                <div key={g.key}>
+                  <div className="mb-3 flex items-center gap-2.5 pl-0.5">
+                    <span className="size-[9px] rounded-full" style={{ background: g.tone }} />
+                    <span className="text-[1rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{g.label}</span>
+                    <span className="text-[0.84375rem] font-bold" style={{ color: g.tone === CLAY ? CLAY : FAINT }}>{g.items.length}</span>
+                  </div>
+                  <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE, border: `1px solid ${LINE}` }}>
+                    {g.items.map((t, i) => (
+                      <DkRow
+                        key={t.taskInstanceId}
+                        homeId={homeId}
+                        t={t}
+                        groupLabel={g.label}
+                        expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
+                        last={i === g.items.length - 1}
+                        error={failedId === t.taskInstanceId ? actionError : null}
+                        onToggle={() => toggle(t.taskInstanceId)}
+                        onDone={() => onDone(t.taskInstanceId)}
+                        onSnooze={() => onSnooze(t.taskInstanceId)}
+                        onOpenGuide={() => openGuide(t)}
+                      />
+                    ))}
+                  </div>
+                </div>
+  )
 
   const tierCounts = useMemo(() => tierFilterCounts(items, item), [items, item])
 
   return (
-    <div style={{ maxWidth: 1140, margin: "0 auto", padding: "30px 0 48px" }}>
+    <div style={{ maxWidth: 1140, margin: "0 auto", padding: cleaning ? "30px 0 0" : "30px 0 48px" }}>
       {bar && <UndoBar {...bar} />}
       {/* A refresh failed behind an agenda we still hold: keep it, and say so
           quietly at the top of the screen — where Home and Items say it. */}
-      {agenda.error && agenda.data && <StaleDataNote className="mb-5" onRetry={() => void agenda.refresh()} />}
+      {!cleaning && agenda.error && agenda.data && <StaleDataNote className="mb-5" onRetry={() => void agenda.refresh()} />}
       {/* Header */}
       <div className="mb-[22px] flex items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[1.875rem] font-extrabold leading-tight tracking-[-0.7px]" style={{ color: INK }}>This week</h1>
+          <h1 className="text-[1.875rem] font-extrabold leading-tight tracking-[-0.7px]" style={{ color: INK }}>Tasks</h1>
           <div className="mt-1.5 text-[0.875rem]" style={{ color: SUB }}>
             {/* A failed first read says nothing here — "Nothing due" about tasks
                 we never read would be a confident wrong answer. An empty list
                 with cleaning scheduled says where it went (HH-94), in the same
                 words as the phone — and only an EMPTY agenda says it: a filter
                 that empties a full list gets "0 of 5" instead. */}
-            {loading ? "Loading…" : loadFailed ? null : totalAll === 0 ? nothingDueLine(hiddenCleaning)
+            {cleaning ? cleaningGuidesLine(guides) : loading ? "Loading…" : loadFailed ? null : totalAll === 0 ? nothingDueLine(hiddenCleaning)
               // Just the count — a whole-list minute total reads as a bill, not a
-              // plan; the per-group minutes are where a pass gets planned.
-              : tier === "all" ? `${total} thing${total === 1 ? "" : "s"} across your home`
-              : `${total} of ${totalAll} across your home`}
+              // plan; the per-group minutes are where a pass gets planned. The
+              // same words as the phone (owner, 2026-11-21: one thing, one name).
+              : tier === "all" ? `${total} to do`
+              : `${total} of ${totalAll}`}
           </div>
         </div>
         <button
@@ -312,6 +340,19 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
         </button>
       </div>
 
+      {!(cleaning && inCleaningSession) && (
+        <SegmentedControl
+          className={cleaning ? "max-w-[360px]" : "mb-[22px] max-w-[360px]"}
+          label="Tasks view"
+          segments={TASKS_VIEWS}
+          value={pageView}
+          onChange={setPageView}
+          idBase={base}
+          panelId={segmentPanelId(base)}
+        />
+      )}
+
+      {!cleaning && (<div {...segmentPanelProps(base, "upkeep")}>
       {/* "Start here" insight banner — dismissible */}
       {!loading && !dismissed && insight && total > 0 && (
         <div
@@ -338,6 +379,9 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
           lens tabs are shared, because a filter that means one thing on a phone
           and another on a laptop is two filters. */}
       <div className="mb-[22px] flex flex-wrap items-center gap-x-3.5 gap-y-3" style={{ borderBottom: `1px solid ${LINE}` }}>
+        {search.open ? (
+          <div className="flex min-w-[320px] flex-1 pt-1"><TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} /></div>
+        ) : (<>
         <div className="flex items-center gap-1">
           {(["urgency", "room", "item"] as Lens[]).map((k) => {
             const on = lens === k
@@ -355,9 +399,11 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
               </button>
             )
           })}
+          <TaskSearchButton onClick={search.openSearch} />
         </div>
+        </>)}
 
-        <div className="ml-auto flex flex-wrap gap-2 pb-2">
+        {!search.open && <div className="ml-auto flex flex-wrap gap-2 pb-2">
           {TIER_FILTERS.map((o) => (
             <TierPill
               key={o.value}
@@ -371,7 +417,7 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
               {o.label}
             </TierPill>
           ))}
-        </div>
+        </div>}
       </div>
 
       <div className="grid items-start gap-7" style={{ gridTemplateColumns: "minmax(0,1fr) 340px" }}>
@@ -384,6 +430,12 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
               message={agenda.error?.message ?? "Something went wrong."}
               onRetry={() => void agenda.refresh()}
             />
+          ) : search.searching ? (
+            <div className="flex flex-col gap-[26px]" data-testid="search-results">
+              {search.groups.map(dkGroup)}
+              {search.results && search.results.later.length > 0 && dkGroup({ key: "later", label: "Later", tone: SLATE, items: search.results.later })}
+              <TaskSearchStatus q={search.q} pending={search.pending} empty={search.empty} error={search.error} retry={search.retry} />
+            </div>
           ) : (
             <>
               {/* Only when a filter is on. Under an empty agenda with no filter,
@@ -406,37 +458,12 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
                   <div className="py-16 text-center text-[0.9375rem]" style={{ color: SUB }}>Nothing matches these filters.</div>
                 )
               )}
-              {groups.map((g) => (
-                <div key={g.key}>
-                  <div className="mb-3 flex items-center gap-2.5 pl-0.5">
-                    <span className="size-[9px] rounded-full" style={{ background: g.tone }} />
-                    <span className="text-[1rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{g.label}</span>
-                    <span className="text-[0.84375rem] font-bold" style={{ color: g.tone === CLAY ? CLAY : FAINT }}>{g.items.length}</span>
-                    <div className="flex-1" />
-                    {g.mins > 0 && <span className="text-[0.8125rem] font-semibold" style={{ color: FAINT }}>{g.mins} min</span>}
-                  </div>
-                  <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE, border: `1px solid ${LINE}` }}>
-                    {g.items.map((t, i) => (
-                      <DkRow
-                        key={t.taskInstanceId}
-                        homeId={homeId}
-                        t={t}
-                        groupLabel={g.label}
-                        expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
-                        last={i === g.items.length - 1}
-                        error={failedId === t.taskInstanceId ? actionError : null}
-                        onToggle={() => toggle(t.taskInstanceId)}
-                        onDone={() => onDone(t.taskInstanceId)}
-                        onSnooze={() => onSnooze(t.taskInstanceId)}
-                        onOpenGuide={() => openGuide(t)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
+              {groups.map(dkGroup)}
               {/* HH-94 — the phone's footer, in the phone's words: a list with
                   tasks on it still says where the withheld cleaning lives. */}
               {totalAll > 0 && <HiddenCleaningLink count={hiddenCleaning} className="block pl-0.5 text-[0.8125rem]" />}
+            {/* D4: and what the task level hides — on an empty list too. */}
+            <HiddenByLevelLink count={hiddenByLevel} className="block pl-0.5 text-[0.8125rem]" />
               {/* The care library's standing group: ONCE, after every group —
                   where the phone puts it. It was nested inside the groups.map,
                   so it rendered inside every group's card. */}
@@ -461,6 +488,8 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
                   </div>
                 </div>
               )}
+              {/* The one door to a task in her own words, as on the phone. */}
+              <div><QuietLink to={OWN_TASKS_PATH} testId="add-own-task">Add your own task</QuietLink></div>
             </>
           )}
         </div>
@@ -495,6 +524,7 @@ export function DesktopTasks({ homeId }: { homeId: string | null }) {
           </div>
         </div>
       </div>
+      </div>)}
     </div>
   )
 }

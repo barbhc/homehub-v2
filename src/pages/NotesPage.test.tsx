@@ -26,7 +26,7 @@ const { default: NotesPage } = await import("./NotesPage")
 const n = (id: string, scope: CareNote["scope"], content: string, room_id: string | null = null): CareNote => ({
   note_id: id, home_id: "h1", room_id, item_unit_id: scope === "item_unit" ? "furnace" : null, scope, category: null, chunk_type: "care",
   title: null, content, source: "user", source_url: null, task_template_id: null,
-  created_at: "2026-09-12T10:00:00Z", updated_at: "2026-09-12T10:00:00Z", deleted_at: null,
+  created_at: "2026-09-12T10:00:00Z", updated_at: "2026-09-12T10:00:00Z", deleted_at: null, pinned_at: null,
 })
 
 const at = (path: string) =>
@@ -51,6 +51,43 @@ beforeEach(() => {
   })
   svc.createCareNote.mockResolvedValue({ data: n("new", "home", "x"), error: null })
   home.getRooms.mockResolvedValue({ data: [{ room_id: "kitchen", name: "Kitchen" }], error: null })
+})
+
+describe("House notes · By room", () => {
+  it("lists each room, linking to its notes, with the count when it has some", async () => {
+    home.getRooms.mockResolvedValue({ data: [{ room_id: "kitchen", name: "Kitchen" }, { room_id: "laundry", name: "Laundry room" }], error: null })
+    at("/inventory/notes")
+    expect(await screen.findByRole("heading", { name: "By room" })).toBeInTheDocument()
+    const kitchen = await screen.findByRole("link", { name: /Kitchen/ })
+    expect(kitchen).toHaveAttribute("href", "/inventory/rooms/kitchen/notes")
+    await waitFor(() => expect(kitchen).toHaveTextContent("1 note"))
+    const laundry = screen.getByRole("link", { name: /Laundry room/ })
+    expect(laundry).toHaveAttribute("href", "/inventory/rooms/laundry/notes")
+    expect(laundry).not.toHaveTextContent(/note/)
+  })
+
+  it("a home with no rooms shows no By room list", async () => {
+    home.getRooms.mockResolvedValue({ data: [], error: null })
+    at("/inventory/notes")
+    await screen.findByText("Water shutoff")
+    await waitFor(() => expect(home.getRooms).toHaveBeenCalled())
+    expect(screen.queryByRole("heading", { name: "By room" })).toBeNull()
+  })
+
+  it("rooms that could not be read say so, and Try again reads them", async () => {
+    home.getRooms.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } })
+    at("/inventory/notes")
+    expect(await screen.findByText("Couldn't load your rooms: unavailable")).toBeInTheDocument()
+    const alert = screen.getByText("Couldn't load your rooms: unavailable").closest("[role=alert]") as HTMLElement
+    fireEvent.click(alert.querySelector("button")!)
+    expect(await screen.findByRole("link", { name: /Kitchen/ })).toHaveAttribute("href", "/inventory/rooms/kitchen/notes")
+  })
+
+  it("a room's own notes page has no By room list", async () => {
+    at("/inventory/rooms/kitchen/notes")
+    expect(await screen.findByRole("heading", { name: "Kitchen" })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "By room" })).toBeNull()
+  })
 })
 
 describe("House notes", () => {

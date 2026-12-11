@@ -9,7 +9,10 @@ import { MemoryRouter } from "react-router-dom"
 
 const dash = vi.hoisted(() => ({ totalItems: 0, scheduledTaskCount: 2, upcoming: [] as unknown[] }))
 
+// Home's In a pinch reads providers (design/home-next.md); none saved here.
+vi.mock("@/hooks/useServiceProviders", () => ({ useServiceProviders: () => ({ providers: [], loading: false, loadFailed: false }) }))
 vi.mock("@/modules/care", () => ({
+  getHomeNotes: vi.fn(async () => ({ data: [], error: null })),
   markTaskInstanceDone: vi.fn(), snoozeTaskInstance: vi.fn(), unsnoozeTaskInstance: vi.fn(), previewNextDue: vi.fn(async () => null),
 }))
 vi.mock("@/lib/useDashboard", () => ({
@@ -32,10 +35,18 @@ vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentia
 vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/LevelUnlockBanner", () => ({ LevelUnlockBanner: () => null }))
 vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => <div data-testid="push-nudge" /> }))
-vi.mock("@/components/dashboard/ProfileCompletionBanner", () => ({ ProfileCompletionBanner: () => <div data-testid="profile-banner" /> }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
+// The card's own states are WhatsInYourHomeCard.test.tsx's; here, only whether Home places it and honours its pin.
+vi.mock("@/components/home/WhatsInYourHomeCard", () => ({
+  WhatsInYourHomeCard: ({ onEngaged, onFinished }: { onEngaged: () => void; onFinished: () => void }) => (
+    <div data-testid="empty-home-card">
+      <button type="button" onClick={onEngaged}>stub: engaged</button>
+      <button type="button" onClick={onFinished}>stub: finished</button>
+    </div>
+  ),
+}))
+
 vi.mock("@/components/home/tasks/shared", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useTaskDetail: () => ({ detail: null, loading: false, error: null }),
@@ -88,7 +99,7 @@ describe("Home — the home's name under the greeting", () => {
     dash.upcoming = []
     homesState.homes = [mine("h1", "Dallas house")]
     renderHome()
-    expect(screen.getByText("Let's set up your home")).toBeInTheDocument()
+    expect(screen.getByTestId("empty-home-card")).toBeInTheDocument()
     expect(screen.queryByText("Dallas house")).toBeNull()
   })
 })

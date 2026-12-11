@@ -99,8 +99,8 @@ describe("where the switch is, once a device has refused (owner, #228 review)", 
     expect(web).not.toMatch(/iPhone/)
   })
 
-  it("the review's 'Turn on in Settings' goes to the section that says it", () => {
-    expect(NOTIFICATION_SETTINGS_PATH).toBe("/settings#notifications")
+  it("the review's 'Turn on in Settings' goes to the page that says it", () => {
+    expect(NOTIFICATION_SETTINGS_PATH).toBe("/settings/notifications")
   })
 })
 
@@ -117,7 +117,7 @@ describe("shouldAskAfterDone (the reminder ask, release C)", () => {
     expect(shouldAskAfterDone({ ...base, declinedHere: true })).toBe(false)
   })
   it("previews the morning push word for word", () => {
-    expect(sampleReminder({ title: "Replace the air filter", itemName: "Furnace" })).toEqual({ title: "Today: Replace the air filter", body: "Furnace. You asked to be reminded for this one." })
-    expect(sampleReminder({ title: "Test smoke and CO alarms", itemName: null }).body).toBe("You asked to be reminded for this one.")
+    expect(sampleReminder({ title: "Replace the air filter", itemName: "Furnace" })).toEqual({ title: "Replace the air filter", body: "Due today · Furnace" })
+    expect(sampleReminder({ title: "Test smoke and CO alarms", itemName: null }).body).toBe("Due today")
   })
 })

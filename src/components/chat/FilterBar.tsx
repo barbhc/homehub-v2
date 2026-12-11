@@ -169,7 +169,7 @@ export function FilterBar({
                   ref={inputRef}
                   type="text"
                   className="flex-1 bg-transparent outline-none placeholder:text-muted-foreground/50 text-xs"
-                  placeholder="Search appliances…"
+                  placeholder="Search items…"
                   value={query}
                   onChange={handleInputChange}
                   onFocus={() => { if (query.trim().length >= 2) setOpen(true) }}
@@ -226,7 +226,7 @@ export function FilterBar({
       // py-[9px], not py-2: the strip scrolls sideways, so it clips (and
       // scrolls) anything outside its padding box — and at 42px tall it could
       // not hold the chips' 44pt taps (hit-44). Two pixels taller.
-      <div className="flex items-center gap-2 px-4 py-[9px] border-b border-border bg-card shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden scrollbar-none">
+      <div data-duo-hscroll="" className="flex items-center gap-2 px-4 py-[9px] border-b border-border bg-card shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden scrollbar-none">
         <span className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground shrink-0">
           Room
         </span>
@@ -368,7 +368,7 @@ export function FilterBar({
                 ref={inputRef}
                 type="text"
                 className="flex-1 bg-transparent outline-none placeholder:text-muted-foreground text-xs"
-                placeholder="Search appliances…"
+                placeholder="Search items…"
                 value={query}
                 onChange={handleInputChange}
                 onFocus={() => { if (query.trim().length >= 2) setOpen(true) }}
