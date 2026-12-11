@@ -14,6 +14,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https"
 import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore"
 import { z } from "zod"
 import { DocId, parseCallableInput } from "../lib/validate.js"
+import { withdrawSharedGuide } from "../lib/sharedLibrary.js"
 import { guideRef, REGION } from "./guideJob.js"
 
 export const HIDE_AT_PEOPLE = 2
@@ -35,7 +36,7 @@ export async function runReportGuideStep(
   if (!member.exists) throw new HttpsError("permission-denied", "Not a member of this home.")
 
   const ref = guideRef(db, homeId, templateId)
-  return db.runTransaction(async (tx) => {
+  const out = await db.runTransaction(async (tx) => {
     const guide = await tx.get(ref)
     if (!guide.exists || (guide.get("status") !== "ready" && guide.get("status") !== "hidden")) {
       throw new HttpsError("not-found", "Guide not found.")
@@ -69,8 +70,13 @@ export async function runReportGuideStep(
       { merge: true },
     )
     if (hide) console.warn("[reportGuideStep] guide hidden after reports", { homeId, templateId, jobId, people, stepsByMe })
-    return { hidden: hide || guide.get("status") === "hidden" }
+    const sharedKey = guide.get("sharedKey")
+    return { hidden: hide || guide.get("status") === "hidden", sharedKey: hide && typeof sharedKey === "string" ? sharedKey : null }
   })
+  // A guide people here said was wrong is not copied into the next home
+  // (lib/sharedLibrary.ts). Outside the transaction: it must not undo the report.
+  if (out.sharedKey) await withdrawSharedGuide(db, out.sharedKey, `reported in ${homeId}/${templateId}`)
+  return { hidden: out.hidden }
 }
 
 export const reportGuideStep = onCall({ region: REGION }, async (request) => {

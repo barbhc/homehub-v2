@@ -259,6 +259,15 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
 The scan is **started and never awaited**. The worker runs server-side; the item
 page watches it.
 
+- **A manual another home already scanned is copied, not read again.** When
+  the PDF is byte-for-byte a file the worker has read before, with the same
+  model and prompt, the worker copies that extraction instead of calling
+  Claude, refunds the scan's units, and the run goes through the same stages,
+  review and commit as a fresh read (it just reaches the review sooner). Never
+  for fill-gaps rescans, whose prompt carries the home's own titles. Switch:
+  `config/spend.reuseAcrossHomes`. — owner, 2026-12-11 ("Scans and guides"),
+  `firebase/functions/src/lib/sharedLibrary.ts`
+
 - Leaving is safe and **said out loud** on every surface showing a live
   scan. — HH-116, HH-117
 - **SUPERSEDED 2026-11-20 — no floating pill.** Owner (walk comments): "the

@@ -30,13 +30,14 @@
  *     is written once as `error` and never retried (parseWorker).
  */
 import { Timestamp, type DocumentSnapshot, type Firestore } from "firebase-admin/firestore"
-import { buildPrompt, readExtraction } from "../../../../shared/parse/parsePrompt.js"
+import { buildPrompt, EXTRACTION_TOOL, readExtraction } from "../../../../shared/parse/parsePrompt.js"
 import { humanizeParseError } from "../../../../shared/parse/parseErrors.js"
 import { countPdfPages } from "../../../../shared/parse/pdfShape.js"
 import { normalizeChunkRow, normalizeTaskRow, type ParsedChunk, type ParsedTask } from "../../../../shared/parse/parseCore.js"
 import { pickParseModel } from "../../../../shared/parse/pickParseModel.js"
 import { applyTaskTaxonomy, usageTipToChunk } from "../../../../shared/tasks/taxonomy.js"
 import { markParseChargeBilled, markParseChargeVendor, refundParseCharge } from "../lib/parseCharges.js"
+import { parseLibraryKey, pdfSha256, type SharedLibrary } from "../lib/sharedLibrary.js"
 import { commitDraft } from "./commitDraft.js"
 import { manualSource, MANUAL_SOURCE_UNAVAILABLE } from "./manualSource.js"
 import { isTransientParseError } from "./errorClass.js"
@@ -45,6 +46,9 @@ import type { CallClaude, FetchPdf, ParseMode, ParseStage, ExtractionResult, Par
 export interface RunParseDeps {
   callClaude: CallClaude
   fetchPdf: FetchPdf
+  /** Reuse a scan of the same manual file another home already paid for
+   *  (lib/sharedLibrary.ts). Absent = every scan calls Claude. */
+  library?: SharedLibrary
 }
 
 export interface RunParseInput {
@@ -202,47 +206,71 @@ export async function runParse(db: Firestore, deps: RunParseDeps, input: RunPars
     stage = "pdf_fetched"
     await setStage("pdf_fetched", { pdfPages })
 
-    // ── Claude extraction (forced tool + sampling params inside callClaude) ──
-    // This write is the ownership check RIGHT BEFORE the paid call: a run
-    // superseded while it was downloading stops here, unbilled.
-    stage = "claude_call"
-    await setStage("claude_call")
-    // From here only this worker may refund the charge (the sweep refunds
-    // `held` only). If the sweep has already written this run off, stop.
-    if ((await markParseChargeVendor(db, requestId)) === "refunded") throw new SupersededError()
     const prompt = buildPrompt(item.accessories, undefined, mode === "fill_gaps" ? input.existingTitles : undefined)
-    const claudeData = await deps
-      .callClaude({
-        model,
-        pdfBase64,
-        prompt,
-        existingTitles: input.existingTitles,
-        // Fires as each answer arrives. The production call can still throw
-        // after one — an unusable reply, then a retry that fails differently
-        // (anthropic.ts) — and that answer was paid for all the same.
-        onReply: () => {
-          claudeAnswered = true
-        },
-      })
-      .catch(async (e: unknown) => {
-        if (claudeAnswered) {
-          // Claude answered and the call failed anyway: the charge is spent
-          // and is never refunded, exactly as when the guard below throws.
-          stage = "claude_responded"
-          await markParseChargeBilled(db, requestId)
-        }
-        throw e
-      })
-    claudeAnswered = true
-    await markParseChargeBilled(db, requestId)
-    stage = "claude_responded"
-    await setStage("claude_responded")
 
-    // Commitable-draft guard (invariant 5): real extraction arrays required.
-    // readExtraction throws MalformedExtractionError otherwise — permanent
-    // (errorClass.ts), so the error is written once and the run is not retried
-    // by Cloud Tasks; the one retry it deserves already happened in callClaude.
-    const result = readExtraction<ExtractionResult>(claudeData)
+    // ── The shared library (owner, 2026-12-11) ──────────────────────────────
+    // The same manual file, read by the same model with the same prompt, has
+    // the same answer: copy it instead of paying for it again. Not for
+    // fill_gaps, whose prompt carries this home's own task titles.
+    const libraryKey =
+      deps.library && mode !== "fill_gaps" ? parseLibraryKey({ pdfSha256: pdfSha256(pdfBase64), model, prompt, tool: EXTRACTION_TOOL }) : null
+    const shared = libraryKey && deps.library ? await deps.library.getParse(libraryKey) : null
+
+    let result: ExtractionResult
+    if (shared) {
+      // Still this run's manual: the ownership check stands in for the one
+      // before the paid call, and the charge goes back — nothing was bought.
+      stage = "claude_responded"
+      await setStage("claude_responded")
+      await refundParseCharge(db, requestId, { from: ["held"], reason: "reused a scan of the same manual file" })
+      console.info(`[runParse] ${homeId}/${manualId}: reused a scan of the same manual file (${libraryKey?.slice(0, 12)})`)
+      // The same guard a fresh answer passes.
+      result = readExtraction<ExtractionResult>({ content: [{ type: "tool_use", name: EXTRACTION_TOOL.name, input: shared.result }] })
+    } else {
+      // ── Claude extraction (forced tool + sampling params inside callClaude) ──
+      // This write is the ownership check RIGHT BEFORE the paid call: a run
+      // superseded while it was downloading stops here, unbilled.
+      stage = "claude_call"
+      await setStage("claude_call")
+      // From here only this worker may refund the charge (the sweep refunds
+      // `held` only). If the sweep has already written this run off, stop.
+      if ((await markParseChargeVendor(db, requestId)) === "refunded") throw new SupersededError()
+      const claudeData = await deps
+        .callClaude({
+          model,
+          pdfBase64,
+          prompt,
+          existingTitles: input.existingTitles,
+          // Fires as each answer arrives. The production call can still throw
+          // after one — an unusable reply, then a retry that fails differently
+          // (anthropic.ts) — and that answer was paid for all the same.
+          onReply: () => {
+            claudeAnswered = true
+          },
+        })
+        .catch(async (e: unknown) => {
+          if (claudeAnswered) {
+            // Claude answered and the call failed anyway: the charge is spent
+            // and is never refunded, exactly as when the guard below throws.
+            stage = "claude_responded"
+            await markParseChargeBilled(db, requestId)
+          }
+          throw e
+        })
+      claudeAnswered = true
+      await markParseChargeBilled(db, requestId)
+      stage = "claude_responded"
+      await setStage("claude_responded")
+
+      // Commitable-draft guard (invariant 5): real extraction arrays required.
+      // readExtraction throws MalformedExtractionError otherwise — permanent
+      // (errorClass.ts), so the error is written once and the run is not retried
+      // by Cloud Tasks; the one retry it deserves already happened in callClaude.
+      result = readExtraction<ExtractionResult>(claudeData)
+      if (libraryKey && deps.library) {
+        await deps.library.putParse(libraryKey, { result }, { model, pdfPages, homeId, manualId })
+      }
+    }
     const rawChunks = (result.chunks as ParsedChunk[]).map((c) => normalizeChunkRow(c, manualId))
     const rawTasks = (result.tasks as ParsedTask[]).map((t) => normalizeTaskRow(t))
 

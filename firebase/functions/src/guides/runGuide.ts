@@ -20,6 +20,8 @@ import { markParseChargeBilled, markParseChargeVendor, refundParseCharge } from 
 import { manualSource } from "../parse/manualSource.js"
 import type { ToolCaller } from "./callWithTool.js"
 import { buildDraft } from "./buildDraft.js"
+import { readGuideDraft } from "./draftSchema.js"
+import { guideLibraryKey, sha256, type SharedLibrary } from "../lib/sharedLibrary.js"
 import { failGuide, GUIDE_LEASE_MS, GUIDE_MAX_ATTEMPTS, guideRef, guidesOpenFor } from "./guideJob.js"
 import type { GuideTaskPayload } from "./requestGuide.js"
 
@@ -35,6 +37,9 @@ export interface GuideWorkerDeps {
   checkerModel?: string
   /** Token threshold for quotes; 1 = exact text only (the eval decides). */
   minTokenOverlap?: number
+  /** Reuse a guide another home already built from the same manual file
+   *  (lib/sharedLibrary.ts). Absent = every guide calls Claude. */
+  library?: SharedLibrary
 }
 
 export type GuideOutcome =
@@ -104,13 +109,45 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
     }
     const pdf = await deps.slicePdf(bytes, pageNumbers)
 
-    // From here a model call starts: only this worker may refund now.
-    const ledger = await markParseChargeVendor(db, jobId)
-    if (ledger === "refunded") return { status: "skipped", reason: "charge already refunded" }
-
     const itemName = typeof item?.displayName === "string" && item.displayName.trim() ? item.displayName : "This appliance"
     const taskSteps = Array.isArray(tmpl.steps) ? tmpl.steps.filter((s): s is string => typeof s === "string") : []
     const logFields = { homeId, templateId, jobId }
+    const requireCaution = requiresCaution(tmpl)
+
+    // ── The shared library (owner, 2026-12-11) ────────────────────────────────
+    // The same task on the same manual file, built by the same models and
+    // prompts, was already drafted and passed both checks in another home:
+    // copy it, and give the charge back. This home's names go on it at publish.
+    const libraryKey = deps.library
+      ? guideLibraryKey({
+          pdfSha256: sha256(bytes),
+          sourcePage,
+          taskTitle: String(tmpl.title ?? ""),
+          taskSteps,
+          requireCaution,
+          promptHash: promptHash(),
+          draftModel,
+          checkerModel,
+          minTokenOverlap: deps.minTokenOverlap ?? null,
+        })
+      : null
+    const shared = libraryKey && deps.library ? await deps.library.getGuide(libraryKey) : null
+    if (shared) {
+      let draft: GuideDraft | null = null
+      try {
+        draft = readGuideDraft(shared.draft)
+      } catch (e) {
+        console.warn("[guides] a stored guide no longer reads; building a fresh one", { ...logFields, error: e instanceof Error ? e.message : String(e) })
+      }
+      if (draft) {
+        console.info("[guides] reused a guide built from the same manual file", { ...logFields, kind: shared.kind, key: libraryKey?.slice(0, 12) })
+        return await publish(shared.kind, draft, { reused: true })
+      }
+    }
+
+    // From here a model call starts: only this worker may refund now.
+    const ledger = await markParseChargeVendor(db, jobId)
+    if (ledger === "refunded") return { status: "skipped", reason: "charge already refunded" }
 
     // ── Draft, check, check, redraft once ─────────────────────────────────────
     const built = await buildDraft({
@@ -124,15 +161,21 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
       sourcePage,
       pages,
       pdf,
-      requireCaution: requiresCaution(tmpl),
+      requireCaution,
       logFields,
     })
     console.info("[guides] draft usage", { ...logFields, kind: built.kind, rounds: built.rounds, usage: built.usage })
     if (built.kind === "failed") return await fail(built.reason, built.failures.map((f) => `${f.where}: ${f.why}`).join("\n"))
+    // Shared only when the draft carries nothing of this home: a word of the
+    // item's own name ("Mom's coffee maker") that the manual pages don't use
+    // keeps the guide in this home alone.
+    if (libraryKey && deps.library && !mentionsOwnName(built.draft, itemName, pages)) {
+      await deps.library.putGuide(libraryKey, { kind: built.kind, draft: built.draft }, { model: draftModel, checkerModel, sourcePage, homeId, templateId })
+    }
     return await publish(built.kind, built.draft)
 
     // ── Publish ───────────────────────────────────────────────────────────────
-    async function publish(status: "ready" | "not_needed", d: GuideDraft): Promise<GuideOutcome> {
+    async function publish(status: "ready" | "not_needed", d: GuideDraft, opts: { reused?: boolean } = {}): Promise<GuideOutcome> {
       const outcome = await db.runTransaction(async (tx) => {
         const [snap, t] = await Promise.all([tx.get(ref), tx.get(db.doc(`homes/${homeId}/taskTemplates/${templateId}`))])
         if (snap.get("jobId") !== jobId || snap.get("leaseId") !== leaseId) return "lost" as const
@@ -163,6 +206,10 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
             checkerModel: status === "ready" ? checkerModel : null,
             promptHash: promptHash(),
             checks: status === "ready" ? { quotes: "pass", meaning: "pass", checkerModel } : null,
+            // Which library entry this is (or would be), so reports on it can
+            // withdraw it from other homes (reportGuideStep).
+            sharedKey: libraryKey,
+            reused: opts.reused === true,
             leaseId: null,
             leaseUntil: null,
             generatedAt: FieldValue.serverTimestamp(),
@@ -178,7 +225,9 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
         await deps.enqueue(job, `${jobId}-requeue`)
         return { status: "requeued" }
       }
-      if (status === "ready") await markParseChargeBilled(db, jobId)
+      // A copy from the library bought nothing: the charge goes back.
+      if (opts.reused) await refundParseCharge(db, jobId, { from: ["held", "vendor"], reason: "reused a guide of the same manual file" })
+      else if (status === "ready") await markParseChargeBilled(db, jobId)
       // A "not needed" answer is refunded in full (the spec's assumption until
       // the eval measures what such a call costs).
       else await refundParseCharge(db, jobId, { from: ["held", "vendor"], reason: "guide not needed" })
@@ -200,4 +249,19 @@ export async function runGuide(db: Firestore, deps: GuideWorkerDeps, job: GuideT
     })
     return { status: "skipped", reason: `will retry: ${message}` }
   }
+}
+
+const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []
+
+/**
+ * Does the draft use a word of the item's own name that the manual pages
+ * don't? Then the model picked up something the person typed ("Mom's",
+ * "Garage"), and the guide is not shared. Words under 3 letters are ignored.
+ */
+export function mentionsOwnName(draft: GuideDraft, itemName: string, pages: ManualPageText[]): boolean {
+  const manual = new Set(pages.flatMap((p) => words(p.text)))
+  const own = words(itemName).filter((w) => w.length >= 3 && !manual.has(w))
+  if (own.length === 0) return false
+  const used = new Set(words(JSON.stringify(draft)))
+  return own.some((w) => used.has(w))
 }

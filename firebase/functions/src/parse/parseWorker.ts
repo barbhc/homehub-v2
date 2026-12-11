@@ -21,6 +21,7 @@ import { CLAUDE_BUDGET_MS, makeCallClaude } from "./anthropic.js"
 import { makeFetchPdf } from "./storagePdf.js"
 import { PARSE_ATTEMPT_DEADLINE_SECONDS, PARSE_MAX_ATTEMPTS } from "./parseState.js"
 import { readSpendConfig, type SpendConfig } from "../lib/quota.js"
+import { firestoreLibrary, reuseAcrossHomesFor } from "../lib/sharedLibrary.js"
 import { z } from "zod"
 import { checkInput, DocId, logInvalidInput } from "../lib/validate.js"
 import { ParseModeSchema } from "./parseMode.js"
@@ -100,6 +101,7 @@ export const parseWorker = onTaskDispatched(
     }
     const db = getFirestore()
     const cacheBreakpoint = await parseCacheBreakpointFor(() => readSpendConfig(db))
+    const reuse = await reuseAcrossHomesFor(() => readSpendConfig(db))
     const outcome = await runParse(
       db,
       {
@@ -117,6 +119,7 @@ export const parseWorker = onTaskDispatched(
           },
         }),
         fetchPdf: makeFetchPdf(),
+        library: reuse ? firestoreLibrary(db) : undefined,
       },
       { ...payload, finalAttempt: isFinalAttempt(req.retryCount) },
     )
