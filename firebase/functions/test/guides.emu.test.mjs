@@ -22,6 +22,7 @@ import { readToolReply, buildToolRequest } from "../lib/firebase/functions/src/g
 import { readGuideDraft } from "../lib/firebase/functions/src/guides/draftSchema.js"
 import { GUIDE_TOOL } from "../lib/shared/guides/guidePrompt.js"
 import { templateGuideFingerprint } from "../lib/shared/guides/fingerprint.js"
+import { firestoreLibrary, withdrawSharedGuide } from "../lib/firebase/functions/src/lib/sharedLibrary.js"
 
 assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "FIRESTORE_EMULATOR_HOST must be set (run via emulators:exec)")
 if (getApps().length === 0) initializeApp({ projectId: "demo-homehub" })
@@ -397,6 +398,106 @@ test("reports: one per person per step, and the guide is hidden once two people 
   const g = await h.guide.get()
   assert.equal(g.get("status"), "hidden")
   assert.equal(g.get("statusReason"), "reported")
+})
+
+// ── The shared library (owner, 2026-12-11: "Scans and guides") ───────────────
+
+/** An in-memory library, so these tests share nothing with the rest. */
+function memoryLibrary() {
+  const guides = new Map()
+  return {
+    guides,
+    getParse: async () => null,
+    putParse: async () => {},
+    getGuide: async (key) => guides.get(key) ?? null,
+    putGuide: async (key, entry) => void guides.set(key, JSON.parse(JSON.stringify(entry))),
+  }
+}
+
+test("a second home with the same manual file and task gets the guide copied: no model call, charge given back", async () => {
+  const library = memoryLibrary()
+  const first = await requested()
+  const model1 = fakeModel([goodDraft(), allSupported(goodDraft())])
+  assert.equal((await runGuide(db, { ...workerDeps(model1).deps, library }, { homeId: first.homeId, templateId: "t1", jobId: first.res.jobId })).status, "ready")
+  assert.equal(library.guides.size, 1, "the checked guide was stored")
+  assert.equal(await ledger(first.res.jobId), "billed")
+
+  const second = await requested({ item: { displayName: "Kitchen Nespresso", itemCategory: "small_appliance", brand: "Nespresso" } })
+  assert.equal(await units(second.uid), 8)
+  const model2 = fakeModel([])
+  const out = await runGuide(db, { ...workerDeps(model2).deps, library }, { homeId: second.homeId, templateId: "t1", jobId: second.res.jobId })
+  assert.equal(out.status, "ready")
+  assert.equal(model2.calls.length, 0, "nothing was asked of the model")
+  assert.equal(await ledger(second.res.jobId), "refunded")
+  assert.equal(await units(second.uid), 0, "the person's units came back")
+  const g = (await second.guide.get()).data()
+  assert.equal(g.reused, true)
+  assert.equal(g.phases.length, 2)
+  assert.match(g.sources[0].label, /^Kitchen Nespresso manual/, "this home's own name goes on the copy")
+  assert.equal(g.sharedKey, (await first.guide.get()).get("sharedKey"))
+})
+
+test("an edited task, or a different manual file, is never served another home's guide", async () => {
+  const library = memoryLibrary()
+  const first = await requested()
+  await runGuide(db, { ...workerDeps(fakeModel([goodDraft(), allSupported(goodDraft())])).deps, library }, { homeId: first.homeId, templateId: "t1", jobId: first.res.jobId })
+
+  const edited = await requested({ tmplOver: { steps: ["Fill the tank with descaling solution", "Run the descaling program", "Rinse twice"] } })
+  const m = fakeModel([goodDraft(), allSupported(goodDraft())])
+  await runGuide(db, { ...workerDeps(m).deps, library }, { homeId: edited.homeId, templateId: "t1", jobId: edited.res.jobId })
+  assert.equal(m.calls.length, 2, "built fresh")
+
+  const other = await requested()
+  const otherPdf = await makePdf()
+  const m2 = fakeModel([goodDraft(), allSupported(goodDraft())])
+  // A file with different bytes (pdf-lib stamps a new creation date).
+  const pdfWithExtra = Buffer.concat([Buffer.from(otherPdf, "base64"), Buffer.from("\n%extra\n")]).toString("base64")
+  await runGuide(db, { ...workerDeps(m2, { pdf: pdfWithExtra }).deps, library }, { homeId: other.homeId, templateId: "t1", jobId: other.res.jobId })
+  assert.equal(m2.calls.length, 2, "built fresh")
+})
+
+test("a guide that uses a word of the person's own item name is not shared", async () => {
+  const library = memoryLibrary()
+  const h = await requested({ item: { displayName: "Mom's Nespresso", itemCategory: "small_appliance", brand: "Nespresso" } })
+  const personal = goodDraft()
+  personal.phases[0].summary = "Get Mom's machine ready."
+  await runGuide(db, { ...workerDeps(fakeModel([personal, allSupported(personal)])).deps, library }, { homeId: h.homeId, templateId: "t1", jobId: h.res.jobId })
+  assert.equal((await h.guide.get()).get("status"), "ready")
+  assert.equal(library.guides.size, 0)
+})
+
+test("the Firestore library: stored, read back, and withdrawn once reported", async () => {
+  const lib = firestoreLibrary(db)
+  const key = fresh("key")
+  assert.equal(await lib.getGuide(key), null)
+  await lib.putGuide(key, { kind: "ready", draft: goodDraft() }, { homeId: "h" })
+  const got = await lib.getGuide(key)
+  assert.equal(got.kind, "ready")
+  assert.equal(got.draft.phases.length, 2)
+  await withdrawSharedGuide(db, key, "test")
+  assert.equal(await lib.getGuide(key), null, "a withdrawn guide is not served")
+  await withdrawSharedGuide(db, fresh("never-stored"), "test")
+  assert.equal((await db.collection("sharedGuides").doc(fresh("never-stored")).get()).exists, false)
+
+  const pk = fresh("pkey")
+  await lib.putParse(pk, { result: { chunks: [], tasks: [{ title: "A" }] } }, {})
+  assert.deepEqual((await lib.getParse(pk)).result, { chunks: [], tasks: [{ title: "A" }] })
+  assert.equal((await db.collection("sharedParses").doc(pk).get()).get("reuses"), 1)
+})
+
+test("reports that hide a guide withdraw it from the library", async () => {
+  const h = await requested()
+  const lib = firestoreLibrary(db)
+  const key = fresh("rkey")
+  await runGuide(db, workerDeps(fakeModel([goodDraft(), allSupported(goodDraft())])).deps, { homeId: h.homeId, templateId: "t1", jobId: h.res.jobId })
+  await h.guide.set({ sharedKey: key }, { merge: true })
+  await lib.putGuide(key, { kind: "ready", draft: goodDraft() }, {})
+  const partner = fresh("uid")
+  await db.doc(`homes/${h.homeId}/members/${partner}`).set({ uid: partner, role: "member" })
+  await runReportGuideStep(db, { uid: h.uid, homeId: h.homeId, templateId: "t1", stepId: "menu" })
+  assert.notEqual(await lib.getGuide(key), null, "one report does not withdraw it")
+  await runReportGuideStep(db, { uid: partner, homeId: h.homeId, templateId: "t1", stepId: "fill" })
+  assert.equal(await lib.getGuide(key), null)
 })
 
 // ── The tool call's reading ──────────────────────────────────────────────────

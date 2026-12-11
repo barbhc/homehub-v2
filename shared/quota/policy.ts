@@ -20,6 +20,7 @@
  *     dailyUnitsOverrides: { [uid]: number },      // per-user exceptions
  *     scansPerDay: number,                         // per user, counted in CALLS
  *     parseCacheBreakpoint: boolean,               // prompt-cache the parse's PDF (default false)
+ *     reuseAcrossHomes: boolean,                   // reuse scans/guides of the same manual file (default true)
  *     updatedAt: Timestamp,
  *   }
  *
@@ -72,6 +73,11 @@ export interface SpendConfig {
    *  goes to Claude again within five minutes (a retry, a rescan). Off by
    *  default; the owner turns it on to measure (docs/rollback.md §3). */
   parseCacheBreakpoint: boolean
+  /** Reuse a manual scan or a guide another home already paid for, when the
+   *  manual file is byte-for-byte the same (firebase/functions/src/lib/
+   *  sharedLibrary.ts). On by default (owner, 2026-12-11: "Scans and
+   *  guides"); false turns reuse off on the next run, no deploy. */
+  reuseAcrossHomes: boolean
 }
 
 export const DEFAULT_SPEND_CONFIG: Readonly<SpendConfig> = Object.freeze({
@@ -84,6 +90,7 @@ export const DEFAULT_SPEND_CONFIG: Readonly<SpendConfig> = Object.freeze({
   // still bounds an override account.
   scansPerDay: 50,
   parseCacheBreakpoint: false,
+  reuseAcrossHomes: true,
 })
 
 /** The code default for the per-user daily pool (config/spend absent). */
@@ -252,6 +259,7 @@ function isCount(v: unknown): v is number {
  *    still bounds the money while the typo stands.
  *  - `parseCacheBreakpoint` anything but `true`/`false` → false: off is the
  *    request every parse sent before the switch existed.
+ *  - `reuseAcrossHomes` anything but `true`/`false` → true, its default.
  *  - absent fields take the defaults silently — an absent document is the
  *    normal state before the ops script has ever run.
  */
@@ -304,6 +312,12 @@ export function parseSpendConfig(raw: unknown): { config: SpendConfig; problems:
     else problems.push(`config/spend.parseCacheBreakpoint is not true or false (got ${JSON.stringify(r.parseCacheBreakpoint)}) — leaving it off`)
   }
 
+  let reuseAcrossHomes = DEFAULT_SPEND_CONFIG.reuseAcrossHomes
+  if (r.reuseAcrossHomes !== undefined) {
+    if (typeof r.reuseAcrossHomes === "boolean") reuseAcrossHomes = r.reuseAcrossHomes
+    else problems.push(`config/spend.reuseAcrossHomes is not true or false (got ${JSON.stringify(r.reuseAcrossHomes)}) — leaving it on`)
+  }
+
   return {
     config: {
       monthlyCeilingUnits,
@@ -311,6 +325,7 @@ export function parseSpendConfig(raw: unknown): { config: SpendConfig; problems:
       dailyUnitsOverrides,
       scansPerDay: count("scansPerDay"),
       parseCacheBreakpoint,
+      reuseAcrossHomes,
     },
     problems,
   }

@@ -31,6 +31,8 @@
  *   parse-cache on|off        set only parseCacheBreakpoint — prompt-cache the manual PDF in
  *                             the parse's Claude request (off by default; docs/rollback.md §3).
  *                             `apply` keeps whatever value the document already has.
+ *   reuse on|off              set only reuseAcrossHomes — copy a scan or guide another home
+ *                             already made from the same manual file (on by default).
  *   --dry-run                 with any write command: print, write nothing
  *
  *   npx tsx scripts/ops/set-spend-config.ts show
@@ -100,6 +102,7 @@ function describe(config: SpendConfig): string {
     `  dailyUnitsDefault    ${config.dailyUnitsDefault}`,
     `  scansPerDay          ${config.scansPerDay}`,
     `  parseCacheBreakpoint ${config.parseCacheBreakpoint}${config.parseCacheBreakpoint ? "   ← parses write the PDF to the prompt cache (1.25× input)" : ""}`,
+    `  reuseAcrossHomes     ${config.reuseAcrossHomes}${config.reuseAcrossHomes ? "" : "   ← every scan and guide is made fresh"}`,
     `  dailyUnitsOverrides  ${Object.keys(config.dailyUnitsOverrides).length === 0 ? "(none)" : ""}`,
     ...Object.entries(config.dailyUnitsOverrides).map(([uid, n]) => `      ${uid}  ${n}`),
   ]
@@ -153,6 +156,12 @@ async function main(): Promise<void> {
     next = { ...current.config, parseCacheBreakpoint: value === "on" }
     write = { parseCacheBreakpoint: value === "on", updatedAt: FieldValue.serverTimestamp() }
     merge = true
+  } else if (cmd === "reuse") {
+    const value = positional[0]
+    if (value !== "on" && value !== "off") fail("reuse needs on or off: `reuse off`.")
+    next = { ...current.config, reuseAcrossHomes: value === "on" }
+    write = { reuseAcrossHomes: value === "on", updatedAt: FieldValue.serverTimestamp() }
+    merge = true
   } else if (cmd === "apply") {
     const overrides: Record<string, number> = has("replace-overrides") ? {} : { ...current.config.dailyUnitsOverrides }
     if (!has("no-owner")) {
@@ -176,10 +185,11 @@ async function main(): Promise<void> {
       // Not a cap — `apply` writes the whole document, so it carries the
       // switch over unchanged (`parse-cache on|off` is how it changes).
       parseCacheBreakpoint: current.config.parseCacheBreakpoint,
+      reuseAcrossHomes: current.config.reuseAcrossHomes,
     }
     write = { ...next, updatedAt: FieldValue.serverTimestamp() }
   } else {
-    fail(`Unknown command ${JSON.stringify(cmd)}. Use show | apply | ceiling <n> | kill | parse-cache on|off.`)
+    fail(`Unknown command ${JSON.stringify(cmd)}. Use show | apply | ceiling <n> | kill | parse-cache on|off | reuse on|off.`)
   }
 
   // Validate with the SAME parser every charge uses: a document it would

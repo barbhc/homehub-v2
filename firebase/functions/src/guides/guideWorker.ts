@@ -16,6 +16,8 @@ import { makeToolCaller } from "./callWithTool.js"
 import { GUIDE_WORKER_TIMEOUT_SECONDS, REGION } from "./guideJob.js"
 import { readManual, slicePdf } from "./pdfPages.js"
 import { runGuide } from "./runGuide.js"
+import { readSpendConfig } from "../lib/quota.js"
+import { firestoreLibrary, reuseAcrossHomesFor } from "../lib/sharedLibrary.js"
 
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY")
 
@@ -44,7 +46,10 @@ export const guideWorker = onTaskDispatched(
     // Returned, not thrown: a retry cannot fix a malformed body.
     if (!payload) return
     const fetchPdf = makeFetchPdf()
-    const outcome = await runGuide(getFirestore(), {
+    const db = getFirestore()
+    const reuse = await reuseAcrossHomesFor(() => readSpendConfig(db))
+    const outcome = await runGuide(db, {
+      library: reuse ? firestoreLibrary(db) : undefined,
       // Two minutes of the attempt are kept for the writes after the last call.
       callTool: makeToolCaller(ANTHROPIC_API_KEY.value(), { deadlineAt: startedAt + (GUIDE_WORKER_TIMEOUT_SECONDS - 120) * 1000 }),
       fetchPdf: (type, ref) => fetchPdf(type, ref),

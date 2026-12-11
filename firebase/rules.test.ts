@@ -635,6 +635,25 @@ describe("manual-scan charge ledger (parseCharges) — server-only", () => {
   })
 })
 
+describe("the shared library (sharedParses, sharedGuides) — server-only", () => {
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "sharedParses/k1"), { result: "{}", version: 1 })
+      await setDoc(doc(ctx.firestore(), "sharedGuides/k1"), { kind: "ready", draft: "{}", version: 1, withdrawn: false })
+    })
+  })
+
+  it("no client can read, list, plant or withdraw an entry", async () => {
+    for (const c of ["sharedParses", "sharedGuides"]) {
+      await assertFails(getDoc(doc(asOwner(), `${c}/k1`)))
+      await assertFails(getDocs(collection(asMember(), c)))
+      await assertFails(setDoc(doc(asOwner(), `${c}/k2`), { result: "{}", version: 1 }))
+      await assertFails(updateDoc(doc(asOwner(), `${c}/k1`), { withdrawn: true }))
+      await assertFails(getDoc(doc(asAnon(), `${c}/k1`)))
+    }
+  })
+})
+
 describe("step-by-step guides — members read, only the server writes", () => {
   const G = `homes/${HOME}/guides/tpl-1`
   beforeEach(async () => {
