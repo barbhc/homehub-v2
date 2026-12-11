@@ -42,6 +42,8 @@ vi.mock("@/modules/care", () => ({
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  // The Duo row mark and view (src/duo) read the location; off the Duo they answer null.
+  useLocation: () => ({ pathname: "/maintenance", search: "", hash: "", state: null, key: "default" }),
   // The list ends in a link ("Add your own task"); these tests are about the rows above it.
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
 }))

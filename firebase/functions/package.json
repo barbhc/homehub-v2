@@ -17,6 +17,8 @@
     "@anthropic-ai/sdk": "^0.78.0",
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.3.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
     "zod": "^4.6.5"
   },
   "devDependencies": {

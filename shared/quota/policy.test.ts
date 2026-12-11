@@ -221,6 +221,7 @@ describe("config/spend → the numbers a charge uses (C5)", () => {
       dailyUnitsOverrides: {},
       scansPerDay: 50,
       parseCacheBreakpoint: false,
+      reuseAcrossHomes: true,
     })
     expect(problems).toEqual([])
     expect(parseSpendConfig(null).problems).toEqual([])
@@ -247,6 +248,7 @@ describe("config/spend → the numbers a charge uses (C5)", () => {
       dailyUnitsOverrides: { ownerUid: 1000 },
       scansPerDay: 20,
       parseCacheBreakpoint: true,
+      reuseAcrossHomes: true,
     })
     expect(problems).toEqual([])
   })
@@ -264,6 +266,17 @@ describe("config/spend → the numbers a charge uses (C5)", () => {
       expect(problems.join(" ")).toMatch(/parseCacheBreakpoint/)
       // …and nothing else about the document changes because of it.
       expect(c.monthlyCeilingUnits).toBe(DEFAULT_MONTHLY_UNIT_CEILING)
+    }
+  })
+
+  it("reuse across homes is ON unless the document says exactly false (owner, 2026-12-11)", () => {
+    expect(DEFAULT_SPEND_CONFIG.reuseAcrossHomes).toBe(true)
+    expect(parseSpendConfig({}).config.reuseAcrossHomes).toBe(true)
+    expect(parseSpendConfig({ reuseAcrossHomes: false }).config.reuseAcrossHomes).toBe(false)
+    for (const typo of ["false", 0, null]) {
+      const { config: c, problems } = parseSpendConfig({ reuseAcrossHomes: typo })
+      expect(c.reuseAcrossHomes).toBe(true)
+      expect(problems.join(" ")).toMatch(/reuseAcrossHomes/)
     }
   })
 

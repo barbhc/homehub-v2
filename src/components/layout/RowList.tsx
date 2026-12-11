@@ -68,7 +68,7 @@ export function IconTile({ icon: Icon, tone = "teal" }: { icon: LucideIcon; tone
  * One row: optional icon, title, optional sub line, then a value, a teal
  * action word ("Add") or an arrow. A link when `to` is given, else a button.
  */
-export function ListRow({ icon, tone, title, sub, value, quietValue, action, first, to, onClick, testId }: {
+export function ListRow({ icon, tone, title, sub, value, quietValue, action, first, to, onClick, testId, duoRow }: {
   icon?: LucideIcon
   tone?: RowTone
   title: string
@@ -84,6 +84,8 @@ export function ListRow({ icon, tone, title, sub, value, quietValue, action, fir
   to?: string
   onClick?: () => void
   testId?: string
+  /** iPhone Duo: the marked-row hook (src/duo/rowMark.ts), on rows that open a page. */
+  duoRow?: { "data-duo-row": string; "aria-current"?: "true" }
 }) {
   const className = "flex min-h-[60px] w-full items-center gap-3 px-3.5 py-3 text-left"
   const style = { borderTop: first ? "none" : `1px solid ${LINE}` }
@@ -108,7 +110,7 @@ export function ListRow({ icon, tone, title, sub, value, quietValue, action, fir
     </>
   )
   if (to) {
-    return <Link to={to} onClick={onClick} data-testid={testId} className={className} style={style}>{body}</Link>
+    return <Link to={to} onClick={onClick} data-testid={testId} {...duoRow} className={className} style={style}>{body}</Link>
   }
-  return <button type="button" onClick={onClick} data-testid={testId} className={className} style={style}>{body}</button>
+  return <button type="button" onClick={onClick} data-testid={testId} {...duoRow} className={className} style={style}>{body}</button>
 }

@@ -85,7 +85,7 @@ const detailOf = (id: string, title: string, steps: string[], description: strin
   taskInstanceId: id, taskTemplateId: `tt-${id}`, title, tier: "essential", careType: "maintenance",
   justification: null, description, estimatedMinutes: 15, dueDate: localToday(), assignedTo: null,
   notes: numbered(steps), steps, supplies: [], scheduleType: "annual", intervalDays: null,
-  neverCompleted: false, manualPage: null, itemUnitId: null, itemName: null, roomName: null,
+  neverCompleted: false, lastCompletion: null, manualPage: null, itemUnitId: null, itemName: null, roomName: null,
   schedule: { scheduleType: "annual", intervalDays: null, season: null }, remindEnabled: null,
 })
 // Hazard named ONLY in the template's description — the item page classifies

@@ -1,0 +1,9 @@
+{
+  "t": {
+    "id": "hood",
+    "corpus": "range-hood-zline",
+    "title": {},
+    "fixture": "zephyrHoodMeshFilters"
+  },
+  "error": "no task matching /(mesh|grease|hood|aluminum).*filter/i on this manual. Its tasks: Mount the Hood | Install Recirculating Kit | Set ACT™ CFM Jumper | Clean Black Stainless Steel Hood Surface | Inspect Ductwork for Leaks | Reset Charcoal Filter Timer | Install Electrical Supply | Install Ductwork | Replace LumiLight LED"
+}

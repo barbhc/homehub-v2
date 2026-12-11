@@ -1,26 +1,21 @@
-import { Outlet, Link, useLocation, useNavigate } from "react-router-dom"
+import { Outlet, Link, useLocation, useNavigate, useNavigationType } from "react-router-dom"
 import { ScanTrayProvider, ScanCountBadge } from "@/components/manuals/ScanTray"
 import { scanCount, useScanTray } from "@/components/manuals/scanStatus"
 import { useCurrentHome } from "@/modules/home"
 import { openFeedback } from "@/lib/feedback"
-import { HomeIcon, ListChecksIcon, PackageIcon, SparklesIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
+import { HomeIcon, Settings2Icon, PlusIcon, SearchIcon, BellIcon, MessageSquareWarningIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/modules/auth"
 import { useUserLevel } from "@/hooks/useUserLevel"
 import { Button } from "@/components/ui/button"
 import { NOTIFICATION_SETTINGS_PATH } from "@/lib/notifyGate"
-import { SETTINGS_PATH, settingsPane } from "@/lib/settingsPaths"
-
-// Mobile bottom tabs are FIXED at five (Home · Tasks · Items · Ask · Settings)
-// at every level — per the redesign spec, the level changes in-screen content,
-// not the tab bar. Settings is a trailing icon on desktop (mobileOnly here).
-const nav = [
-  { to: "/home",          label: "Home",        icon: HomeIcon,           tourId: "nav-home" },
-  { to: "/maintenance",   label: "Tasks",       icon: ListChecksIcon,     tourId: "nav-tasks" },
-  { to: "/inventory",     label: "Items",       icon: PackageIcon,        tourId: "nav-inventory" },
-  { to: "/chat",          label: "Ask",         icon: SparklesIcon,       tourId: "nav-ask" },
-  { to: "/settings",      label: "Settings",    icon: Settings2Icon,      tourId: "nav-settings",    mobileOnly: true },
-] as const
+import { settingsPane } from "@/lib/settingsPaths"
+// The tab list and its active rules live in appNav.ts, shared with the iPhone
+// Duo's side column (docs/duo/iphone-duo-spec.md 2.4).
+import { nav, inItems, inTasks, inSettings } from "@/components/appNav"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { DuoTabColumn } from "@/duo/DuoTabColumn"
+import { LIST_PATH, detailOf, leftSectionFor } from "@/duo/pairSection"
 
 // Desktop navigation GROWS with the user's level (spec: the desktop nav grows
 // rather than gating in-screen). Advanced (power) adds Providers. Clean and
@@ -31,17 +26,6 @@ const DESKTOP_LEVEL_NAV: { to: string; label: string; tourId: string; minLevel: 
   { to: "/providers", label: "Pros", tourId: "nav-providers", minLevel: "power" },
 ]
 const LEVEL_RANK: Record<string, number> = { essentials: 0, engaged: 1, power: 2 }
-
-/** The Items tab owns the list, the add flow and an item's own page — the page
- *  lives at /items/:id, so matching /inventory alone left no tab lit there. */
-const inItems = (pathname: string) =>
-  pathname === "/inventory" || pathname.startsWith("/inventory/") || pathname.startsWith("/items/")
-/** Tasks owns the agenda and "Your own tasks" under it (/maintenance/custom). */
-const inTasks = (pathname: string) =>
-  pathname === "/maintenance" || pathname.startsWith("/maintenance/")
-/** Settings owns its menu and every page a row opens (/settings/<pane>). */
-const inSettings = (pathname: string) =>
-  pathname === SETTINGS_PATH || pathname.startsWith(`${SETTINGS_PATH}/`)
 
 export function AppLayout() {
   const { home } = useCurrentHome()
@@ -59,6 +43,17 @@ function AppShell() {
   const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { level } = useUserLevel()
+  // The iPhone Duo's closed phone, Split View and open phone: the side column
+  // replaces the bottom bar (on the right, under the camera, when open —
+  // docs/duo/iphone-duo-spec-r2r3.md 2.4). Upright and every other device
+  // render as before.
+  const duoPose = useDuoPose()
+  const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
+  // Open, with a detail page on the right: the lit tab is the LEFT page's
+  // section (O9) — Home stays lit for a task opened from Home.
+  const navType = useNavigationType()
+  const leftSection = duoPose === "open" && detailOf(location.pathname) ? leftSectionFor(location, navType) : null
+  const columnPath = leftSection ? LIST_PATH[leftSection] : location.pathname
 
   // Mobile tabs are fixed; desktop grows with level.
   const visibleNav = nav
@@ -213,7 +208,21 @@ function AppShell() {
           indicator, so on every notched iPhone the last element of every page sat
           under it — reported as "Back and Add item are still partially cut off".
           It never reproduced in a browser, where env() resolves to 0. */}
-      <main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
+      {/* iPhone Duo, open: the frame's header row (r2r3 spec 2.4) — the
+          wordmark on the left half, nothing under the inner camera. Rendered
+          before <main> so <main> and <Outlet /> keep their place in the tree
+          (a pose change never remounts the page). */}
+      {duoPose === "open" && (
+        <header data-duo-header>
+          <Link to="/home" className="hit-44 flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-[10px]" style={{ background: "var(--hh-teal-fill)" }}>
+              <HomeIcon className="size-[18px] text-white" strokeWidth={2.4} />
+            </span>
+            <span className="text-[length:min(1.125rem,27px)] font-extrabold tracking-[-0.5px]" style={{ color: "var(--hh-ink)" }}>Homehub</span>
+          </Link>
+        </header>
+      )}
+      <main data-duo-main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
         <Outlet />
       </main>
 
@@ -226,10 +235,17 @@ function AppShell() {
           waiting for review is a count on the Items tab, and a line on that
           item's row in the Items list — scanStatus.tsx. */}
 
+      {/* iPhone Duo, compact and open poses: the side column INSTEAD OF the
+          bottom bar (never both). Keyed by pose so a side swap starts it fresh. */}
+      {sideColumn && (
+        <DuoTabColumn key={duoPose} side={duoPose === "compactL" ? "left" : "right"} pathname={columnPath} scanCount={scan.count} />
+      )}
+
       {/* Mobile bottom nav — translucent, iOS-native (redesign shell).
           Its height is --hh-tabbar-h (index.css) plus the home-indicator inset;
           bars that sit ON it (Mark done, the Deep Clean footer) read the same
           variable, so the min-height here is what keeps them honest. */}
+      {!sideColumn && (
       <nav className="fixed bottom-0 inset-x-0 z-50 min-h-[var(--hh-tabbar-clear)] border-t border-[var(--hh-line)] backdrop-blur-xl md:hidden pb-[env(safe-area-inset-bottom)] hh-frost-bg" style={{ background: "color-mix(in srgb, var(--hh-bg) 85%, transparent)" }}>
         <div className="flex items-start justify-around px-1.5 pt-2.5">
           {visibleNav.filter((n) => !("desktopOnly" in n && n.desktopOnly)).map(({ to, label, icon: Icon, tourId }) => {
@@ -260,6 +276,7 @@ function AppShell() {
           })}
         </div>
       </nav>
+      )}
     </div>
   )
 }

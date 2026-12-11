@@ -180,6 +180,18 @@ const NON_TEXT: [string, string, ...string[]][] = [
   ["active Optional pill vs the surface", "--hh-slate-fill", "--hh-surface"],
   ["snooze swipe vs the surface", "--hh-gold-fill", "--hh-surface"],
   ["Optional dot (slate) on a sheet", "--hh-slate", "--t-background"],
+  // iPhone Duo side column (docs/duo/iphone-duo-spec.md 2.4): each icon state
+  // against the capsule and against the page.
+  ["Duo column: active icon on its highlight", "--hh-teal", "--hh-teal-wash", "--hh-surface"],
+  ["Duo column: active icon vs the page", "--hh-teal", "--hh-bg"],
+  ["Duo column: inactive icon on the capsule", "--hh-sub", "--hh-surface"],
+  ["Duo column: inactive icon vs the page", "--hh-sub", "--hh-bg"],
+  // iPhone Duo release 3 marked row (docs/duo/iphone-duo-spec-r2r3.md 2.5,
+  // O7): the row open on the right, teal wash over the card's surface.
+  ["Duo marked row: title", "--hh-ink", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: subline", "--hh-sub", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: Essential (clay)", "--hh-clay", "--hh-teal-wash", "--hh-surface"],
+  ["Duo marked row: chevron / teal", "--hh-teal", "--hh-teal-wash", "--hh-surface"],
 ]
 
 /** Every .tsx under src/, tests excluded, as [path, lines]. */

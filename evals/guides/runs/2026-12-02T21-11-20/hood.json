@@ -1,0 +1,83 @@
+{
+  "t": {
+    "id": "hood",
+    "corpus": "range-hood-zline",
+    "title": {},
+    "fixture": "zephyrHoodMeshFilters"
+  },
+  "template": {
+    "id": "fixture:zephyrHoodMeshFilters",
+    "title": "Clean the range hood filters",
+    "sourcePage": 20,
+    "synthetic": true
+  },
+  "eligibility": {
+    "ok": false,
+    "reason": "no_manual"
+  },
+  "pages": [
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+  ],
+  "result": {
+    "kind": "not_needed",
+    "draft": {
+      "notNeeded": true,
+      "title": "Clean the range hood filters",
+      "supplies": [],
+      "cautions": [],
+      "phases": [],
+      "indicators": []
+    },
+    "rounds": 1,
+    "usage": {
+      "draft": {
+        "input": 26033,
+        "output": 528
+      },
+      "check": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    "firstFailures": []
+  },
+  "seconds": 4,
+  "dollars": 0.057346,
+  "score": {
+    "published": false,
+    "steps": 0,
+    "referenceSteps": 8,
+    "matched": 0,
+    "stepRecall": 0,
+    "inOrder": true,
+    "numbersFound": 0,
+    "numbersTotal": 2,
+    "missingNumbers": [
+      "3",
+      "30"
+    ],
+    "cautionsOk": false,
+    "unmatchedReference": [
+      "Turn the hood off",
+      "Unlatch and lower both filters",
+      "Set aside any charcoal filters",
+      "Spray and soak if they are greasy",
+      "Wash by hand or in the dishwasher",
+      "Dry the filters",
+      "Fit both filters back in",
+      "Reset the clean filters light"
+    ],
+    "pass": false
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

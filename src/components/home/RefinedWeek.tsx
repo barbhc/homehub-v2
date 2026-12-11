@@ -4,19 +4,22 @@ import {
   AlarmClockIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FlagIcon, XIcon,
 } from "lucide-react"
 import type { WeekAgendaItem } from "@/modules/care"
+import { useTaskSearch } from "./tasks/useTaskSearch"
+import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { useCareSuggestions } from "@/hooks/useCareSuggestions"
 import { useWeekAgenda } from "@/hooks/useWeekAgenda"
 import { LoadErrorState, StaleDataNote } from "@/components/layout"
 import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
 import { itemMinutesLine, whenTone } from "@/lib/taskCard"
 import { prepLine, prepPlace } from "@/lib/homeWeek"
 import {
   applyTierFilter, useTierFilter, computeInsight, dayLabel, groupTasks, monthCalendar,
   nothingDueLine, cleaningGuidesLine, phraseUnderGroup, TIER_FILTERS, tierFilterCounts,
-  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SELECTED_DAY_RING, withoutHidden, fillFor,
+  tasksDueOnDay, useAgendaRowActions, useTaskDetail, type Lens, CLAY, TEAL, SLATE, SELECTED_DAY_RING, withoutHidden, fillFor,
 } from "./tasks/shared"
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
 import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
@@ -63,7 +66,7 @@ function ExpandedDetail({
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -76,6 +79,8 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
+  /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
+  duoRow?: ReturnType<typeof duoRowMark>
 }) {
   const tier = (t.priorityTier as Tier) ?? "optional"
   const [dx, setDx] = useState(0)
@@ -180,6 +185,7 @@ function TaskRow({
           type="button"
           aria-expanded={expanded}
           onClick={activate}
+          {...duoRow}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
         >
           <span className="block min-w-0 flex-1">
@@ -380,6 +386,10 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
   const total = all.length
   const dayTasks = selDay == null ? [] : tasksDueOnDay(all, selDay)
 
+  // Search (owner, 2026-12-09; mock task-done-details S-B) — useTaskSearch.
+  const search = useTaskSearch(homeId, items, hidden, lens)
+
+  const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
@@ -394,6 +404,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
+      duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )
 
@@ -473,6 +484,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               way to look at the same list, so it joins the lens tabs.
           What's left is one lens and one priority menu, side by side. */}
       <div
+        data-duo-sticky=""
         className="sticky top-0 z-20"
         style={{ background: BG, boxShadow: "0 8px 14px -10px rgba(15,23,42,0.18)" }}
       >
@@ -493,7 +505,10 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               outside its padding box, so it gets 6px of room above and below
               for the tabs' 44pt taps (hit-44) — the negative margin keeps the
               row exactly the height it was. */}
-          <div className="-my-1.5 flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
+          {search.open ? (
+            <TaskSearchBox q={search.q} setQ={search.setQ} onClose={search.close} />
+          ) : (<>
+          <div className="-my-1.5 flex min-w-0 flex-1 items-center overflow-x-auto py-1.5 no-scrollbar" style={{ touchAction: "pan-y" }}>
           {([["urgency", "Urgency"], ["room", "Room"], ["item", "Item"], ["calendar", "Calendar"]] as const).map(
             ([k, label]) => {
               const on = k === "calendar" ? view === "calendar" : view === "list" && lens === k
@@ -506,13 +521,16 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
                     if (k === "calendar") { setView("calendar"); return }
                     setView("list"); setLens(k as Lens)
                   }}
-                  className="hit-44 relative shrink-0 rounded-t-lg px-2.5 pb-2 pt-1 text-[0.84375rem] font-bold"
+                  // px-1.5 (was 2.5): with the search magnifier in this row,
+                  // "Calendar" was cut to "Calend" at 390px. min-w-11 keeps the
+                  // shortest tab ("Item") a full 44pt wide at that padding.
+                  className="hit-44 relative min-w-11 shrink-0 rounded-t-lg px-1.5 pb-2 pt-1 text-[0.84375rem] font-bold"
                   style={{ color: on ? INK : SUB }}
                 >
                   {label}
                   {on && (
                     <span
-                      className="absolute inset-x-2.5 rounded-full"
+                      className="absolute inset-x-1.5 rounded-full"
                       // The scroller used to clip this bar's bottom pixel at
                       // the tab's edge; with room in the scroller for the hit
                       // area, the bar is drawn at exactly what used to show.
@@ -524,6 +542,8 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
             },
           )}
           </div>
+
+          <TaskSearchButton onClick={() => { search.openSearch(); setView("list") }} />
 
           <div className="relative shrink-0 pb-1.5" ref={tierRef}>
             <button
@@ -568,6 +588,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
               </div>
             )}
           </div>
+          </>)}
         </div>
       </div>
 
@@ -581,6 +602,26 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
             message={agenda.error?.message ?? "Something went wrong."}
             onRetry={() => void agenda.refresh()}
           />
+        ) : search.searching ? (
+          <div style={{ padding: `17px ${PAD}px 0` }} data-testid="search-results">
+            {search.groups.map((g) => (
+              <div key={g.key} className="mb-4">
+                <GroupHeader label={g.label} tone={g.tone} count={g.items.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {g.items.map((t) => renderRow(t, g.label))}
+                </div>
+              </div>
+            ))}
+            {search.results && search.results.later.length > 0 && (
+              <div className="mb-4">
+                <GroupHeader label="Later" tone={SLATE} count={search.results.later.length} />
+                <div className="overflow-hidden rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: SURFACE }}>
+                  {search.results.later.map((t) => renderRow(t, "Later"))}
+                </div>
+              </div>
+            )}
+            <TaskSearchStatus q={search.q} pending={search.pending} empty={search.empty} error={search.error} retry={search.retry} />
+          </div>
         ) : view === "list" ? (
           <div style={{ padding: `17px ${PAD}px 0` }}>
             {/* Only when a filter is on. Under an empty agenda with no filter,

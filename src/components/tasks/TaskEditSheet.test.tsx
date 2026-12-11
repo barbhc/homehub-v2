@@ -13,6 +13,13 @@ const rescheduleTaskInstance = vi.fn()
 vi.mock("@/modules/care", () => ({
   updateTaskContent: (...a: unknown[]) => updateTaskContent(...a),
   rescheduleTaskInstance: (...a: unknown[]) => rescheduleTaskInstance(...a),
+  setTaskCadence: vi.fn(),
+}))
+// Repeats reads the cadence facts on open; these tests are about the other
+// fields (TaskEditSheet.repeats.test.tsx covers Repeats).
+vi.mock("@/modules/care/services/cadenceChangeService", () => ({
+  readCadenceFacts: vi.fn(async () => null),
+  planFor: vi.fn(),
 }))
 
 const detail = {

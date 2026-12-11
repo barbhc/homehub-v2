@@ -60,7 +60,7 @@ const DETAIL = {
   supplies: [],
   scheduleType: "monthly",
   intervalDays: null,
-  neverCompleted: false,
+  neverCompleted: false, lastCompletion: null,
   manualPage: null,
   itemUnitId: null,
   itemName: null,

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom"
 import { SubPage } from "@/components/layout/SubPage"
 import { LoadErrorState } from "@/components/layout/LoadStates"
 import { OwnTasksManager } from "@/components/tasks/OwnTasksManager"
+import { UnscheduledUndo } from "@/components/tasks/UnscheduledUndo"
 import { useCurrentHome } from "@/modules/home"
 import { getItemUnit } from "@/modules/items/services/itemService"
 import { readItemParam } from "@/lib/itemParam"
@@ -32,6 +33,8 @@ export default function OwnTasksPage() {
   const key = `${homeId ?? ""}/${itemId ?? ""}`
   const [read, setRead] = useState<ItemRead | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** Bumped when "When needed" is undone, so the list reads the schedule again. */
+  const [restored, setRestored] = useState(0)
 
   useEffect(() => {
     if (!homeId || !itemId) return
@@ -76,13 +79,14 @@ export default function OwnTasksPage() {
         // Keyed by home and item: a switch starts the page over, list included.
         homeId && (
           <OwnTasksManager
-            key={`${homeId}/${forItem?.id ?? ""}`}
+            key={`${homeId}/${forItem?.id ?? ""}/${restored}`}
             homeId={homeId}
             forItem={forItem}
             onClearItem={() => setParams({}, { replace: true })}
           />
         )
       )}
+      {homeId && <UnscheduledUndo homeId={homeId} onRestored={() => setRestored((n) => n + 1)} />}
     </SubPage>
   )
 }

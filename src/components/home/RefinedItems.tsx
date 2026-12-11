@@ -19,6 +19,7 @@ import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
 import { ITEMS_VIEWS, useItemsView } from "@/hooks/usePageView"
 import { QuietLink } from "@/components/layout/QuietLink"
 import { ROOMS_PATH } from "@/lib/settingsPaths"
+import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", BG = "var(--hh-bg)"
 
@@ -122,6 +123,7 @@ export function RefinedItems({
   // Items | Warranties, from the URL (?view=). The Warranties content is
   // mounted once by the Items page below this header; in that view this tree
   // is only the header and the control — none of the list's own controls.
+  const duoOpen = useDuoOpenOnRight()
   const [view, setView] = useItemsView()
   const tray = useScanTray()
   const scanStatus = useMemo(() => scanStatusByItem(tray), [tray])
@@ -217,6 +219,7 @@ export function RefinedItems({
                   <Link
                     key={it.item_unit_id}
                     to={`/items/${it.item_unit_id}`}
+                    {...duoRowMark(duoOpen, "item", it.item_unit_id)}
                     // A read waiting for review opens it when the item page arrives.
                     onClick={() => { const st = scanStatus.get(it.item_unit_id); if (st?.state === "ready") requestReview(st.manualId) }}
                     className="flex items-center gap-3.5"

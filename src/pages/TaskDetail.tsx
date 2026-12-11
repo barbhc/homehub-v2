@@ -44,6 +44,8 @@ export default function TaskDetail() {
           taskInstanceId={taskInstanceId ?? ""}
           homeId={home?.home_id ?? null}
           onBack={onBack}
+          // replace: the task page it leaves no longer has a task to show.
+          onUnscheduled={(to, state) => navigate(to, { replace: true, state })}
         />
       </ErrorBoundary>
     </div>

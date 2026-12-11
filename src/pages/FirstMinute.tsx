@@ -363,7 +363,7 @@ function Shell({ children, footer }: { children: React.ReactNode; footer?: React
     <div className="min-h-screen bg-background">
       <div className={cn("mx-auto w-full max-w-md px-6 pt-10", footer ? "pb-48" : "pb-10")}>{children}</div>
       {footer && (
-        <div className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
+        <div data-duo-span="" className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
           <div className="mx-auto w-full max-w-md px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">{footer}</div>
         </div>
       )}

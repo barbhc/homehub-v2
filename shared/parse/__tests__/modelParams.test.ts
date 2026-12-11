@@ -18,7 +18,7 @@ import { pickParseModel } from "../pickParseModel"
 // and none of them is visible to the type checker.
 describe("per-model request rules", () => {
   it("routes to the current model IDs", () => {
-    expect(pickParseModel({ item_category: "appliance" })).toBe("claude-sonnet-5")
+    expect(pickParseModel({ item_category: "appliance" })).toBe("claude-sonnet-5-5")
     expect(pickParseModel({ item_category: "system" })).toBe("claude-opus-5-5")
   })
 
@@ -35,20 +35,47 @@ describe("per-model request rules", () => {
     expect(req.params.max_tokens as number).toBeGreaterThanOrEqual(16000)
   })
 
-  it("Sonnet 5 keeps the forced tool, sends no thinking field, drops temperature", () => {
+  it("Sonnet 5.5 takes the unforced path: tool_choice auto, no thinking field, no temperature", () => {
+    expect(MODEL_SONNET).toBe("claude-sonnet-5-5")
+    expect(rejectsForcedToolChoice(MODEL_SONNET)).toBe(true)
     const req = buildExtractionRequest(MODEL_SONNET, "cGRm", "prompt")
+    expect(req.params.tool_choice).toEqual({ type: "auto" })
+    expect(req.toolCallUnforced).toBe(true)
+    expect(req.params.thinking).toBeUndefined()
+    expect(req.params.temperature).toBeUndefined()
+    expect(req.params.output_config).toEqual({ effort: "medium" })
+    expect(req.params.fallbacks).toBe("default")
+    expect(req.stream).toBe(true)
+    // Text routes: "disabled" is a 400 on Sonnet 5.5; between_tools is its thinking-off.
+    expect(thinkingParamsFor(MODEL_SONNET)).toEqual({ thinking: { type: "between_tools" } })
+  })
+
+  it("Sonnet 5 (no longer routed to) keeps the forced tool, sends no thinking field, drops temperature", () => {
+    const req = buildExtractionRequest("claude-sonnet-5", "cGRm", "prompt")
     expect(req.toolCallUnforced).toBe(false)
     expect(req.params.tool_choice).toEqual({ type: "tool", name: EXTRACTION_TOOL.name })
     // Disabling thinking on the forced call made Sonnet 5 stringify `chunks`.
     expect(req.params.thinking).toBeUndefined()
     expect(req.params.temperature).toBeUndefined()
     expect(req.betas).toEqual([])
-    expect(thinkingParamsFor(MODEL_SONNET)).toEqual({ thinking: { type: "disabled" } }) // text routes
+    expect(thinkingParamsFor("claude-sonnet-5")).toEqual({ thinking: { type: "disabled" } }) // text routes
   })
 
-  it("Haiku 4.5 is left alone", () => {
+  it("Haiku 5.5 keeps forced tool use and turns thinking off on text routes", () => {
+    expect(MODEL_HAIKU).toBe("claude-haiku-5-5")
     expect(rejectsForcedToolChoice(MODEL_HAIKU)).toBe(false)
-    expect(thinkingParamsFor(MODEL_HAIKU)).toEqual({})
+    // Haiku 5.5 thinks by default; the short text routes keep Haiku 4.5's no-thinking behaviour.
+    expect(thinkingParamsFor(MODEL_HAIKU)).toEqual({ thinking: { type: "disabled" } })
+    // Any non-default temperature is a 400 on Haiku 5.5.
+    expect(buildExtractionRequest(MODEL_HAIKU, "cGRm", "prompt").params.temperature).toBeUndefined()
+  })
+
+  it("never sends disabled thinking to a model that 400s on it", () => {
+    // Sonnet 5.5 and Opus 5.5 reject thinking: {type: "disabled"}; between_tools
+    // is a 400 everywhere except Sonnet 5.5.
+    expect(thinkingParamsFor("claude-sonnet-5-5")).toEqual({ thinking: { type: "between_tools" } })
+    expect(thinkingParamsFor(MODEL_OPUS)).toEqual({})
+    expect(thinkingParamsFor("claude-haiku-4-5")).toEqual({})
   })
 })
 

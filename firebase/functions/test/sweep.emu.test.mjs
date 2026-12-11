@@ -64,17 +64,17 @@ test("Monday 9am, default mode: the deadline pushes, the null-flag Recommended d
   const report = await runPushSweep(db, new Date("2026-09-07T16:00:00Z"), send) // 09:00 PDT Monday
   const mine = sent.filter((s) => s.uid === uid)
 
-  const morning = mine.find((s) => s.title === "Deadline today")
+  const morning = mine.find((s) => s.title === "Warranty claim closes")
   assert.ok(morning, `expected the deadline push, got ${JSON.stringify(mine)}`)
-  assert.equal(morning.body, "Warranty claim closes") // "Flush" is null-flag Recommended → not by default
+  assert.match(morning.body, /^Deadline today/) // "Flush" is null-flag Recommended → not by default
   assert.equal(morning.url, `/tasks/inst-warranty?home=${homeId}`)
 
-  const buy = mine.find((s) => /order this week/.test(s.title))
+  const buy = mine.find((s) => /^Order this week/.test(s.title))
   assert.ok(buy, "expected a buy-ahead push")
-  assert.equal(buy.title, "Furnace filter · 16x25x1 — order this week")
+  assert.equal(buy.title, "Order this week: Furnace filter · 16x25x1")
   assert.equal(buy.url, `/items/furnace?task=tpl-filter&home=${homeId}`)
 
-  assert.equal(mine.some((s) => s.title === "Your week at home"), false, "Monday 9am is not the digest hour")
+  assert.equal(mine.some((s) => /^This week:/.test(s.title)), false, "Monday 9am is not the digest hour")
   assert.ok(report.pushesSent >= 2)
 
   // dedupe state was written, so the next tick is silent
@@ -88,10 +88,10 @@ test("Sunday 5pm: the digest fires for the user's chosen hour and lands on /week
   await seedHome({ homeId, uid, prefs: { push_mode: "curated", weekly_digest: { enabled: true, day: 0, hour: 17 } } })
   const { sent, send } = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), send) // Sunday Sep 6, 17:00 PDT
-  const digest = sent.find((s) => s.uid === uid && s.title === "Your week at home")
+  const digest = sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, `expected the digest, got ${JSON.stringify(sent.filter((s) => s.uid === uid))}`)
   assert.match(digest.body, /Replace the furnace filter/)
-  assert.match(digest.body, /One thing to buy first/)
+  assert.match(digest.body, /Order first: Furnace filter · 16x25x1\./)
   assert.equal(digest.url, `/week?home=${homeId}`)
 })
 
@@ -101,15 +101,15 @@ test("'I have one' on the shopping list removes the part from both the digest an
   await db.collection(`${home}/shoppingList`).add({ name: "Furnace filter", status: "have", sourceTaskInstanceId: "inst-filter", deletedAt: null })
   const { sent, send } = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T16:00:00Z"), send)
-  assert.equal(sent.some((s) => s.uid === uid && /order this week/.test(s.title)), false, "covered part must not push")
+  assert.equal(sent.some((s) => s.uid === uid && /^Order this week/.test(s.title)), false, "covered part must not push")
   // The digest side, through the sweep itself at the user's digest hour. (This
   // used to go through composeDigestForUser, which existed only for the
   // deleted previewDigest callable.)
   const sunday = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), sunday.send) // Sunday Sep 6, 17:00 PDT
-  const digest = sunday.sent.find((s) => s.uid === uid && s.title === "Your week at home")
+  const digest = sunday.sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, "the digest still goes — the part is covered, the reminder is not")
-  assert.doesNotMatch(digest.body, /to buy first/, "a covered part is not counted as something to buy")
+  assert.doesNotMatch(digest.body, /Order/, "a covered part is not counted as something to buy")
 })
 
 test("a user with the task-reminders switch OFF gets no morning push, but their digest still arrives", async () => {
@@ -118,10 +118,10 @@ test("a user with the task-reminders switch OFF gets no morning push, but their 
   await seedHome({ homeId, uid, prefs: { push_mode: "curated+essential", events: { task_reminders: { push: false } }, weekly_digest: { enabled: true, day: 0, hour: 17 } } })
   const a = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T16:00:00Z"), a.send)
-  assert.equal(a.sent.some((s) => s.uid === uid && s.title === "Deadline today"), false)
+  assert.equal(a.sent.some((s) => s.uid === uid && s.title === "Warranty claim closes"), false)
   const b = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), b.send)
-  assert.ok(b.sent.some((s) => s.uid === uid && s.title === "Your week at home"))
+  assert.ok(b.sent.some((s) => s.uid === uid && /^This week:/.test(s.title)))
 })
 
 test("a user with NO prefs doc gets today's defaults: Essentials remind, the digest is Sunday 5 PM", async () => {
@@ -129,7 +129,7 @@ test("a user with NO prefs doc gets today's defaults: Essentials remind, the dig
   await seedHome({ homeId, uid, prefs: null })
   const { sent, send } = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T16:00:00Z"), send)
-  const morning = sent.find((s) => s.uid === uid && s.title === "Deadline today")
+  const morning = sent.find((s) => s.uid === uid && s.title === "Warranty claim closes")
   assert.ok(morning, "defaults must still deliver a deadline")
 })
 
@@ -219,7 +219,7 @@ test("only the homes of due members are read — a home whose members are not du
   assert.equal(report.usersDue, 1, "only the user whose digest hour this is")
   assert.equal(report.homesDue, 1, "so only their home's tasks are read")
   assert.equal(report.digest, 1)
-  assert.ok(sent.some((s) => s.uid === dueUid && s.title === "Your week at home"))
+  assert.ok(sent.some((s) => s.uid === dueUid && /^This week:/.test(s.title)))
   assert.equal(sent.some((s) => s.uid === idleUid), false)
 })
 
@@ -239,7 +239,7 @@ test("a user in two homes still gets ONE morning push, for the home the old quer
 
   const { sent, send } = fakeSender()
   await runPushSweep(db, MONDAY_9AM, send)
-  const mornings = sent.filter((s) => s.uid === uid && /deadline/i.test(s.title))
+  const mornings = sent.filter((s) => s.uid === uid && /deadline/i.test(`${s.title} ${s.body}`))
   assert.equal(mornings.length, 1, `one morning push, got ${JSON.stringify(mornings)}`)
   assert.match(mornings[0].url, new RegExp(`home=${first}`), "the home with the earliest eligible instance")
 })
@@ -277,18 +277,18 @@ test("'Everything on a schedule': a task switched Off gets no push — ordinary,
   const morning = fakeSender()
   await runPushSweep(db, MONDAY_9AM, morning.send)
   const mine = morning.sent.filter((s) => s.uid === uid)
-  const m = mine.find((s) => /deadline/i.test(s.title))
+  const m = mine.find((s) => /deadline/i.test(`${s.title} ${s.body}`))
   assert.ok(m, `expected the never-chose deadline, got ${JSON.stringify(mine)}`)
-  assert.equal(m.title, "Deadline today")
+  assert.equal(m.body, "Deadline today")
   assert.doesNotMatch(`${m.title} ${m.body}`, /Warranty claim closes|dryer door seal/, "Off tasks must not be named")
-  assert.match(m.body, /Warranty registration due/)
+  assert.equal(m.title, "Warranty registration due")
 
   const sunday = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), sunday.send) // Sunday Sep 6, 17:00 PDT
-  const digest = sunday.sent.find((s) => s.uid === uid && s.title === "Your week at home")
+  const digest = sunday.sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, "the digest still goes for the never-chose tasks")
   assert.match(digest.body, /Test the CO alarm in the garage/)
-  assert.match(digest.body, /Includes a safety check/)
+  assert.match(digest.body, /Test the CO alarm in the garage overdue/)
   assert.doesNotMatch(digest.body, /Test smoke & CO detectors|dryer door seal|Warranty claim closes/, "Off tasks must not be named")
 })
 
@@ -303,13 +303,13 @@ test("'Just my list' is ONLY what was switched On: a never-chose deadline and la
   await runPushSweep(db, MONDAY_9AM, morning.send)
   const m = morning.sent.filter((s) => s.uid === uid)
   assert.equal(m.length, 1, `one morning push, for the On task only — got ${JSON.stringify(m)}`)
-  assert.equal(m[0].title, "Today: Replace the furnace filter")
+  assert.equal(m[0].title, "Replace the furnace filter")
 
   const sunday = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T00:00:00Z"), sunday.send) // Sunday Sep 6, 17:00 PDT
-  const digest = sunday.sent.find((s) => s.uid === uid && s.title === "Your week at home")
+  const digest = sunday.sent.find((s) => s.uid === uid && /^This week:/.test(s.title))
   assert.ok(digest, "the digest goes for the On task")
-  assert.equal(digest.body, "1 reminder: Replace the furnace filter.")
+  assert.equal(digest.body, "Replace the furnace filter tomorrow.")
 })
 
 test("'Just my list' and the default: a lapsed safety task or a deadline switched Off is silent too", async () => {
@@ -351,7 +351,7 @@ test("cold storage: a home that said it doesn't freeze is never pushed its as-ne
   for (const uid of [unsaidUid, coldUid]) {
     const m = sent.find((s) => s.uid === uid)
     assert.ok(m, "a home that freezes, or hasn't said, keeps its winterizing")
-    assert.equal(m.title, "Today: Winterize the washer for cold storage")
+    assert.equal(m.title, "Winterize the washer for cold storage")
   }
   assert.ok(report.reads.homes >= 3, "each due home's document is read once, for its freeze answer")
 })
@@ -367,14 +367,14 @@ test("a person in New York gets the morning push at 8am New York time; one with 
   // 12:00Z Monday Sep 7 = 08:00 EDT, 05:00 PDT.
   const early = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T12:00:00Z"), early.send)
-  assert.ok(early.sent.some((s) => s.uid === ny && s.title === "Deadline today"), `New York at 8am: ${JSON.stringify(early.sent.filter((s) => s.uid === ny))}`)
-  assert.equal(early.sent.filter((s) => s.uid === la && s.title === "Deadline today").length, 0, "Pacific at 5am: not yet")
+  assert.ok(early.sent.some((s) => s.uid === ny && s.title === "Warranty claim closes"), `New York at 8am: ${JSON.stringify(early.sent.filter((s) => s.uid === ny))}`)
+  assert.equal(early.sent.filter((s) => s.uid === la && s.title === "Warranty claim closes").length, 0, "Pacific at 5am: not yet")
 
   // 15:00Z = 08:00 PDT: now Pacific; New York already had today's.
   const later = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T15:00:00Z"), later.send)
-  assert.ok(later.sent.some((s) => s.uid === la && s.title === "Deadline today"))
-  assert.equal(later.sent.filter((s) => s.uid === ny && s.title === "Deadline today").length, 0, "one morning push a day")
+  assert.ok(later.sent.some((s) => s.uid === la && s.title === "Warranty claim closes"))
+  assert.equal(later.sent.filter((s) => s.uid === ny && s.title === "Warranty claim closes").length, 0, "one morning push a day")
 })
 
 test("a stored zone the runtime does not know is ignored, never a crash", async () => {
@@ -383,5 +383,5 @@ test("a stored zone the runtime does not know is ignored, never a crash", async 
   await db.doc(`users/${uid}/private/preferences`).set({ time_zone: "Mars/Olympus_Mons" }, { merge: true })
   const { sent, send } = fakeSender()
   await runPushSweep(db, new Date("2026-09-07T16:00:00Z"), send) // 09:00 PDT
-  assert.ok(sent.some((s) => s.uid === uid && s.title === "Deadline today"))
+  assert.ok(sent.some((s) => s.uid === uid && s.title === "Warranty claim closes"))
 })

@@ -353,8 +353,11 @@ describe("Settings is a menu, and what left it has one address (design/settings-
     expect(app).toContain('<Route path="/settings/:pane" element={<Settings />} />')
     expect(app).toContain('<Route path="/maintenance/custom" element={<OwnTasksPage />} />')
     // `rooms` is named before `:id`, or /inventory/rooms would open as an item.
-    expect(app.indexOf('<Route path="rooms" element={<RoomsPage />} />')).toBeGreaterThan(-1)
-    expect(app.indexOf('<Route path="rooms" element={<RoomsPage />} />')).toBeLessThan(app.indexOf('<Route path=":id" element={<InventoryDetail />} />'))
+    // (Full paths since the iPhone Duo's pair layout made /inventory's children
+    // siblings, docs/duo/iphone-duo-spec-r2r3.md 2.5; src/routes.test.tsx
+    // renders /inventory/rooms and pins that it opens RoomsPage.)
+    expect(app.indexOf('<Route path="/inventory/rooms" element={<RoomsPage />} />')).toBeGreaterThan(-1)
+    expect(app.indexOf('<Route path="/inventory/rooms" element={<RoomsPage />} />')).toBeLessThan(app.indexOf('<Route path="/inventory/:id" element={<InventoryDetail />} />'))
   })
 
   it("Your week and Your reminders are parked: kept as files, routed by nothing", () => {

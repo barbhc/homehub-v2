@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
+import { collection, doc, getDoc, getDocs, query, runTransaction, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
 import { db, callable } from "@/integrations/firebase"
 import { track } from "@/lib/analytics"
 import { computePriorityScore } from "./priorityScore"
@@ -8,7 +8,10 @@ import { computeNextDueDate } from "./nextDueDate"
 import { localDateString, localToday } from "../../../../shared/dates/calendar"
 import { isRecurring } from "../../../../shared/tasks/reviewBuckets"
 import { cadenceValue, type ProvenanceActor, type ProvenanceVia } from "../../../../shared/tasks/fieldProvenance"
+import { templateGuideFingerprint } from "../../../../shared/guides/fingerprint"
+import { guideEligibility } from "../../../../shared/guides/eligibility"
 import { memberActor, stamp, systemStamp } from "./fieldProvenance"
+import { readCompletionDetails, type CompletionDetails } from "./completionDetails"
 import type {
   TaskTemplate,
   TaskInstance,
@@ -783,6 +786,10 @@ export type TaskDetail = {
    *  show "Start anytime" instead of an untrue "N days overdue" for a brand-new
    *  cadence, matching the Home surfaces. */
   neverCompleted: boolean
+  /** The most recent completion of this task (any occurrence), so the task
+   *  page can show "Last time": who did it, what it cost, the note. null when
+   *  it has never been done. */
+  lastCompletion: { taskInstanceId: string; completedAt: string; details: CompletionDetails } | null
   /** Manual page this task's how-to was parsed from (metadata.diagram_pages or
    *  the instructions chunk's source_pages); null when there's no citation. */
   manualPage: number | null
@@ -799,6 +806,13 @@ export type TaskDetail = {
   /** The instance's safety flag — the same field the push sweep reads to put
    *  lapsed safety work in the weekly digest, so the reminder switch can say so. */
   isSafetyCritical?: boolean
+  /** The manual this task was parsed from, when it was. */
+  manualId: string | null
+  /** shared/guides/fingerprint of the task as it stands: a stored guide is
+   *  shown only when it was built from a task with the same fingerprint. */
+  guideFingerprint: string
+  /** shared/guides/eligibility: may this task get a step-by-step guide? Missing reads as no. */
+  guideCandidate?: boolean
 }
 
 /**
@@ -842,17 +856,25 @@ export async function getTaskDetail(
 
     // 3. Has this cadence ever been completed? A never-completed past-due task is
     //    "start anytime", not a lapse (mirrors the dashboard's calm framing).
+    //    The same read finds the LATEST completion for "Last time" (it used
+    //    to stop at any one done row). Done rows per task are few — one a
+    //    month for a monthly task — so no limit and no composite index.
     let neverCompleted = true
+    let lastCompletion: TaskDetail["lastCompletion"] = null
     if (taskTemplateId) {
       const doneSnap = await getDocs(
         query(
           collection(db, `homes/${homeId}/taskInstances`),
           where("taskTemplateId", "==", taskTemplateId),
-          where("status", "==", "done"),
-          limit(1)
+          where("status", "==", "done")
         )
       )
-      neverCompleted = doneSnap.empty
+      const done = doneSnap.docs.filter((d) => d.data().deletedAt == null)
+      neverCompleted = done.length === 0
+      const latest = done
+        .map((d) => ({ id: d.id, at: tiIso(d.data().completedAt) ?? "", data: d.data() }))
+        .sort((a, b) => b.at.localeCompare(a.at))[0]
+      if (latest) lastCompletion = { taskInstanceId: latest.id, completedAt: latest.at, details: readCompletionDetails(latest.data) }
     }
 
     // 4. Manual citation: prefer the dedicated sourcePage, else a diagram page,
@@ -871,6 +893,19 @@ export async function getTaskDetail(
       (typeof tmpl?.sourcePage === "number" ? tmpl.sourcePage : null) ??
       (typeof meta?.diagram_pages?.[0]?.page === "number" ? meta.diagram_pages[0].page : null) ??
       chunkPage
+
+    // 5. May this task get a step-by-step guide? Only a manual task can, and
+    //    the rule needs the item (gas and safety appliances never do). A read
+    //    failure here costs only the guide offer, never the task page.
+    let guideCandidate = false
+    if (tmpl && typeof tmpl.manualId === "string" && typeof tmpl.sourcePage === "number" && typeof tmpl.itemUnitId === "string") {
+      try {
+        const itemSnap = await getDoc(doc(db, `homes/${homeId}/items/${tmpl.itemUnitId}`))
+        guideCandidate = guideEligibility(tmpl, itemSnap.exists() ? itemSnap.data() : null).ok
+      } catch (e) {
+        console.warn("[taskService] could not read the item for the guide offer; not offering one:", e)
+      }
+    }
 
     const sched = (tmpl?.schedule ?? null) as
       | { scheduleType?: ScheduleType; intervalDays?: number | null; season?: Season | null }
@@ -896,6 +931,7 @@ export async function getTaskDetail(
         scheduleType: (schedule?.scheduleType as ScheduleType | undefined) ?? null,
         intervalDays: typeof schedule?.intervalDays === "number" ? schedule.intervalDays : null,
         neverCompleted,
+        lastCompletion,
         manualPage,
         itemUnitId: inst.itemUnitId ?? null,
         itemName: inst.itemName ?? null,
@@ -905,6 +941,9 @@ export async function getTaskDetail(
           : null,
         remindEnabled: (tmpl?.remindEnabled as boolean | null | undefined) ?? null,
         isSafetyCritical: inst.isSafetyCritical === true,
+        manualId: typeof tmpl?.manualId === "string" ? tmpl.manualId : null,
+        guideFingerprint: templateGuideFingerprint(tmpl, inst.title ?? "Task"),
+        guideCandidate,
       },
       error: null,
     }
@@ -1124,6 +1163,8 @@ export interface CompletionHistoryEntry {
   priorityTier: PriorityTier
   completedAt: string
   completionNotes: string | null
+  /** Who did it, cost, note and receipts (completionDetails.ts). */
+  details: CompletionDetails
 }
 
 export interface TierChangeHistoryEntry {
@@ -1228,6 +1269,7 @@ export async function getCompletionHistory(
           priorityTier: (x.priorityTier ?? "recommended") as PriorityTier,
           completedAt: tiIso(x.completedAt) ?? "",
           completionNotes: x.completionNotes ?? null,
+          details: readCompletionDetails(x),
         }
       })
     return { data: entries, error: null }

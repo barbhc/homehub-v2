@@ -80,3 +80,74 @@ test.describe("emulator e2e — the item page's row verbs", () => {
     await acts.screenshot({ path: test.info().outputPath("item-row-refused-checkoff-390.png") })
   })
 })
+
+/**
+ * The open row, redesigned with Apple's Human Interface Guidelines (owner,
+ * 2026-12-02: "very busy with different colors and fonts … this task looks
+ * overwhelming"). Each assertion is a line of the approved mock's "what must
+ * be true of the build" list (/mnt/project-files/guide-lab/hig-row).
+ */
+test.describe("the open row after the HIG redesign", () => {
+  for (const [label, width] of [["390px", 390], ["desktop", 1280]] as const) {
+    test(`one font, no tinted boxes, one filled button, 44pt text verbs (${label})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto("/items/furnace")
+      const row = page.getByTestId("care-row").filter({ hasText: "Replace HVAC furnace filter" }).filter(visible).first()
+      await expect(row).toBeVisible({ timeout: 20_000 })
+      await row.getByRole("button", { name: /See how/ }).click()
+      const body = page.getByTestId("row-body").filter(visible).first()
+      await expect(body).toBeVisible({ timeout: 10_000 })
+
+      // "Hide" is gone from the open row's toggle; the arrow alone closes it (not rendered).
+      await expect(row.getByText("Hide", { exact: true })).toHaveCount(0)
+      await expect(row.getByRole("button", { name: "Hide how-to" })).toBeVisible()
+      // No uppercase labels, no "open the manual" line (not rendered).
+      for (const gone of [/^Steps$/i, /^From your manual$/i, /Open the manual for step-by-step/]) {
+        await expect(body.getByText(gone)).toHaveCount(0)
+      }
+
+      const look = await body.evaluate((root) => {
+        const links = root.querySelector('[data-testid="row-links"]')
+        const actions = root.querySelector('[data-testid="row-actions"]')
+        const fonts = new Set<string>()
+        const tinted: string[] = []
+        let smallest = 99
+        for (const el of Array.from(root.querySelectorAll<HTMLElement>("*"))) {
+          const cs = getComputedStyle(el)
+          if (el.childNodes.length && Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent!.trim())) {
+            fonts.add(cs.fontFamily.split(",")[0].trim())
+            smallest = Math.min(smallest, parseFloat(cs.fontSize))
+          }
+          const bg = cs.backgroundColor
+          const painted = bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent"
+          if (painted && el !== links && !actions?.contains(el)) tinted.push(el.outerHTML.slice(0, 80))
+          if (parseFloat(cs.borderLeftWidth) >= 2 && cs.borderLeftStyle !== "none" && !el.matches("span.rounded-full")) tinted.push(`left border: ${el.outerHTML.slice(0, 60)}`)
+        }
+        const filled = Array.from(actions?.querySelectorAll("button") ?? []).filter((b) => {
+          const bg = getComputedStyle(b).backgroundColor
+          return bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent"
+        })
+        return { fonts: [...fonts], tinted, smallest, filled: filled.map((b) => b.textContent?.trim()) }
+      })
+      expect(look.fonts).toEqual(["Inter"])
+      expect(look.tinted).toEqual([])
+      expect(look.smallest).toBeGreaterThanOrEqual(13)
+      expect(look.filled).toEqual(["Mark done"])
+
+      const acts = page.getByTestId("row-actions").filter(visible).first()
+      // (Edit is offered where the page passes it: the phone tree, not desktop.)
+      for (const name of [/Snooze/, /^Edit$/, /Open task/]) {
+        const verb = acts.getByRole("button", { name })
+        if (name.source === "^Edit$" && width > 1000) continue
+        expect((await verb.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      }
+      // Every list row is at least 48pt tall.
+      for (const r of await body.getByTestId("row-links").locator(":scope > *").all()) {
+        expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      }
+      // One column at every width, capped for reading.
+      expect((await body.getByTestId("row-links").boundingBox())!.width).toBeLessThanOrEqual(640)
+      if (process.env.GUIDE_SHOTS_DIR) await page.screenshot({ path: `${process.env.GUIDE_SHOTS_DIR}/furnace-row-${label}.png` })
+    })
+  }
+})

@@ -6,10 +6,11 @@ import { Link } from "react-router-dom"
 import { createPortal } from "react-dom"
 import { RemoveScroll } from "react-remove-scroll"
 import {
-  ChevronLeftIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
+  ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
   RepeatIcon, InfoIcon, PackageIcon, MinusIcon, PlusIcon,
-  BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon,
+  BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon, PhoneIcon,
 } from "lucide-react"
+import { everyNDaysLabel } from "../../../shared/tasks/cadenceLabel"
 import {
   getTaskDetail, markTaskInstanceDone, assignTaskInstance, computeNextDueDate, setTaskReminder, unsnoozeTaskInstance,
   type TaskDetail,
@@ -24,6 +25,12 @@ import { HowToSteps } from "@/components/tasks/HowToSteps"
 import { SupplyRows } from "@/components/item-care/SupplyRows"
 import { ManualDockPanel } from "@/components/care/ManualDockPanel"
 import { TaskEditSheet } from "@/components/tasks/TaskEditSheet"
+import type { UnscheduledState } from "@/components/tasks/unscheduledState"
+import { VisitDetailsSheet } from "@/components/tasks/VisitDetailsSheet"
+import { ReceiptLink } from "@/components/tasks/ReceiptLink"
+import {
+  hasCompletionDetails, completionSummary, EMPTY_COMPLETION_DETAILS, type CompletionDetails,
+} from "@/modules/care/services/completionDetails"
 import { getManualsByItem } from "@/modules/knowledge"
 import { resolveManualUrl } from "@/hooks/useManualManagement"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
@@ -31,19 +38,24 @@ import { usePageBar } from "@/hooks/usePageBar"
 import { useSWRConfig } from "swr"
 import { weekAgendaKey } from "@/hooks/useWeekAgenda"
 import { InlineError, LoadErrorState } from "@/components/layout/LoadStates"
-import { doneFailedMessage } from "./tasks/shared"
+import { doneFailedMessage, onTaskWritten } from "./tasks/shared"
 import { dens, dueLabel, priorityTier } from "@/lib/redesign/tokens"
 import type { ScheduleType } from "@/integrations/types"
 import { usePushMode } from "@/hooks/usePushMode"
 import { reminderSwitch } from "@/lib/reminderSwitch"
 import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
 import { asListedToday, isSnoozedAway } from "../../../shared/tasks/snooze"
+import { useGuide } from "@/modules/guides"
+import { GuideEntryCard } from "@/components/guides/GuideEntryCard"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", TEALD = "var(--hh-teal-deep)", FAINT = "var(--hh-faint)", BG = "var(--hh-bg)"
 
 function fmt(dateStr: string | null): string {
   if (!dateStr) return "—"
-  return new Date(dateStr + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  const d = new Date(dateStr + "T12:00:00")
+  // A yearly task's next date is next year: "Dec 9" alone read as today.
+  const year = d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
 }
 /** "in N days" for the Mark done sheet's next window. Counts from the DEVICE's
  *  day, like the completedOn the sheet sends; from the UTC date, a weekly task
@@ -64,7 +76,9 @@ const RECUR_LABEL: Record<ScheduleType, string> = {
 }
 const NON_RECURRING: ScheduleType[] = ["after_each_use", "as_needed", "setup"]
 /** Safe label for any schedule type, including values not in the static map. */
-function recurLabel(t: ScheduleType): string {
+function recurLabel(t: ScheduleType, intervalDays?: number | null): string {
+  // A custom rhythm says how often ("every 6 weeks"), never "on a cycle".
+  if (t === "every_n_days" && intervalDays) return everyNDaysLabel(intervalDays).toLowerCase()
   return RECUR_LABEL[t] ?? "on a schedule"
 }
 /** Signed calendar days from the device's today (negative = past). It counted
@@ -74,16 +88,26 @@ function dueDaysFromDate(dateStr: string): number {
   return diffDays(localToday(), dateStr)
 }
 
+/** "Dec 9, 2026" from an ISO timestamp or a YYYY-MM-DD day. */
+function longDate(iso: string): string {
+  const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return <div className="mb-2 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: SUB }}>{children}</div>
 }
 
 export function RefinedTaskDetail({
-  taskInstanceId, homeId, onBack, density = "cozy",
+  taskInstanceId, homeId, onBack, onUnscheduled, density = "cozy",
 }: {
   taskInstanceId: string
   homeId: string | null
   onBack: () => void
+  /** Edit task saved "When needed": the task page has no occurrence left to
+   *  show, so the page goes to `to` (the item, or Your own tasks) carrying
+   *  `state` for its "Taken off your schedule · Undo". Without it, Back. */
+  onUnscheduled?: (to: string, state: UnscheduledState) => void
   density?: "spacious" | "cozy" | "compact"
 }) {
   const d = dens(density)
@@ -94,7 +118,10 @@ export function RefinedTaskDetail({
   const [assignOpen, setAssignOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [done, setDone] = useState<{ nextDue: string | null } | null>(null)
+  const [done, setDone] = useState<{ nextDue: string | null; completedOn: string; details: CompletionDetails } | null>(null)
+  /** "About this visit": the completion it edits — the one just marked done
+   *  (the Done bar's "Add details"), or the last one (the "Last time" card). */
+  const [visit, setVisit] = useState<{ taskInstanceId: string; completedOn: string | null; details: CompletionDetails } | null>(null)
   /** A check-off the server refused. The page stays un-done and says why —
    *  it used to show "Done" whatever the callable answered. */
   const [doneError, setDoneError] = useState<string | null>(null)
@@ -137,6 +164,9 @@ export function RefinedTaskDetail({
     })
     return () => { cancelled = true }
   }, [homeId, taskInstanceId, loadAttempt])
+  // The same task written from a list beside this page (the open Duo's Home
+  // on the left): read it again, without the loading state.
+  useEffect(() => onTaskWritten((id) => { if (id === taskInstanceId) setLoadAttempt((n) => n + 1) }), [taskInstanceId])
 
   // ── manual, opened IN PLACE ────────────────────────────────────────────────
   // "Open manual" used to navigate to /items/:id?manualPage=N, which answered
@@ -144,6 +174,8 @@ export function RefinedTaskDetail({
   // The dock is designed to sit alongside its host — so host it here, and pad
   // the task content by the dock's size so the task stays on screen.
   const [editOpen, setEditOpen] = useState(false)
+  /** Where Edit task opens: at Repeats from the schedule line, else the top. */
+  const [editFocus, setEditFocus] = useState<"repeats" | undefined>(undefined)
   const [manualUrl, setManualUrl] = useState<string | null>(null)
   const [manualOpen, setManualOpen] = useState(false)
   const [dockSize, setDockSize] = useState(52)
@@ -271,10 +303,14 @@ export function RefinedTaskDetail({
     void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
   }, [homeId, detail, unsnoozing, mutateKey])
 
+  // The task's step-by-step guide: ready, or offered, or being prepared.
+  const guideFacts = useMemo(() => (detail ? { ...detail, actor: classifyTaskDetail(detail) } : null), [detail])
+  const guideOffer = useGuide(homeId, guideFacts)
+
   if (loading) return <div className="flex min-h-full items-center justify-center text-[0.875rem]" style={{ background: BG, color: SUB }}>Loading…</div>
   if (!detail && loadFailed) return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
-      <div className="flex items-center px-3 pt-1 pb-2">
+      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
@@ -332,6 +368,30 @@ export function RefinedTaskDetail({
   // On does, so this is the one place that choice can be made (owner,
   // 2026-10-28). Other one-offs (as needed, setup) never come due, so a
   // switch there would be a bell that cannot ring.
+  // The task's rhythm, and the door to change it: Edit task, scrolled to
+  // Repeats. Before 2026-12-06 this line only displayed the schedule, and no
+  // editor on the task page could change it.
+  const scheduleStrip = detail ? (
+    <button
+      type="button"
+      onClick={() => { setEditFocus("repeats"); setEditOpen(true) }}
+      data-testid="schedule-strip"
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--hh-line2)] px-3.5 py-3 text-left"
+      style={{ background: "var(--hh-surface)" }}
+    >
+      <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
+      <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
+        {!detail.schedule
+          ? "Doesn't repeat"
+          : recurring
+            ? `Repeats ${recurLabel(detail.schedule.scheduleType, detail.schedule.intervalDays)}`
+            : recurLabel(detail.schedule.scheduleType, detail.schedule.intervalDays)}
+      </span>
+      {detail.schedule && <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>}
+      <ChevronRightIcon className="size-4 shrink-0" style={{ color: "var(--hh-icon-faint)" }} />
+    </button>
+  ) : null
+
   const reminderControl = recurring || isDeadline ? (
     <>
       <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3" style={{ background: "var(--hh-surface)" }}>
@@ -389,6 +449,66 @@ export function RefinedTaskDetail({
     )
   }
 
+  // Version C of the "who did it" mock (Barb, 2026-12-09): Mark done stays as
+  // it was; the Done bar then offers this. Replaces the bar's Back, which the
+  // page's own Back (top left) already covers.
+  const addDetailsButton = done ? (
+    <button
+      type="button"
+      onClick={() => setVisit({ taskInstanceId: detail.taskInstanceId, completedOn: done.completedOn, details: done.details })}
+      className="flex min-h-11 shrink-0 items-center rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold"
+      style={{ borderColor: TEAL, background: "var(--hh-surface)", color: TEAL }}
+    >
+      {hasCompletionDetails(done.details) ? "Edit details" : "Add details"}
+    </button>
+  ) : null
+
+  // "Last time": the latest completion's who / cost / note, so next year the
+  // pro's number is on the task. Only when that visit HAS details — a bare
+  // check-off has nothing to say here (the status line already dates it).
+  const last = detail.lastCompletion
+  const lastWho = last?.details.who
+  const lastPhone = lastWho?.kind === "pro" ? lastWho.phone : null
+  const lastTimeCard = last && hasCompletionDetails(last.details) ? (
+    <div data-testid="last-time" className="rounded-[20px] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
+      <div className="flex items-center">
+        <div className="flex-1"><Label>Last time</Label></div>
+        <button
+          type="button"
+          onClick={() => setVisit({ taskInstanceId: last.taskInstanceId, completedOn: last.completedAt, details: last.details })}
+          className="hit-44 -mt-2 text-[0.8125rem] font-bold"
+          style={{ color: TEAL }}
+        >
+          Edit
+        </button>
+      </div>
+      <div className="text-[0.9375rem] font-bold" style={{ color: INK }}>
+        {[last.completedAt ? longDate(last.completedAt) : null, lastWho ? (lastWho.kind === "member" && lastWho.uid === user?.id ? "You" : lastWho.name) : null].filter(Boolean).join(" · ")}
+      </div>
+      {(last.details.cost != null || last.details.notes) && (
+        <p className="mt-0.5 text-[0.8125rem] leading-snug text-pretty" style={{ color: SUB }}>
+          {[completionSummary({ ...last.details, who: null }, user?.id) || null, last.details.notes ? `“${last.details.notes}”` : null].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {(lastPhone || last.details.photos.length > 0) && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+          {lastPhone && (
+            <a
+              href={`tel:${lastPhone.replace(/[^\d+]/g, "")}`}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold"
+              style={{ borderColor: TEAL, color: TEAL }}
+            >
+              <PhoneIcon className="size-4" /> Call {lastWho!.name}
+            </a>
+          )}
+          {last.details.photos.map((p, i) => (
+            <ReceiptLink key={p} path={p} label={last.details.photos.length > 1 ? `Receipt ${i + 1}` : "Receipt"} />
+          ))}
+        </div>
+      )}
+    </div>
+  ) : null
+
   const assignControl = (
     <>
       <button onClick={() => setAssignOpen((v) => !v)} className="flex w-full items-center gap-3 rounded-[13px] border border-[var(--hh-line2)] px-3.5 py-3 text-left" style={{ background: "var(--hh-surface)" }}>
@@ -429,7 +549,7 @@ export function RefinedTaskDetail({
       }}
     >
       {/* Nav */}
-      <div className="flex items-center px-3 pt-1 pb-2">
+      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
@@ -455,7 +575,7 @@ export function RefinedTaskDetail({
               {/* The parser wrote this task; the owner gets to correct it. */}
               <button
                 type="button"
-                onClick={() => setEditOpen(true)}
+                onClick={() => { setEditFocus(undefined); setEditOpen(true) }}
                 aria-label="Edit task"
                 className="hit-44 shrink-0 self-start rounded-full border p-2"
                 style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)" }}
@@ -474,16 +594,9 @@ export function RefinedTaskDetail({
             )}
           </div>
 
-          {/* Recurrence strip — mobile only (desktop shows it in the rail) */}
-          {detail.schedule && (
-            <div className="flex items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3 lg:hidden" style={{ background: "var(--hh-surface)" }}>
-              <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
-              <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
-                {recurring ? `Repeats ${recurLabel(detail.schedule.scheduleType)}` : recurLabel(detail.schedule.scheduleType)}
-              </span>
-              <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>
-            </div>
-          )}
+          {/* Recurrence strip — mobile only (desktop shows it in the rail). A
+              button: tapping it opens Edit task at Repeats (owner, 2026-12-06). */}
+          <div className="lg:hidden">{scheduleStrip}</div>
           <div className="lg:hidden">{reminderControl}</div>
 
           {/* Why it matters */}
@@ -497,7 +610,22 @@ export function RefinedTaskDetail({
           {/* How to — designed numbered steps (warnings split into a caution
               callout) + supplies, instead of a raw instructions textarea.
               Hazardous work shows the pro notice instead of the steps. */}
+          {/* A task's guide sits above today's short steps, which stay (owner,
+              2026-12-02). Compact, the same block as the appliance page: the
+              full card's filled bar was "huge" next to the page (owner, 2026-12-02). useGuide decides the state, the same call the guide
+              route makes, so the card and the route never disagree. */}
+          <GuideEntryCard
+            state={guideOffer.state}
+            guide={guideOffer.guide}
+            guidePath={`/tasks/${encodeURIComponent(detail.taskInstanceId)}/guide`}
+            onPrepare={() => void guideOffer.prepare()}
+            sending={guideOffer.sending}
+            error={guideOffer.error}
+            compact
+          />
           <HowToSteps actor={actor} notes={detail.notes} steps={detail.steps} />
+
+          {lastTimeCard}
 
           {/* You'll need — the same part editor the item page's row carries
               (Item Option B), not read-only chips: the parsed name is often the
@@ -574,7 +702,7 @@ export function RefinedTaskDetail({
               <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
                 {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
               </span>
-              <button onClick={onBack} className="hit-44 text-[0.875rem] font-bold" style={{ color: TEAL }}>Back</button>
+              {addDetailsButton}
             </div>
           ) : (
             <div className="rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
@@ -584,19 +712,11 @@ export function RefinedTaskDetail({
           )}
 
           {/* Schedule / recurrence */}
-          {detail.schedule && (
-            <div>
-              <Label>Schedule</Label>
-              <div className="flex items-center gap-2.5 rounded-xl border border-[var(--hh-line)] px-3.5 py-3" style={{ background: "var(--hh-surface)" }}>
-                <RepeatIcon className="size-4 shrink-0" style={{ color: TEAL }} />
-                <span className="flex-1 text-[0.84375rem] font-semibold" style={{ color: INK }}>
-                  {recurring ? `Repeats ${recurLabel(detail.schedule.scheduleType)}` : recurLabel(detail.schedule.scheduleType)}
-                </span>
-                <span className="text-[0.8125rem]" style={{ color: SUB }}>{nextLabel}</span>
-              </div>
-              <div className="mt-1.5">{reminderControl}</div>
-            </div>
-          )}
+          <div>
+            <Label>Schedule</Label>
+            {scheduleStrip}
+            {detail.schedule && <div className="mt-1.5">{reminderControl}</div>}
+          </div>
           {/* A deadline with no stored schedule still gets its switch here —
               the block above only renders when there is a schedule. */}
           {!detail.schedule && reminderControl}
@@ -620,7 +740,7 @@ export function RefinedTaskDetail({
           is what keeps the last row clear of it. Its height is published
           (usePageBar) so the tray pill stands above it, not on it. */}
       {!done && (
-        <div ref={pageBarRef} data-testid="task-action-bar" className="hh-frost fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t border-[var(--hh-line)] pb-3 pt-3 backdrop-blur-xl md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "color-mix(in srgb, var(--hh-surface) 95%, transparent)" }}>
+        <div ref={pageBarRef} data-testid="task-action-bar" data-duo-span="" data-duo-bar="" className="hh-frost fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t border-[var(--hh-line)] pb-3 pt-3 backdrop-blur-xl md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "color-mix(in srgb, var(--hh-surface) 95%, transparent)" }}>
           <div className="mx-auto w-full max-w-[460px]" style={{ paddingInline: d.pad }}>
             {doneErrorNote && <div className="mb-2">{doneErrorNote}</div>}
             {actionButtons(true)}
@@ -630,13 +750,13 @@ export function RefinedTaskDetail({
 
       {/* Done bar (below lg) — same footing as Mark done, which it replaces. */}
       {done && (
-        <div ref={pageBarRef} data-testid="task-action-bar" className="fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t pb-3 pt-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "var(--hh-teal-wash)", borderColor: "rgba(27,107,90,0.2)" }}>
+        <div ref={pageBarRef} data-testid="task-action-bar" data-duo-span="" data-duo-bar="" className="fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t pb-3 pt-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "var(--hh-teal-wash)", borderColor: "rgba(27,107,90,0.2)" }}>
           <div className="mx-auto flex w-full max-w-[460px] items-center gap-2.5" style={{ paddingInline: d.pad }}>
             <CheckCircle2Icon className="size-5 shrink-0" style={{ color: TEAL }} />
             <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
               {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
             </span>
-            <button onClick={onBack} className="hit-44 text-[0.875rem] font-bold" style={{ color: TEAL }}>Back</button>
+            {addDetailsButton}
           </div>
         </div>
       )}
@@ -661,7 +781,31 @@ export function RefinedTaskDetail({
               setDoneError(doneFailedMessage(res.error))
               return
             }
-            setDone({ nextDue })
+            setDone({ nextDue, completedOn, details: EMPTY_COMPLETION_DETAILS })
+          }}
+        />
+      )}
+
+      {homeId && visit && (
+        <VisitDetailsSheet
+          homeId={homeId}
+          taskInstanceId={visit.taskInstanceId}
+          itemUnitId={detail.itemUnitId}
+          taskTitle={detail.title}
+          completedOn={visit.completedOn}
+          initial={visit.details}
+          onClose={() => setVisit(null)}
+          onSaved={(details) => {
+            const { taskInstanceId: savedId, completedOn: savedOn } = visit
+            setVisit(null)
+            setDone((x) => (x && savedId === detail.taskInstanceId ? { ...x, details } : x))
+            // The visit just saved is now the last one: "Last time" shows it.
+            setDetail((x) => {
+              if (!x) return x
+              const last = x.lastCompletion
+              if (last && last.taskInstanceId !== savedId && savedId !== x.taskInstanceId) return x
+              return { ...x, lastCompletion: { taskInstanceId: savedId, completedAt: last?.taskInstanceId === savedId ? last.completedAt : savedOn ?? "", details } }
+            })
           }}
         />
       )}
@@ -685,9 +829,24 @@ export function RefinedTaskDetail({
         <TaskEditSheet
           homeId={homeId}
           detail={detail}
+          focus={editFocus}
           onClose={() => setEditOpen(false)}
-          onSaved={() => {
+          onSaved={(outcome) => {
             setEditOpen(false)
+            if (outcome?.unscheduled) {
+              // "When needed": this occurrence is gone, so there is no task page
+              // left. Go where the task still lives (its item, or Your own tasks
+              // for a whole-home one) with "Taken off your schedule · Undo", and
+              // re-read Home and Tasks, which no longer list it.
+              void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
+              const state: UnscheduledState = {
+                unscheduled: { homeId, taskTemplateId: detail.taskTemplateId, title: detail.title, previous: outcome.unscheduled.previous },
+              }
+              const to = detail.itemUnitId ? `/items/${detail.itemUnitId}` : "/maintenance/custom"
+              if (onUnscheduled) onUnscheduled(to, state)
+              else onBack()
+              return
+            }
             // Re-read rather than patching local state: the title edit also
             // sweeps instances, so the authoritative shape comes from the server.
             void getTaskDetail(homeId, taskInstanceId).then((r) => {
@@ -756,7 +915,7 @@ function ConfirmDoneSheet({
   return createPortal(
     <RemoveScroll allowPinchZoom>
       <div onClick={onClose} className="fixed inset-0 z-[60]" style={{ background: "rgba(8,12,11,0.4)" }} />
-      <div className="fixed inset-x-0 bottom-0 z-[70] mx-auto w-full max-w-[460px] rounded-t-[20px] px-5 pb-[calc(18px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:max-w-[960px]" style={{ paddingInline: d.pad, background: "var(--hh-surface)" }}>
+      <div data-duo-span="" className="fixed inset-x-0 bottom-0 z-[70] mx-auto w-full max-w-[460px] rounded-t-[20px] px-5 pb-[calc(18px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:max-w-[960px]" style={{ paddingInline: d.pad, background: "var(--hh-surface)" }}>
         <div className="mx-auto mb-4 h-1 w-9 rounded-full" style={{ background: "var(--hh-grab)" }} />
         {/* One decision, already made. The sheet used to open with six things
             to press — two when-buttons, two bump-buttons, Confirm, dismiss —

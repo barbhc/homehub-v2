@@ -1,0 +1,89 @@
+{
+  "t": {
+    "id": "lg-washer",
+    "corpus": "washer-lg",
+    "title": {},
+    "fixture": "lgWasherDrainPumpFilter"
+  },
+  "template": {
+    "id": "WvEcIKORKy7BJQW7Gr5i",
+    "title": "Clean the Drain Pump Filter",
+    "sourcePage": 38,
+    "synthetic": false
+  },
+  "eligibility": {
+    "ok": true
+  },
+  "pages": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44
+  ],
+  "result": {
+    "kind": "failed",
+    "reason": "failed_checks",
+    "failures": [
+      {
+        "where": "caution:0",
+        "why": "meaning check: condition_dropped, The manual says to use a bucket only if the drum is not completely drained, but the line makes it an unconditional instruction."
+      }
+    ],
+    "rounds": 2,
+    "usage": {
+      "draft": {
+        "input": 64319,
+        "output": 2491
+      },
+      "check": {
+        "input": 16862,
+        "output": 1918
+      }
+    },
+    "firstFailures": [
+      {
+        "where": "step:s7",
+        "why": "meaning check: not_found, The page only says to insert the filter and says nothing about turning it to secure it."
+      }
+    ]
+  },
+  "seconds": 33,
+  "dollars": 0.259356,
+  "score": {
+    "published": false,
+    "steps": 0,
+    "referenceSteps": 11,
+    "matched": 0,
+    "stepRecall": 0,
+    "manualSteps": 5,
+    "manualMatched": 0,
+    "manualRecall": 0,
+    "inOrder": true,
+    "numbersFound": 0,
+    "numbersTotal": 0,
+    "missingNumbers": [],
+    "cautionsOk": false,
+    "unmatchedReference": [
+      "Turn the washer off and unplug it",
+      "Check the drum is empty and drained",
+      "Put a pan and a towel by the access cover",
+      "Open the drain pump filter cover",
+      "Unclip the small hose and pull out its plug",
+      "Twist the pump filter out",
+      "Clear and wash the filter",
+      "Check the opening it came from",
+      "Plug the hose and clip it back",
+      "Put the filter back and turn it tight",
+      "Close the cover and plug the washer in"
+    ],
+    "pass": false
+  },
+  "draftModel": "claude-sonnet-5-5",
+  "checkerModel": "claude-opus-5-5",
+  "overlap": 1
+}

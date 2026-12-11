@@ -441,6 +441,7 @@ function AskForHome() {
   return (
     <div
       ref={pageRef}
+      data-duo-fill
       className="flex flex-col h-[calc(100dvh-48px)] overflow-hidden pb-[calc(max(70px,var(--hh-tabbar-h)+7.5px)+env(safe-area-inset-bottom))] md:pb-0 bg-[var(--hh-bg)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-5"
       // With the keyboard up, the bottom padding puts the composer's bottom at
       // the keyboard's top edge (useKeyboardPadding measures where this box
@@ -521,7 +522,7 @@ function AskForHome() {
               this same thread — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
               conversation itself is already persisted server-side. */}
-          <div className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
+          <div data-duo-edge="" className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
             <button
               type="button"
               onClick={handleExitThread}
@@ -588,7 +589,7 @@ function AskForHome() {
           {/* pb-[7px] -mb-[7px]: room inside the scroller for the chips' 44pt
               taps (hit-44) without moving anything. A scroller clips — and
               scrolls — whatever sticks out of its padding box. */}
-          <div className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
+          <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
             {suggestions.map((s) => (
               <button
                 key={s.question}
@@ -725,7 +726,7 @@ function AskForHome() {
         }}
       />
       {savedNotice && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--hh-teal-fill)] px-4 py-2 text-sm font-semibold text-white shadow-lg">
+        <div data-duo-centre="" className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--hh-teal-fill)] px-4 py-2 text-sm font-semibold text-white shadow-lg">
           Answer saved
         </div>
       )}

@@ -68,15 +68,21 @@ const TOUR_OLD = [
   "ask anything about anything you own, and the answer comes straight out of that item's own manual.",
 ]
 
+// 2026-12-02 (owner): /beta's words rewritten to read naturally; the hero
+// leads with peace of mind. The welcome page keeps its own lines above.
 const BETA_NEW = [
-  "Model, purchase date, warranty and manual for every appliance, kept in one place.",
-  "with proactive reminders so nothing slips.",
+  "Keep each appliance&rsquo;s model number, purchase date, warranty and manual together",
+  "Add an appliance&rsquo;s manual and Homehub reads it for you",
 ]
 const BETA_OLD = [
   "<h3>Answers from your manuals</h3>",
   "Scan a label or type the brand and model. Homehub files each item by room, with its manual, warranty and notes in one place.",
   "<strong>By room,</strong>",
   "with calm reminders so nothing slips.",
+  "Common upkeep for the things most homes have, from your first minute.",
+  "Three answers, then a list",
+  "with proactive reminders so nothing slips.",
+  "iOS 15 or later",
 ]
 
 describe("before-friends copy (mock 3)", () => {
@@ -119,7 +125,7 @@ describe("/beta leads with what matters most (owner, 2026-11-27)", () => {
   }
   it("features run Maintenance, Ask, Warranties, then Inventory", () => {
     const order = [
-      "<h3>A schedule that builds itself</h3>",
+      "<h3>A maintenance plan that builds itself</h3>",
       "<h3>Answers about your home</h3>",
       "<h3>Know what&rsquo;s still under warranty</h3>",
       "<h3>Every appliance, organized</h3>",
@@ -127,8 +133,8 @@ describe("/beta leads with what matters most (owner, 2026-11-27)", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
   })
   it("the headline says the benefit, and the zip-first line follows it", () => {
-    at("<h1>See what your home needs this month.</h1>")
-    at("Enter your zip and the kind of home you have. Homehub gives you the few tasks that matter this month and reminds you when they&rsquo;re due.")
+    const h1 = at("<h1>Stop wondering what you&rsquo;re forgetting.</h1>")
+    expect(at("Enter your zip, pick your tasks, and it reminds you when each one is due.")).toBeGreaterThan(h1)
   })
   it.each([
     "Everything your home needs, in one place.",
