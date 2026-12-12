@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react"
 import { Outlet, Link, useLocation, useNavigate, useNavigationType } from "react-router-dom"
 import { ScanTrayProvider, ScanCountBadge } from "@/components/manuals/ScanTray"
 import { scanCount, useScanTray } from "@/components/manuals/scanStatus"
@@ -8,6 +9,8 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/modules/auth"
 import { useUserLevel } from "@/hooks/useUserLevel"
 import { Button } from "@/components/ui/button"
+import { DURATION, EASE } from "@/lib/motion"
+import { shouldFadeTab, tabOf } from "@/lib/tabFade"
 import { NOTIFICATION_SETTINGS_PATH } from "@/lib/notifyGate"
 import { settingsPane } from "@/lib/settingsPaths"
 // The tab list and its active rules live in appNav.ts, shared with the iPhone
@@ -27,6 +30,43 @@ const DESKTOP_LEVEL_NAV: { to: string; label: string; tourId: string; minLevel: 
 ]
 const LEVEL_RANK: Record<string, number> = { essentials: 0, engaged: 1, power: 2 }
 
+/**
+ * Switching tabs fades the new tab's content in over --dur-fade (no slide —
+ * iOS tabs don't slide). The old content leaves at once and the new one rises
+ * from the page background, which reads as a crossfade on one colour; a true
+ * two-layer crossfade would keep the old page mounted beside the new one and
+ * double its rendering and reads for the length of the fade.
+ *
+ * Web Animations on <main>, started in a layout effect on the commit that
+ * shows the new tab, so its first frame is already at opacity 0: nothing is
+ * remounted or refetched, scroll is untouched (opacity only), and the fade
+ * leaves nothing behind when it ends (no lingering stacking context). Never on
+ * first render, so a deep link or the cold start paints at once.
+ *
+ * Reduce Motion keeps the fade: it moves nothing, and a cross-dissolve is what
+ * iOS itself substitutes for motion under that setting (the approved demo:
+ * "everything becomes a 200 ms fade").
+ */
+function useTabSwitchFade(pathname: string) {
+  const mainRef = useRef<HTMLElement>(null)
+  const navigationType = useNavigationType()
+  const tab = tabOf(pathname)
+  const prevTab = useRef(tab)
+  const running = useRef<Animation | null>(null)
+  useLayoutEffect(() => {
+    const prev = prevTab.current
+    prevTab.current = tab
+    const el = mainRef.current
+    if (!el || typeof el.animate !== "function" || !shouldFadeTab(prev, tab, navigationType)) return
+    running.current?.cancel()
+    running.current = el.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: DURATION.fade * 1000,
+      easing: `cubic-bezier(${EASE.enter.join(", ")})`,
+    })
+  }, [tab, navigationType])
+  return mainRef
+}
+
 export function AppLayout() {
   const { home } = useCurrentHome()
   // One subscription to the home's reads for the whole app (scanStatus.tsx).
@@ -41,6 +81,7 @@ function AppShell() {
   const location = useLocation()
   const scan = scanCount(useScanTray())
   const navigate = useNavigate()
+  const mainRef = useTabSwitchFade(location.pathname)
   const { signOut, user } = useAuth()
   const { level } = useUserLevel()
   // The iPhone Duo's closed phone, Split View and open phone: the side column
@@ -222,7 +263,7 @@ function AppShell() {
           </Link>
         </header>
       )}
-      <main data-duo-main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
+      <main ref={mainRef} data-duo-main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
         <Outlet />
       </main>
 
@@ -263,8 +304,10 @@ function AppShell() {
                 to={to}
                 data-tour={tourId}
                 aria-describedby={to === "/inventory" && scan.count > 0 ? "items-scan-status" : undefined}
+                // Press feedback: the item dims the instant a finger lands
+                // (:active, --dur-press) and comes back on release. No haptic.
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-1 px-3 py-1 min-w-[58px] min-h-11 transition-colors",
+                  "relative flex flex-col items-center justify-center gap-1 px-3 py-1 min-w-[58px] min-h-11 transition-[color,opacity] duration-[var(--dur-press)] ease-linear active:opacity-60",
                   isActive ? "text-[var(--hh-teal)]" : "text-[var(--hh-sub)]"
                 )}
               >
