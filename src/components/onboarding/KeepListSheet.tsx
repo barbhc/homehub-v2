@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { AppleButton, authErrorMessage, useAuth } from "@/modules/auth"
+import { reportAuthFailure } from "@/modules/home/services/firstMinuteTelemetry"
 
 export type KeepSheetView =
   | { kind: "ask"; title: string; description: string; error?: string | null }
@@ -104,7 +105,10 @@ function Ask({ title, description, initialError }: { title: string; description:
     // Success either signs in here (popup, native sheet) or leaves for Apple
     // and comes back on a reload; the draft carries the save across it.
     setBusy(false)
-    if (err) setError(authErrorMessage(err))
+    if (err) {
+      reportAuthFailure("apple", err)
+      setError(authErrorMessage(err))
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -114,7 +118,10 @@ function Ask({ title, description, initialError }: { title: string; description:
     setBusy(true)
     const { error: err } = mode === "signin" ? await signIn(email.trim(), password) : await signUp(email.trim(), password)
     setBusy(false)
-    if (err) setError(authErrorMessage(err))
+    if (err) {
+      reportAuthFailure(mode === "signin" ? "signin" : "signup", err)
+      setError(authErrorMessage(err))
+    }
   }
 
   const go = (m: Mode) => { setMode(m); setError(null) }

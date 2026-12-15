@@ -6,6 +6,8 @@ vi.mock("./homeProfileService", async () => {
   const { toArea } = await vi.importActual<typeof import("./homeProfileService")>("./homeProfileService")
   return { toArea }
 })
+const report = vi.hoisted(() => vi.fn())
+vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report }))
 
 const { parseDraft, EMPTY_DRAFT, DRAFT_KEY, SAVE_MARK_KEY, DRAFT_MAX_AGE_MS, loadDraft, saveDraft, startingDraft } = await import("./firstMinuteDraft")
 
@@ -50,13 +52,27 @@ describe("which draft to start from", () => {
     window.localStorage.clear(); window.sessionStorage.clear()
     saveDraft(withSave)
     window.sessionStorage.setItem(SAVE_MARK_KEY, "1")
+    report.mockClear()
     expect(startingDraft()).toMatchObject({ step: "list", pending: { kind: "keep" }, createdHomeId: "h1" })
+    expect(report).not.toHaveBeenCalled()
   })
 
   it("drops a waiting save from any other visit, keeping the list itself", () => {
     window.localStorage.clear(); window.sessionStorage.clear()
     saveDraft(withSave)
+    report.mockClear()
     expect(startingDraft()).toMatchObject({ step: "list", pending: null, createdHomeId: null, addedKeys: [] })
+    // The trace a lost visit leaves (an app closed or reloaded mid-signup) reaches Sentry.
+    expect(report).toHaveBeenCalledWith("draft_dropped", "a half-made save from another visit",
+      expect.objectContaining({ level: "warning", once: true, extra: expect.objectContaining({ step: "list", kind: "keep" }) }))
+  })
+
+  it("a list with no save waiting is nothing to report", () => {
+    window.localStorage.clear(); window.sessionStorage.clear()
+    saveDraft({ ...EMPTY_DRAFT, step: "list" })
+    report.mockClear()
+    startingDraft()
+    expect(report).not.toHaveBeenCalled()
   })
 
   it("forgets a draft nobody has touched in two weeks", () => {

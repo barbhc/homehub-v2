@@ -21,6 +21,8 @@ vi.mock("./homeProfileService", () => ({
 }))
 vi.mock("@/modules/care/services/careSuggestionService", () => ({ addLibraryTask: (...a: unknown[]) => svc.addLibraryTask(...a) }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+const report = vi.hoisted(() => vi.fn())
+vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report }))
 
 const { commitFirstMinute, addToExistingHome, FIRST_HOME_NAME } = await import("./firstMinuteCommit")
 
@@ -39,6 +41,7 @@ beforeEach(() => {
 describe("commitFirstMinute", () => {
   it("creates the home, writes the profile, then adds each task with its due date", async () => {
     const r = await commitFirstMinute(base)
+    expect(report).not.toHaveBeenCalled()
     expect(r).toEqual({ kind: "saved", homeId: "new1", addedKeys: ["home.alarm_test", "home.air_filter"] })
     expect(svc.createHome).toHaveBeenCalledWith({ name: FIRST_HOME_NAME, userId: "u1" })
     // A condo also answers own-or-rent (seventeen fixes).
@@ -52,6 +55,7 @@ describe("commitFirstMinute", () => {
     svc.getPrimaryHome.mockResolvedValue({ data: null, error: { message: "unavailable" } })
     const r = await commitFirstMinute(base)
     expect(r).toMatchObject({ kind: "failed", message: "We couldn't check your account just now. Try again in a moment." })
+    expect(report).toHaveBeenCalledWith("lookup", "unavailable")
     expect(svc.createHome).not.toHaveBeenCalled()
     expect(svc.upsert).not.toHaveBeenCalled()
   })
@@ -70,6 +74,8 @@ describe("commitFirstMinute", () => {
     const r = await commitFirstMinute(base)
     expect(r).toEqual({ kind: "failed", message: "Couldn't create your home. Nothing was saved. Try again.", createdHomeId: null, addedKeys: [] })
     expect(svc.upsert).not.toHaveBeenCalled()
+    // Sentry hears which step failed and Firebase's own reason.
+    expect(report).toHaveBeenCalledWith("create_home", "Missing or insufficient permissions.")
   })
 
   it("a failed profile write keeps the new home's id so Try again reuses it", async () => {

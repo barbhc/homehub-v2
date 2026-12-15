@@ -25,6 +25,7 @@ import { addLibraryTask } from "@/modules/care/services/careSuggestionService"
 import { entryByKey, type ExistingTask } from "../../../../shared/care/library"
 import { assertServed } from "@/lib/assertServed"
 import { track } from "@/lib/analytics"
+import { reportFirstMinute } from "./firstMinuteTelemetry"
 
 /** D1a: the home is named for her; she renames it from the switcher. */
 export const FIRST_HOME_NAME = "My home"
@@ -52,11 +53,15 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
   const existing = await getPrimaryHome()
   if (existing.error) {
     console.error("[first minute] membership lookup failed before saving:", existing.error.message)
+    reportFirstMinute("lookup", existing.error.message)
     return fail("We couldn't check your account just now. Try again in a moment.")
   }
   if (existing.data && existing.data.home_id !== input.createdHomeId) {
     const unset = await neverSetUp(existing.data.home_id, existing.data.created_by ?? null, input.userId)
-    if (unset === "unknown") return fail("We couldn't check your account just now. Try again in a moment.")
+    if (unset === "unknown") {
+      reportFirstMinute("lookup", "could not read the existing home's profile")
+      return fail("We couldn't check your account just now. Try again in a moment.")
+    }
     if (!unset) return { kind: "existing", homeId: existing.data.home_id, homeName: existing.data.name }
   }
 
@@ -66,6 +71,7 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
     if (created.error || !created.data) {
       const msg = created.error?.message ?? ""
       console.error("[first minute] could not create the home:", msg)
+      reportFirstMinute("create_home", msg || "no home id came back")
       return fail(msg === "Failed to fetch" ? OFFLINE : "Couldn't create your home. Nothing was saved. Try again.")
     }
     homeId = created.data.homeId
@@ -77,6 +83,7 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
   const profile = await upsertHomeProfile(homeId, await withOwnership(homeId, input.patch, !!existing.data && homeId !== input.createdHomeId))
   if (profile.error) {
     console.warn(`[first minute] could not save the profile (home ${homeId}):`, profile.error.message)
+    reportFirstMinute("profile", profile.error.message)
     return fail("Couldn't save your home. Check your connection and try again.", homeId)
   }
 
@@ -141,6 +148,7 @@ async function addTasks(homeId: string, tasks: PendingTask[], already: string[])
     const res = await addLibraryTask(homeId, null, entry, { firstDue: t.due })
     if (res.error) {
       console.warn(`[first minute] could not add ${t.key} (home ${homeId}):`, res.error.message)
+      reportFirstMinute("tasks", res.error.message, { extra: { task: t.key } })
       failed.push(entry.title)
     } else addedKeys.push(t.key)
   }
@@ -214,6 +222,7 @@ export async function saveZipToHome(
   const profile = await upsertHomeProfile(homeId, write)
   if (profile.error) {
     console.warn(`[add zip] could not save the profile (home ${homeId}):`, profile.error.message)
+    reportFirstMinute("profile", profile.error.message, { extra: { from: "add zip" } })
     return { kind: "failed", message: "Couldn't save your zip. Check your connection and try again.", createdHomeId: null, addedKeys }
   }
   const added = await addTasks(homeId, tasks, addedKeys)
