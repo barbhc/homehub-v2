@@ -8,7 +8,7 @@
  * itself (firstMinuteCommit) has its own tests; here it is a stub whose calls
  * say what the screen asked to save.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { DraftProfile, FirstMinuteDraft } from "@/modules/home/services/firstMinuteDraft"
@@ -40,6 +40,8 @@ vi.mock("@/modules/home/services/firstMinuteCommit", () => ({
   addToExistingHome: (...a: unknown[]) => svc.addToExisting(...a),
 }))
 vi.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => svc.track(...a) }))
+const report = vi.hoisted(() => vi.fn())
+vi.mock("@/modules/home/services/firstMinuteTelemetry", () => ({ reportFirstMinute: report, reportAuthFailure: vi.fn() }))
 
 const { default: FirstMinute } = await import("./FirstMinute")
 const { DRAFT_KEY, SAVE_MARK_KEY, loadDraft } = await import("@/modules/home/services/firstMinuteDraft")
@@ -406,6 +408,38 @@ describe("when the save fails or finds a home", () => {
     await act(async () => { tap("Don’t add") })
     expect(await screen.findByText("HOME")).toBeInTheDocument()
     expect(svc.addToExisting).not.toHaveBeenCalled()
+  })
+})
+
+describe("a slow save (Sonia, 2026-12-14)", () => {
+  // The slow timer is a real setTimeout: fake it for these tests only.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true }) })
+
+  it("says so, reports it, can be closed — and Add brings the running save back instead of doing nothing", async () => {
+    let finish: (r: unknown) => void = () => {}
+    svc.commit.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    expect(await screen.findByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull() // locked while it is quick
+
+    await act(async () => { vi.advanceTimersByTime(15_000) })
+    expect(screen.getByText(/This is taking longer than usual/)).toBeInTheDocument()
+    expect(report).toHaveBeenCalledWith("slow", "still saving after 15s", expect.objectContaining({ level: "warning" }))
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("heading", { name: "Saving your list…" })).toBeNull()
+
+    // The dead end: this tap used to do nothing at all.
+    tap("Add 1 task")
+    expect(await screen.findByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    expect(screen.getByText(/This is taking longer than usual/)).toBeInTheDocument()
+    expect(svc.commit).toHaveBeenCalledTimes(1) // never a second save racing the first
+
+    await act(async () => { finish({ kind: "saved", homeId: "h1", addedKeys: ["home.alarm_test"] }) })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
   })
 })
 

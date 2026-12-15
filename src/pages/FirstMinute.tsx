@@ -35,6 +35,7 @@ import {
   type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Step, type WhyNot,
 } from "@/modules/home/services/firstMinuteDraft"
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
+import { reportFirstMinute } from "@/modules/home/services/firstMinuteTelemetry"
 import { OnboardingSteps, OptionRow } from "@/modules/home/components/onboardingParts"
 import { CLIMATE_OPTIONS, HOME_TYPE_OPTIONS, buildingHandlesByDefault, freezeRiskFor } from "@/modules/home/components/onboardingOptions"
 import { FactRow, HAZARD_TITLE } from "@/modules/home/components/areaFacts"
@@ -115,7 +116,16 @@ export default function FirstMinute() {
   }, [refresh, navigate])
 
   const runSave = useCallback(async (pending: Pending, intoExisting?: string) => {
-    if (!user || running.current) return
+    if (!user) return
+    // A save is still going: its sheet was closed after it turned slow, and
+    // she has tapped Add (or Not now) again. This used to return in silence,
+    // which reads as a dead button (Sonia, 2026-12-14). Starting a second save
+    // would race the first, so show the one that is running. It still lands on
+    // Home, or says what went wrong, when it finishes.
+    if (running.current) {
+      setSheet({ kind: "saving", title: savingTitle(pending), slow: true })
+      return
+    }
     running.current = true
     setSheet({ kind: "saving", title: savingTitle(pending) })
     const d = draftRef.current
@@ -127,6 +137,7 @@ export default function FirstMinute() {
     // sheet; the save keeps going and still lands them on Home when it finishes.
     const slow = window.setTimeout(() => {
       setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v))
+      reportFirstMinute("slow", `still saving after ${SLOW_MS / 1000}s`, { level: "warning", extra: { kind: pending.kind, intoExisting: !!intoExisting } })
     }, SLOW_MS)
     const r = await save
     window.clearTimeout(slow)
