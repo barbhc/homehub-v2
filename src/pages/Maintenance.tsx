@@ -8,6 +8,9 @@ import { useId, useState } from "react"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { segmentPanelProps } from "@/components/ui/segmentIds"
+import { PullToRefresh } from "@/components/layout/PullToRefresh"
+import { weekAgendaKey } from "@/hooks/useWeekAgenda"
+import { useSWRConfig } from "swr"
 
 /**
  * The Tasks page (routed at /maintenance — the bottom nav calls it "Tasks").
@@ -58,14 +61,20 @@ export default function Maintenance() {
   // view, and its session with it.
   if (useDepsChanged([view]) && view !== "cleaning") setCleaningSession(false)
   const inSession = view === "cleaning" && cleaningSession
+  // Pull to refresh revalidates the agenda's own SWR key — the read the
+  // page's "Try again" and Retry run (useWeekAgenda's refresh) — without
+  // subscribing this shell to the agenda. A failed read lands in RefinedWeek's
+  // own error states (StaleDataNote over a held list, the error card without).
+  const { mutate } = useSWRConfig()
+  const refresh = () => (homeId ? mutate(weekAgendaKey(homeId)) : Promise.resolve())
 
   return (
     <PageContainer className="pb-28">
-      <div className="lg:hidden -mx-6">
+      <PullToRefresh onRefresh={refresh} enabled={!isDesktop} className="lg:hidden -mx-6">
         <div className="mx-auto w-full max-w-[460px]">
           <RefinedWeek homeId={homeId} idBase={phoneIds} inCleaningSession={inSession} />
         </div>
-      </div>
+      </PullToRefresh>
       <div className="hidden lg:block">
         <DesktopTasks homeId={homeId} idBase={desktopIds} inCleaningSession={inSession} />
       </div>
