@@ -67,7 +67,14 @@ below (a flagged subset of `shared/care/library.ts` plus five new home-level ent
 7. **Pre-checked** only when the row has no open question. A Yes checks the row; a No
    removes it and records the fact; Not sure leaves it unchecked and the fact unknown.
 8. **"Not on your list"** names at most two things a *derived* default removed from this
-   month's list (freeze-free → winterizing; condo → roof and gutters), each with Change.
+   month's list (freeze-free → winterizing; condo → roof and gutters), each with a button
+   that says what it does: "It does freeze" / "It’s my job" (was "Change"). Tapping it
+   ADDS what the default left off at the end of the list, tinted briefly, and never
+   moves or drops a row already there (the two-question cap is for what Homehub
+   proposes, not for what she asks for). The gold line becomes one line ("Added gutters
+   to your list." / "Got it: pipes can freeze here.") with Undo. SUPERSEDES "Change",
+   which rebuilt the list and dropped a row she had answered. — Sonia's usability test
+   2026-12-14 (B3); mock `gutters-change/` approved by the owner 2026-12-18.
    It lists nothing that would not have been timely anyway.
 
 ### Starter entries

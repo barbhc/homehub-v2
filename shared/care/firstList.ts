@@ -151,13 +151,24 @@ export interface LeftOff {
   reason: LeftOffReason
   /** What the person reads: "Winterizing: it rarely freezes here." */
   label: string
+  /** The button that says the default is wrong: "It’s my job" (was "Change", which said nothing). */
+  action: string
+  /** What "It's my job" adds, said back to her: "Added gutters to your list." */
+  added: string
+  /** The rows the default left off, ready to join the list when she says it is
+   *  her job. They are ADDED to the rows she already has, never swapped in:
+   *  Sonia (2026-12-14) tapped Change and an answered row vanished, because the
+   *  list was rebuilt under the two-question cap. */
+  rows: FirstListRow[]
 }
 
 const LEFT_OFF_ORDER: LeftOffReason[] = ["freeze_free", "building_handles_exterior"]
-const FREEZE_FREE: LeftOff = { reason: "freeze_free", label: "Winterizing: it rarely freezes here." }
-const exteriorLeftOff = (i: FirstListInput): LeftOff => ({
+const FREEZE_FREE: Omit<LeftOff, "rows"> = { reason: "freeze_free", label: "Winterizing: it rarely freezes here.", action: "It does freeze", added: "Got it: pipes can freeze here." }
+const exteriorLeftOff = (i: FirstListInput): Omit<LeftOff, "rows"> => ({
   reason: "building_handles_exterior",
   label: `Roof and gutters: usually the building’s job in ${i.homeType === "apartment" ? "an apartment" : "a condo"}.`,
+  action: "It’s my job",
+  added: "Added gutters to your list.",
 })
 
 export interface FirstList {
@@ -226,6 +237,15 @@ export function firstList(input: FirstListInput): FirstList {
   type Candidate = FirstListRow & { system: System; t: Timing; filler: boolean }
   const candidates: Candidate[] = []
   const leftOff = new Map<LeftOffReason, LeftOff>()
+  const rowOf = (s: Starter, entry: CareEntry, t: Timing): FirstListRow => {
+    const fact = factOf(entry)
+    const open = !!fact && s.question !== undefined && input.facts[fact] !== true && s.knownHere?.(input) !== true
+    return { entry, question: open ? { fact: fact!, text: s.question!(input) } : null, checked: !open, ifNotDoneYet: t.ifNotDoneYet, reason: s.reason(input, t) }
+  }
+  const leaveOff = (base: Omit<LeftOff, "rows">, row: FirstListRow | null) => {
+    const had = leftOff.get(base.reason)
+    leftOff.set(base.reason, { ...base, rows: [...(had?.rows ?? []), ...(row ? [row] : [])] })
+  }
 
   for (const s of STARTERS) {
     if (s.monthly && !input.monthly) continue
@@ -236,21 +256,17 @@ export function firstList(input: FirstListInput): FirstList {
     const rel = relevance(s, entry, input, gates)
     if (rel === "derived_out") {
       // Rule 8: name it only if it would have been timely anyway.
-      if (t.timely) {
-        if (entry.area === "freeze") leftOff.set("freeze_free", FREEZE_FREE)
-        else leftOff.set("building_handles_exterior", exteriorLeftOff(input))
+      // A fact she has already said no to keeps it off whoever's job it is.
+      const fact = factOf(entry)
+      if (t.timely && !(fact && input.facts[fact] === false)) {
+        if (entry.area === "freeze") leaveOff(FREEZE_FREE, rowOf(s, entry, t))
+        else leaveOff(exteriorLeftOff(input), rowOf(s, entry, t))
       }
       continue
     }
     if (rel === "out") continue
-    const fact = factOf(entry)
-    const open = !!fact && s.question !== undefined && input.facts[fact] !== true && s.knownHere?.(input) !== true
     candidates.push({
-      entry,
-      question: open ? { fact: fact!, text: s.question!(input) } : null,
-      checked: !open,
-      ifNotDoneYet: t.ifNotDoneYet,
-      reason: s.reason(input, t),
+      ...rowOf(s, entry, t),
       system: s.system,
       t,
       filler: !!s.filler,
@@ -261,7 +277,7 @@ export function firstList(input: FirstListInput): FirstList {
   // as a task; it is still worth naming, because it is a default about her home
   // (it suppresses winterize steps in every manual Homehub reads for her).
   if (input.freezeRisk === false && input.derived.freezeRisk && inRange(input.month, band(FALL, input.climate)) && !leftOff.has("freeze_free")) {
-    leftOff.set("freeze_free", FREEZE_FREE)
+    leaveOff(FREEZE_FREE, null)
   }
 
   const order = (a: Candidate, b: Candidate) =>

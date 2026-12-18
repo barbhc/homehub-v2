@@ -713,18 +713,34 @@ function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest,
     return f
   }
 
+  // Which "Not on your list" defaults she has overruled on this screen. The
+  // list itself is built WITHOUT them, so her rows never move or vanish; what
+  // she unlocked joins at the bottom (B3, Sonia 2026-12-14: Change rebuilt the
+  // list under the two-question cap and dropped a row she had answered).
+  const unlocked = (r: LeftOffReason) => (r === "freeze_free" ? c.freeze === true : exteriorMine)
+  const [justAdded, setJustAdded] = useState<string[]>([])
+  useEffect(() => {
+    if (justAdded.length === 0) return
+    const t = setTimeout(() => setJustAdded([]), 2000)
+    return () => clearTimeout(t)
+  }, [justAdded])
+
   const list = useMemo(() => {
-    const input = listInput(profile, homeType, c, {})
-    if (exteriorMine) { input.facts = { ...input.facts, building_handles_exterior: false }; input.derived = { ...input.derived, buildingHandlesExterior: false } }
+    const input = listInput(profile, homeType, { ...c, freeze: null }, {})
     if (forHome) {
       // Nothing the home has, nothing she turned down, and nothing it would be
       // offered without a zip: only what the zip brings. No year-round fillers.
       return firstList({ ...input, month, existing: forHome.existing, dismissed: [...profile.dismissed_care, ...forHome.exclude], fillers: false })
     }
     return firstList({ ...input, month })
-  }, [profile, homeType, c, exteriorMine, month, forHome])
+  }, [profile, homeType, c, month, forHome])
 
-  const rows = list.rows.filter((r) => !(r.entry.key in removed))
+  const allRows = [...list.rows]
+  for (const x of list.leftOff) {
+    if (!unlocked(x.reason)) continue
+    for (const r of x.rows) if (!allRows.some((a) => a.entry.key === r.entry.key)) allRows.push(r)
+  }
+  const rows = allRows.filter((r) => !(r.entry.key in removed))
   const isChecked = (r: FirstListRow) => {
     const a = answers[r.entry.key]
     if (a === "no") return false
@@ -749,9 +765,9 @@ function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest,
     setNote(null)
 
     // Her answers and corrections, saved with the home.
-    const facts: CareFacts = { ...answerFacts(list.rows) }
+    const facts: CareFacts = { ...answerFacts(allRows) }
     const dismissed: string[] = []
-    for (const r of list.rows) {
+    for (const r of allRows) {
       const why = removed[r.entry.key]
       if (why === "building") { facts.building_handles_exterior = true; facts.building_handles_pests = true }
       if (why === "none") { if (r.entry.fact) facts[r.entry.fact] = false; else dismissed.push(r.entry.key) }
@@ -819,7 +835,7 @@ function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest,
       ) : (
         <ul className="divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }} data-testid="first-list">
           {rows.map((r) => (
-            <ListRow key={r.entry.key} row={r} checked={isChecked(r)} answer={answers[r.entry.key] ?? null}
+            <ListRow key={r.entry.key} row={r} checked={isChecked(r)} answer={answers[r.entry.key] ?? null} fresh={justAdded.includes(r.entry.key)}
               onToggle={() => setLs((x) => ({ ...x, checked: { ...x.checked, [r.entry.key]: !isChecked(r) } }))}
               onAnswer={(a) => setLs((x) => {
                 const nextChecked = { ...x.checked }
@@ -832,16 +848,28 @@ function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest,
         </ul>
       )}
 
-      {!forHome && list.leftOff.length > 0 && (
+      {!forHome && list.leftOff.filter((x) => unlocked(x.reason)).map((x) => (
+        <div key={x.reason} role="status" data-testid="left-off-added"
+          className="mt-4 flex items-center gap-3 rounded-2xl border bg-[var(--hh-surface)] px-5 py-2 text-[0.9375rem]" style={{ borderColor: "var(--hh-line)" }}>
+          <CheckIcon className="size-4 shrink-0" style={{ color: "var(--hh-teal)" }} aria-hidden />
+          <span className="min-w-0 flex-1" style={{ color: "var(--hh-ink)" }}>{x.added}</span>
+          <button type="button" className="min-h-11 shrink-0 font-bold" style={{ color: "var(--hh-teal)" }}
+            onClick={() => changeLeftOff(x.reason, false)}>
+            Undo
+          </button>
+        </div>
+      ))}
+
+      {!forHome && list.leftOff.some((x) => !unlocked(x.reason)) && (
         <div className="mt-4 rounded-2xl px-5 py-4" style={{ background: "var(--hh-gold-soft)" }} data-testid="not-on-your-list">
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em]" style={{ color: "var(--hh-gold-ink)" }}>Not on your list</p>
           <ul className="space-y-2">
-            {list.leftOff.map((x) => (
+            {list.leftOff.filter((x) => !unlocked(x.reason)).map((x) => (
               <li key={x.reason} className="flex items-start gap-3 text-[0.9375rem]">
                 <span className="min-w-0 flex-1" style={{ color: "var(--hh-gold-ink)" }}>{x.label}</span>
                 <button type="button" className="min-h-11 -my-3 shrink-0 font-bold" style={{ color: "var(--hh-gold-ink)" }}
-                  onClick={() => changeLeftOff(x.reason)}>
-                  Change
+                  onClick={() => changeLeftOff(x.reason, true)}>
+                  {x.action}
                 </button>
               </li>
             ))}
@@ -861,14 +889,18 @@ function ListStep({ profile, draftProfile, saved, onChange, onAddZip, onRequest,
     </Shell>
   )
 
-  function changeLeftOff(reason: LeftOffReason) {
-    if (reason === "freeze_free") setLs((x) => ({ ...x, corrections: { ...x.corrections, freeze: true } }))
-    else setLs((x) => ({ ...x, exteriorMine: true }))
+  function changeLeftOff(reason: LeftOffReason, mine: boolean) {
+    if (reason === "freeze_free") setLs((x) => ({ ...x, corrections: { ...x.corrections, freeze: mine ? true : null } }))
+    else setLs((x) => ({ ...x, exteriorMine: mine }))
+    const keys = list.leftOff.find((x) => x.reason === reason)?.rows.map((r) => r.entry.key) ?? []
+    setJustAdded(mine ? keys : [])
   }
 }
 
-function ListRow({ row, checked, answer, onToggle, onAnswer, onRemove }: {
+function ListRow({ row, checked, answer, fresh = false, onToggle, onAnswer, onRemove }: {
   row: FirstListRow
+  /** Just joined from "Not on your list": tinted briefly so she sees where it went. */
+  fresh?: boolean
   checked: boolean
   answer: Answer | null
   onToggle: () => void
@@ -879,7 +911,8 @@ function ListRow({ row, checked, answer, onToggle, onAnswer, onRemove }: {
   const essential = e.priorityTier === "essential"
   const locked = answer === "no"
   return (
-    <li className="flex gap-4 px-5 py-5" data-testid="first-list-row">
+    <li className={cn("flex gap-4 px-5 py-5 transition-colors duration-700 motion-reduce:transition-none", fresh && "bg-[var(--hh-teal-wash)]")}
+      data-testid="first-list-row" data-fresh={fresh || undefined}>
       <button type="button" role="checkbox" aria-checked={checked} aria-label={`Add ${e.title}`} disabled={locked} onClick={onToggle}
         className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border-2 hit-44", checked ? "border-transparent" : "border-[var(--hh-sub)]")}
         style={checked ? { background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" } : undefined}>
