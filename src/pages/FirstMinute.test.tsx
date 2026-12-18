@@ -229,14 +229,66 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull()
   })
 
-  it("'Change' on winterizing puts it back as her answer, saved with Add", async () => {
+  it("'It does freeze' on winterizing puts it back as her answer, saved with Add", async () => {
     await toList(/Condo/)
     const box = screen.getByTestId("not-on-your-list")
-    fireEvent.click(within(box).getAllByRole("button", { name: "Change" })[0])
+    fireEvent.click(within(box).getByRole("button", { name: "It does freeze" }))
     expect(screen.getByTestId("not-on-your-list")).not.toHaveTextContent("Winterizing")
     tap("Add 1 task")
     await screen.findByText("HOME")
     expect(svc.commit.mock.calls[0][0].patch).toMatchObject({ freeze_risk: true, climate_source: "owner" })
+  })
+
+  // B3, Sonia's usability test (2026-12-14): "when I clicked change, it like
+  // disappeared." Change rebuilt the list under the two-question cap, so
+  // gutters took the top and a row she had ANSWERED vanished, with her pick.
+  // Barb approved the fix mock (gutters-change/, phones 3 and 4) 2026-12-18.
+  describe("'It’s my job' on roof and gutters (B3, Sonia 2026-12-14)", () => {
+    it("the button says what it does: 'It’s my job', not 'Change'", async () => {
+      await toList(/Condo/)
+      const box = screen.getByTestId("not-on-your-list")
+      expect(within(box).getByRole("button", { name: "It’s my job" })).toBeVisible()
+      expect(within(box).queryByRole("button", { name: "Change" })).toBeNull()
+    })
+
+    it("keeps every row she has, answers and picks included, and adds gutters at the END", async () => {
+      await toList(/Condo/)
+      const before = rowTitles()
+      fireEvent.click(within(rows()[2]).getByRole("radio", { name: "Yes" }))
+      expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      const after = rowTitles()
+      expect(after.slice(0, before.length)).toEqual(before)
+      expect(after).toEqual([...before, "Clean the gutters"])
+      expect(within(rows()[2]).getByRole("radio", { name: "Yes" })).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
+      // Tinted on arrival so she sees where it went.
+      expect(rows()[3]).toHaveAttribute("data-fresh", "true")
+    })
+
+    it("the gold line becomes 'Added gutters to your list.' with Undo, which puts it all back", async () => {
+      await toList(/Condo/)
+      const before = rowTitles()
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      expect(screen.getByTestId("not-on-your-list")).not.toHaveTextContent("Roof and gutters")
+      const added = screen.getByTestId("left-off-added")
+      expect(added).toHaveTextContent("Added gutters to your list.")
+      fireEvent.click(within(added).getByRole("button", { name: "Undo" }))
+      expect(rowTitles()).toEqual(before)
+      expect(screen.queryByTestId("left-off-added")).toBeNull()
+      expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job in a condo.")
+    })
+
+    it("saves gutters as hers with Add, along with the answer on the gutters row", async () => {
+      await toList(/Condo/)
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      fireEvent.click(within(rows()[3]).getByRole("radio", { name: "Yes" }))
+      tap("Add 2 tasks")
+      await screen.findByText("HOME")
+      const [input] = svc.commit.mock.calls[0]
+      expect(input.patch.care_facts).toMatchObject({ building_handles_exterior: false, has_gutters: true })
+      expect(input.tasks.map((t: { key: string }) => t.key)).toEqual(["home.alarm_test", "home.gutters"])
+    })
   })
 
   it("the count says what is picked and never claims anything was added (owner, 2026-11-20)", async () => {

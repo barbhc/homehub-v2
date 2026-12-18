@@ -38,6 +38,10 @@ describe("the mock's worked examples", () => {
     expect(asks(l)).toEqual([false, true, true])
     expect(l.rows[0].checked).toBe(true)
     expect(l.leftOff.map((x) => x.label)).toEqual(["Winterizing: it rarely freezes here.", "Roof and gutters: usually the building’s job in a condo."])
+    // B3 (Sonia, 2026-12-14): each left-off default carries the rows it took
+    // off, so "It's my job" ADDS them instead of rebuilding the list.
+    expect(l.leftOff.map((x) => x.rows.map((r) => r.entry.key))).toEqual([[], ["home.gutters"]]) // a condo has no outdoor taps to winterize
+    expect(l.leftOff[1].rows[0].question?.text).toBe("Does your home have gutters?")
     expect(l.rows.map((r) => r.reason)).toEqual(["The clocks changed this month. Test them together.", "Heating season starts here this month.", "High earthquake risk in this county."])
     expect(l.rows.map((r) => r.question?.text ?? null)).toEqual([null, "Do you have a furnace or central air?", "Is there a water heater in your unit?"])
   })
