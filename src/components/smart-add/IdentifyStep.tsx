@@ -68,6 +68,11 @@ type IdentifyStepProps = {
   onModeChange: (mode: IdentifyMode) => void
   onDataChange: (data: IdentifyData) => void
   onConfirm: () => void
+  /** Appliance lane only: save the item and end at its page, skipping the
+   *  manual step (Sonia, 2026-12-14; Barb picked option A1, 2026-12-17).
+   *  Absent = no button, so a caller that has not wired it never shows a
+   *  button that does nothing. */
+  onSaveWithoutManual?: () => void
   isCreating: boolean
   error: string | null
   onRetry?: () => void
@@ -115,6 +120,7 @@ export function IdentifyStep({
   onModeChange,
   onDataChange,
   onConfirm,
+  onSaveWithoutManual,
   isCreating,
   error,
   onRetry,
@@ -1203,6 +1209,26 @@ export function IdentifyStep({
         <p id="identify-missing" className="-mt-4 text-right text-sm text-muted-foreground">
           {missingHint}
         </p>
+      )}
+      {/* Sonia (2026-12-14) had no manual for her stove and nothing was saved
+          until she found one; Back dropped the item. This saves the same item
+          "Add the manual" would and ends at its page. Barb (2026-12-17): it
+          must read as a real button, not background text — option A1, a
+          full-width outlined button under the main row. */}
+      {mode === "appliance" && onSaveWithoutManual && (
+        <div className="-mt-2 space-y-2">
+          <Button
+            variant="outline"
+            onClick={onSaveWithoutManual}
+            disabled={!isValid || isCreating}
+            className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
+          >
+            Save without a manual
+          </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            You can add the manual later from its page.
+          </p>
+        </div>
       )}
     </div>
   )
