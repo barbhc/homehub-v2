@@ -92,7 +92,7 @@ export const SCENARIOS: { id: string; note: string; render: () => ReactNode }[] 
     note: "Appliance lane, untouched. The screen must not change as you type — no lookup lives here any more.",
     render: () => (
       <PageContainer>
-        <IdentifyStep mode="appliance" data={blankIdentify} onDataChange={noop} onModeChange={noop} onConfirm={noop} isCreating={false} error={null} />
+        <IdentifyStep mode="appliance" data={blankIdentify} onDataChange={noop} onModeChange={noop} onConfirm={noop} onSaveWithoutManual={noop} isCreating={false} error={null} />
       </PageContainer>
     ),
   },
@@ -103,7 +103,7 @@ export const SCENARIOS: { id: string; note: string; render: () => ReactNode }[] 
       <PageContainer>
         <IdentifyStep mode="appliance"
           data={{ ...blankIdentify, brand: "Fisher & Paykel", model: "DD24DAX9", name: "Fisher & Paykel DD24DAX9" }}
-          onDataChange={noop} onModeChange={noop} onConfirm={noop} isCreating={false} error={null} />
+          onDataChange={noop} onModeChange={noop} onConfirm={noop} onSaveWithoutManual={noop} isCreating={false} error={null} />
       </PageContainer>
     ),
   },

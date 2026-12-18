@@ -81,7 +81,8 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
 
 "What are you adding?"
 
-- **Appliance or device** — has a brand & model; leads to a manual.
+- **Appliance or device** — has a brand & model; leads to a manual, unless
+  the homeowner chooses **Save without a manual** (Screen 2, below).
 - **Everything else** — a name is enough; **no manual step at all**.
 - The chooser is a **state, not a route**, which is why Back exists on the next
   screen and why removing it would strand anyone who picked the wrong lane. — HH-110
@@ -182,6 +183,19 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   of its cards; HH-114's suggestions-never-auto-applied rule moves to the item
   page below, and HH-138's vocabulary rule retires with the card it governed.
   — owner, 2026-08-27 (round 18)
+
+- **"Save without a manual" saves the item and ends at its page.** A
+  full-width outlined button under the Back / "Add the manual" row, with the
+  line "You can add the manual later from its page." It saves exactly what
+  "Add the manual" saves (same item, same photo, same lookup; a Back from the
+  manual step re-identifies the same item, never a second one) and goes to
+  `/items/:id` with no manual step. Same disabled rule as "Add the manual".
+  SUPERSEDES "an appliance always goes on to its manual" (the appliance lane's
+  only way forward used to be the manual step, so an appliance with no manual
+  at hand could not be saved at all, and Back dropped what was typed or
+  scanned). — Sonia's usability test, 2026-12-14 ("I don't have the manual");
+  Barb picked option A, then style A1 (outlined, so it reads as a button, not
+  background text), 2026-12-17. Mock: project files `save-without-manual/`.
 
 ## Screen 2 — Simple lane
 
@@ -825,6 +839,7 @@ and where they differ, the amended line governs:
 | `e2e/emu/smart-add.spec.ts`, the wizard hand-off | More than ONE enqueue per add with a manual, counted only after the item page has finished loading (HH-159) | live |
 | `src/pages/item-detail/useItemDetailLoad.test.ts` | A stall treated as a failure, a late success that does not win, or a refetch that swaps the page for the skeleton (HH-160) | live |
 | `src/pages/SmartAddItem.test.tsx` + `src/components/smart-add/identifyWrite.test.ts` | Back → "Add the manual" again creating a second item; the appliance lane's hidden "Brand Model" reaching the name as typed (HH-130, HH-112) | live |
+| `src/pages/SmartAddItem.test.tsx`, "Save without a manual" + `IdentifyStep` tests | The button missing from the appliance lane or shown in the simple lane, a save that reaches the manual step, or a second item after Add the manual → Back → Save without a manual (Sonia, 2026-12-14) | live |
 | `e2e/emu/smart-add.spec.ts`, Back from the manual step | More than one item — in Firestore or on the Items list — after Add the manual → Back → Add the manual (HH-130) | live |
 | `src/modules/inventory/services/postCreateLookup.test.ts`, "as it is now" | A lookup landing on an item renamed, re-categorised or re-identified while it ran (HH-125, HH-130) | live |
 | `src/modules/knowledge/services/manualDedupe.test.ts` | A re-upload of the same PDF — at a new path, as every upload is — minting a second record (HH-154) | live |
