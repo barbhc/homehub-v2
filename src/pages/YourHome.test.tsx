@@ -156,7 +156,7 @@ describe("Your home — one page for the house", () => {
     }, error: null })
     renderPage()
     const rows = await screen.findAllByTestId("basics-row")
-    expect(rows.map((r) => r.textContent)).toEqual(["Home typeCondo", "Own or rentOwn", "Zip94110"])
+    expect(rows.map((r) => r.textContent)).toEqual(["Home typeA unit in a building", "Own or rentOwn", "Zip94110"])
     expect(screen.getByText("San Francisco County. Mild, rarely freezes.")).toBeTruthy()
   })
 

@@ -32,7 +32,7 @@ export type WhyNot = "building" | "none" | "recent" | "not_for_me"
 /** What the steps would have written to the home doc, had there been one. */
 export type DraftProfile = Pick<
   HomeProfileUpsert,
-  "zip" | "climate" | "freeze_risk" | "climate_source" | "area" | "home_type" | "completed_at" | "care_facts" | "dismissed_care"
+  "zip" | "climate" | "freeze_risk" | "climate_source" | "area" | "home_type" | "ownership" | "completed_at" | "care_facts" | "dismissed_care"
 >
 
 /** The list screen's choices, so a reload shows the list exactly as it was left. */
@@ -77,6 +77,7 @@ const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.i
 const STEPS: readonly Step[] = ["zip", "area", "list", "addzip"]
 const HOME_TYPES: readonly HomeType[] = ["house", "condo", "townhouse", "apartment", "other"]
 const CLIMATES: readonly Climate[] = ["mild", "moderate", "cold", "hot"]
+const OWNERSHIPS = ["own", "rent"] as const
 const SOURCES: readonly ClimateSource[] = ["zip", "owner"]
 const ANSWERS: readonly Answer[] = ["yes", "no", "unsure"]
 const WHY: readonly (WhyNot | "skip")[] = ["building", "none", "recent", "not_for_me", "skip"]
@@ -131,6 +132,8 @@ export function parseProfile(x: unknown): DraftProfile {
   if (x.area !== undefined) p.area = toArea(x.area)
   const type = oneOf(HOME_TYPES, x.home_type)
   if (type) p.home_type = type
+  const own = oneOf(OWNERSHIPS, x.ownership)
+  if (own) p.ownership = own
   if (typeof x.completed_at === "string" && !Number.isNaN(Date.parse(x.completed_at))) p.completed_at = x.completed_at
   if (x.care_facts !== undefined) p.care_facts = parseFacts(x.care_facts)
   if (Array.isArray(x.dismissed_care)) p.dismissed_care = x.dismissed_care.filter((k): k is string => typeof k === "string")

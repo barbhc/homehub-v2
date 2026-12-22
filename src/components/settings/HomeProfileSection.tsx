@@ -47,16 +47,17 @@ import {
   type WinterizingTask,
 } from "@/modules/care"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { HOME_TYPE_OPTIONS, HOME_TYPE_WORDS } from "@/modules/home/components/onboardingOptions"
 
 type Props = {
   homeId: string
 }
 
+// Setup's words (home-type-question mock, 2026-12-22). "apartment" is no
+// longer offered (a unit in a building is "condo", with no own-or-rent
+// implied); a home already stored as apartment still shows its value.
 const HOME_TYPES: { value: HomeType; label: string }[] = [
-  { value: "house", label: "House" },
-  { value: "condo", label: "Condo" },
-  { value: "townhouse", label: "Townhouse" },
-  { value: "apartment", label: "Apartment" },
+  ...HOME_TYPE_OPTIONS.map(({ value, label }) => ({ value, label })),
   { value: "other", label: "Other" },
 ]
 
@@ -447,7 +448,7 @@ export function HomeProfileSection({ homeId }: Props) {
                   <SelectValue placeholder="Select…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {HOME_TYPES.map((opt) => (
+                  {[...HOME_TYPES, ...(homeType === "apartment" ? [{ value: "apartment" as const, label: HOME_TYPE_WORDS.apartment }] : [])].map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
                       {opt.label}
                     </SelectItem>

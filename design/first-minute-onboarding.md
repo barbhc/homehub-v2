@@ -33,7 +33,7 @@ useful thing about *her* home in under a minute, with almost nothing typed.
 |---|---|---|---|
 | 0 | Sign in (unchanged) | | |
 | 1 | **What's your zip code?** | 5 digits, Continue. Or Skip for now. | The invite-code field moves here when the growth gate is on. The home is created on Continue or Skip, named "My home" (D1a), renamable from the switcher. |
-| 2 | **What your area means for upkeep** | Home type (one tap). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. |
+| 2 | **What your area means for upkeep** | "What's your home like?" (one tap: A house / Shares a wall, own front door / A unit in a building). Then, optional: Own / Rent, and for a shared building or wall "Who looks after the roof and outside?" (Me / Shared with the other owners / The building, HOA or landlord / Not sure). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. Own or rent is saved only when tapped, never implied by the type. SUPERSEDES House / Condo ("Owned unit") / Townhouse / Apartment ("Rented unit") and the type → own-or-rent default (seventeen fixes, 2026-11-25): a rented condo was saved as owned, and a TIC fit nothing. — Sonia 2026-12-14; Barb 2026-12-19/22, mock `home-type-question/`. A unit is stored as `condo`; Me or Shared → `building_handles_exterior: false`, the building → `true`, Not sure → the default. |
 | 3 | **Worth doing this month** | Answer at most two Yes/No questions, × anything unwanted, Add. Or Not now. | Two or three rows. Nothing is saved until Add. |
 | 4 | **Home** | | Her tasks under This week, then "Get the exact schedule · Snap a label". |
 

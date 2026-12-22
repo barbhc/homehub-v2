@@ -164,12 +164,14 @@ export interface LeftOff {
 
 const LEFT_OFF_ORDER: LeftOffReason[] = ["freeze_free", "building_handles_exterior"]
 const FREEZE_FREE: Omit<LeftOff, "rows"> = { reason: "freeze_free", label: "Winterizing: it rarely freezes here.", action: "It does freeze", added: "Got it: pipes can freeze here." }
-const exteriorLeftOff = (i: FirstListInput): Omit<LeftOff, "rows"> => ({
+const EXTERIOR_LEFT_OFF: Omit<LeftOff, "rows"> = {
   reason: "building_handles_exterior",
-  label: `Roof and gutters: usually the building’s job in ${i.homeType === "apartment" ? "an apartment" : "a condo"}.`,
+  // "in a condo" stopped fitting when a unit in a building became one choice
+  // (condo, apartment, TIC, co-op): it names the default, not the type.
+  label: "Roof and gutters: usually the building’s job.",
   action: "It’s my job",
   added: "Added gutters to your list.",
-})
+}
 
 export interface FirstList {
   rows: FirstListRow[]
@@ -260,7 +262,7 @@ export function firstList(input: FirstListInput): FirstList {
       const fact = factOf(entry)
       if (t.timely && !(fact && input.facts[fact] === false)) {
         if (entry.area === "freeze") leaveOff(FREEZE_FREE, rowOf(s, entry, t))
-        else leaveOff(exteriorLeftOff(input), rowOf(s, entry, t))
+        else leaveOff(EXTERIOR_LEFT_OFF, rowOf(s, entry, t))
       }
       continue
     }
