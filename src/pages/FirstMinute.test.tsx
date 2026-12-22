@@ -169,12 +169,84 @@ describe("step 2 — what your area means", () => {
   })
 })
 
+// Sonia's usability test (2026-12-14) and Barb (2026-12-19, who lives in a
+// TIC): "Condo" meant owned and "Apartment" meant rented, and a TIC was
+// neither. Mock: home-type-question/ (approved 2026-12-22).
+describe("step 2 — what's your home like (home-type-question mock)", () => {
+  const radios = (group: string) => within(screen.getByRole("radiogroup", { name: group })).getAllByRole("radio").map((r) => r.textContent)
+
+  it("asks about the building, never who owns it", () => {
+    atArea(SF)
+    expect(screen.getByText("A zip can't tell us this. What's your home like?")).toBeInTheDocument()
+    expect(radios("Home type")).toEqual([
+      "A houseNo shared walls", "Shares a wall, own front doorTownhouse, duplex, row house", "A unit in a buildingCondo, apartment, TIC, co-op",
+    ])
+    // Nothing more until a type is picked.
+    expect(screen.queryByTestId("home-follow-ups")).toBeNull()
+  })
+
+  it("a unit in a building asks own-or-rent and who looks after the roof; a house only own-or-rent", () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    expect(radios("Do you own it or rent it?")).toEqual(["Own", "Rent"])
+    expect(radios("Who looks after the roof and outside?")).toEqual(["Me", "Shared with the other owners", "The building, HOA or landlord", "Not sure"])
+    fireEvent.click(screen.getByRole("radio", { name: /A house/ }))
+    expect(screen.getByRole("radiogroup", { name: "Do you own it or rent it?" })).toBeVisible()
+    expect(screen.queryByRole("radiogroup", { name: "Who looks after the roof and outside?" })).toBeNull()
+  })
+
+  it("both follow-ups are optional: See this month needs only the type, and saves no own-or-rent", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    const p = loadDraft()!.profile
+    expect(p.home_type).toBe("condo")
+    expect(p).not.toHaveProperty("ownership")
+    expect(p.care_facts?.building_handles_exterior).toBeUndefined()
+    // Not answered: today's default, said in the gold box.
+    expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job.")
+  })
+
+  it("Sonia: a unit, Rent, the building handles the outside: saved as she said, and no gold box about the roof", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    fireEvent.click(screen.getByRole("radio", { name: "Rent" }))
+    fireEvent.click(screen.getByRole("radio", { name: "The building, HOA or landlord" }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    expect(loadDraft()!.profile).toMatchObject({ home_type: "condo", ownership: "rent", care_facts: { building_handles_exterior: true } })
+    expect(screen.queryByText(/Roof and gutters/)).toBeNull()
+  })
+
+  it("Barb's TIC: a unit, Own, shared with the other owners: the roof work is hers to see", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    fireEvent.click(screen.getByRole("radio", { name: "Own" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Shared with the other owners" }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    expect(loadDraft()!.profile).toMatchObject({ ownership: "own", care_facts: { building_handles_exterior: false } })
+    expect(screen.queryByText(/Roof and gutters/)).toBeNull()
+  })
+
+  it("tapping a picked chip again clears it", () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A house/ }))
+    const own = screen.getByRole("radio", { name: "Own" })
+    fireEvent.click(own)
+    expect(own).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(own)
+    expect(own).toHaveAttribute("aria-checked", "false")
+  })
+})
+
 describe("step 3 — worth doing this month (condo, 94110, November)", () => {
   beforeEach(() => { atArea(SF) })
 
   it("the mock's rows and questions; 7: three rows, two questions; no explanation lines (owner, 2026-11-20)", async () => {
     await toList(/Condo/)
-    expect(screen.getByText("November · Condo · 94110")).toBeInTheDocument()
+    expect(screen.getByText("November · Unit · 94110")).toBeInTheDocument()
     expect(rowTitles()).toEqual(["Test the smoke alarms", "Replace the air filter", "Check the water heater's quake straps"])
     expect(screen.queryByText("The clocks changed this month. Test them together.")).not.toBeInTheDocument()
     expect(screen.getByText("Is there a water heater in your unit?")).toBeInTheDocument()
@@ -199,7 +271,7 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
     expect(rowTitles().join()).not.toMatch(/outdoor taps|winteri/i)
     const box = screen.getByTestId("not-on-your-list")
     expect(box).toHaveTextContent("Winterizing: it rarely freezes here.")
-    expect(box).toHaveTextContent("Roof and gutters: usually the building’s job in a condo.")
+    expect(box).toHaveTextContent("Roof and gutters: usually the building’s job.")
   })
 
   it("8: nothing is saved before Add or Not now", async () => {
@@ -276,7 +348,7 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
       fireEvent.click(within(added).getByRole("button", { name: "Undo" }))
       expect(rowTitles()).toEqual(before)
       expect(screen.queryByTestId("left-off-added")).toBeNull()
-      expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job in a condo.")
+      expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job.")
     })
 
     it("saves gutters as hers with Add, along with the answer on the gutters row", async () => {
@@ -539,7 +611,7 @@ describe("the skip path (Version E)", () => {
 describe("the house in Minneapolis", () => {
   it("outdoor taps 'if not done yet', and the filter question for a furnace", async () => {
     atArea(MN)
-    await toList(/House/)
+    await toList(/A house/)
     // The air filter is Essential (seventeen fixes), so it ranks ahead of the taps.
     expect(rowTitles()).toEqual(["Test the smoke alarms", "Replace the air filter", "Shut off and drain the outdoor taps"])
     expect(screen.getByText("Any outdoor taps or hose bibs?")).toBeInTheDocument()

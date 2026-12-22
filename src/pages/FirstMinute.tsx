@@ -28,7 +28,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { KeepListSheet, type KeepSheetView } from "@/components/onboarding/KeepListSheet"
 import { APPLE_REDIRECT_ERROR_EVENT, takeAppleRedirectError, useAuth } from "@/modules/auth"
 import { useCurrentHome } from "@/modules/home"
-import type { HomeProfile, HomeType, Climate } from "@/modules/home/services/homeProfileService"
+import type { HomeProfile, HomeType, Climate, Ownership } from "@/modules/home/services/homeProfileService"
 import { lookupZipArea, toHomeArea, type ZipLookup } from "@/modules/home/services/zipAreaService"
 import {
   EMPTY_DRAFT, clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
@@ -37,7 +37,10 @@ import {
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
 import { reportFirstMinute } from "@/modules/home/services/firstMinuteTelemetry"
 import { OnboardingSteps, OptionRow } from "@/modules/home/components/onboardingParts"
-import { CLIMATE_OPTIONS, HOME_TYPE_OPTIONS, buildingHandlesByDefault, freezeRiskFor } from "@/modules/home/components/onboardingOptions"
+import {
+  CLIMATE_OPTIONS, EXTERIOR_OPTIONS, HOME_TYPE_OPTIONS, OWNERSHIP_OPTIONS, asksAboutExterior, buildingHandlesByDefault, exteriorFact, freezeRiskFor,
+  type ExteriorCare,
+} from "@/modules/home/components/onboardingOptions"
 import { FactRow, HAZARD_TITLE } from "@/modules/home/components/areaFacts"
 import { firstDueDates, firstList, type FirstListRow, type LeftOffReason } from "../../shared/care/firstList"
 import { coldestNightF, type ZipArea } from "../../shared/area/zipArea"
@@ -48,7 +51,8 @@ import { listInput, NO_CORRECTIONS, type Corrections } from "@/lib/firstListInpu
 import { cn } from "@/lib/utils"
 
 const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-const TYPE_WORD: Record<HomeType, string> = { house: "House", condo: "Condo", townhouse: "Townhouse", apartment: "Apartment", other: "Home" }
+// The list's eyebrow: "Condo" stopped fitting once a unit in a building covered TICs and co-ops.
+const TYPE_WORD: Record<HomeType, string> = { house: "House", condo: "Unit", townhouse: "Townhouse", apartment: "Unit", other: "Home" }
 const CADENCE: Record<string, string> = { weekly: "Weekly", monthly: "Monthly", quarterly: "Every 3 months", semiannual: "Twice a year", annual: "Yearly" }
 const H1 = "text-[1.75rem] leading-[2.125rem] font-display font-bold tracking-[-0.01em]"
 
@@ -59,7 +63,7 @@ const theseTasks = (n: number) => (n === 1 ? "this task" : `these ${n} tasks`)
 /** The draft's fields read as a profile, for the steps and the list maths that take one. */
 function asProfile(p: DraftProfile): HomeProfile {
   return {
-    home_id: "", task_level: null, task_level_hidden: 0, home_type: p.home_type ?? null, ownership: null, ownership_duration: null,
+    home_id: "", task_level: null, task_level_hidden: 0, home_type: p.home_type ?? null, ownership: p.ownership ?? null, ownership_duration: null,
     top_concerns: [], preferred_mode: "unset", climate: p.climate ?? null, freeze_risk: p.freeze_risk ?? null, zip: p.zip ?? null,
     area: p.area ?? null, climate_source: p.climate_source ?? null, care_facts: p.care_facts ?? {}, dismissed_care: p.dismissed_care ?? [],
     winterizing_offer_answered_at: null, refresh_answered_month: null, completed_at: p.completed_at ?? null, created_at: "", updated_at: "",
@@ -546,6 +550,10 @@ function areaFacts(profile: HomeProfile) {
 function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; onSaved: (patch: DraftProfile) => void; askType?: boolean }) {
   const area = profile.area
   const [homeType, setHomeType] = useState<HomeType | null>(profile.home_type)
+  // Both optional, both saved only when tapped (home-type-question mock,
+  // Barb 2026-12-22): own or rent is never implied by the type any more.
+  const [ownership, setOwnership] = useState<Ownership | null>(null)
+  const [exterior, setExterior] = useState<ExteriorCare | null>(null)
   const [c, setC] = useState<Corrections>({ freeze: null, hazardsOff: [] })
 
   const derivedFreeze = profile.freeze_risk
@@ -557,8 +565,11 @@ function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; 
     const freezeChanged = c.freeze !== null && c.freeze !== derivedFreeze
     if (freezeChanged) track("area_fact_corrected", { fact: "freeze" })
     for (const h of c.hazardsOff) track("area_fact_corrected", { fact: h })
+    const roof = asksAboutExterior(homeType) ? exteriorFact(exterior) : undefined
     onSaved({
       home_type: homeType,
+      ...(ownership ? { ownership } : {}),
+      ...(roof !== undefined ? { care_facts: { ...profile.care_facts, building_handles_exterior: roof } } : {}),
       ...(freezeChanged ? { freeze_risk: c.freeze, climate_source: "owner" as const } : {}),
       ...(area && c.hazardsOff.length
         ? { area: { ...area, hazards: area.hazards.filter((h) => !c.hazardsOff.includes(h)), hazardsCorrected: [...new Set([...area.hazardsCorrected, ...c.hazardsOff])] } }
@@ -611,18 +622,54 @@ function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; 
       )}
       {askType && (
         <>
-          {!area && <h1 className={cn(H1, "mb-6")}>What kind of home?</h1>}
-          {area && <p className="mb-3 font-medium">A zip can&apos;t tell us this. What kind of home?</p>}
+          {!area && <h1 className={cn(H1, "mb-6")}>What&apos;s your home like?</h1>}
+          {area && <p className="mb-3 font-medium">A zip can&apos;t tell us this. What&apos;s your home like?</p>}
           <div className="mb-8 space-y-2" role="radiogroup" aria-label="Home type">
             {HOME_TYPE_OPTIONS.map((o) => (
               <OptionRow key={o.value} role="radio" selected={homeType === o.value} ariaChecked={homeType === o.value}
-                onClick={() => setHomeType(o.value)} label={o.label} hint={o.hint} />
+                onClick={() => { setHomeType(o.value); if (!asksAboutExterior(o.value)) setExterior(null) }} label={o.label} hint={o.hint} />
             ))}
           </div>
+          {homeType && (
+            <div className="-mt-2 mb-8 space-y-6" data-testid="home-follow-ups">
+              <ChipQuestion label="Do you own it or rent it?" options={OWNERSHIP_OPTIONS} value={ownership}
+                onPick={(v) => setOwnership((x) => (x === v ? null : v))} />
+              {asksAboutExterior(homeType) && (
+                <ChipQuestion label="Who looks after the roof and outside?"
+                  hint="Optional. It decides whether gutters and roof checks are yours."
+                  options={EXTERIOR_OPTIONS} value={exterior} onPick={(v) => setExterior((x) => (x === v ? null : v))} />
+              )}
+            </div>
+          )}
         </>
       )}
       <Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>
     </Shell>
+  )
+}
+
+/** One optional question answered with chips; tapping the picked chip again clears it. */
+function ChipQuestion<T extends string>({ label, hint, options, value, onPick }: {
+  label: string
+  hint?: string
+  options: { value: T; label: string }[]
+  value: T | null
+  onPick: (v: T) => void
+}) {
+  return (
+    <div>
+      <p className={cn("font-medium", hint ? "mb-1" : "mb-3")}>{label}</p>
+      {hint && <p className="mb-3 text-sm text-muted-foreground">{hint}</p>}
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
+          <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onPick(o.value)}
+            className={cn("min-h-11 rounded-full border px-5 font-medium", value === o.value ? "border-[var(--hh-teal)]" : "border-[var(--hh-line2)]")}
+            style={value === o.value ? { background: "var(--hh-teal-wash)", color: "var(--hh-teal)" } : undefined}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
