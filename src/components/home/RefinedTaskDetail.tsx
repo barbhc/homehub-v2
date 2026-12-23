@@ -211,13 +211,16 @@ export function RefinedTaskDetail({
   // ends the page reads as any open task, due the date the lists show (the
   // later of its due date and the snooze's end).
   const today = localToday()
-  const snoozedUntil = detail && isSnoozedAway(detail, today) ? detail.snoozedUntil : null
+  const snoozedUntil = detail && !done && isSnoozedAway(detail, today) ? detail.snoozedUntil : null
   const dueDate = detail ? (asListedToday(detail, today)?.dueDate ?? detail.dueDate) : ""
   // The strip used to read "Next: Sep 2" for a monthly task — precision the
   // schedule doesn't have. A window says what is true; a real deadline keeps
   // its date. See design/due-windows.md.
   const headerWhen = (() => {
     if (!detail) return ""
+    // Just marked done here: the page still holds the occurrence that was due,
+    // and went on saying "Been a while" over "Done" (pre-launch check B5).
+    if (done) return done.completedOn === today ? "Done today" : `Done ${fmt(done.completedOn)}`
     const st = detail.schedule?.scheduleType ?? null
     const kind = dueKindOf({ title: detail.title, scheduleType: st })
     if (snoozedUntil) return `Snoozed until ${fmt(snoozedUntil)}`
@@ -228,7 +231,7 @@ export function RefinedTaskDetail({
   // The status line's colour (src/lib/taskCard.ts): a real deadline is ink,
   // a passed one clay; a window stays grey.
   const headerTone: WhenTone = (() => {
-    if (!detail) return "plain"
+    if (!detail || done) return "plain"
     const kind = dueKindOf({ title: detail.title, scheduleType: detail.schedule?.scheduleType ?? null })
     if (kind !== "deadline" || snoozedUntil) return "plain"
     return dueDaysFromDate(dueDate) < 0 ? "attention" : "date"
@@ -238,9 +241,15 @@ export function RefinedTaskDetail({
     if (!detail) return ""
     const st = detail.schedule?.scheduleType ?? null
     const kind = dueKindOf({ title: detail.title, scheduleType: st })
-    if (kind === "deadline") return `By ${fmt(dueDate)}`
-    const w = dueWindow(dueDate, st)
-    return `Window: ${shortDate(w.start)} – ${shortDate(w.end)}`
+    // Once done, the window that matters is the next one; none for a task that
+    // doesn't come back.
+    if (done && !done.nextDue) return ""
+    const due = done?.nextDue ?? dueDate
+    if (kind === "deadline") return `By ${fmt(due)}`
+    const w = dueWindow(due, st)
+    // A window that ends in another year says so, as the Done line does.
+    const endYear = w.end.slice(0, 4)
+    return `Window: ${shortDate(w.start)} – ${shortDate(w.end)}${endYear !== today.slice(0, 4) ? `, ${endYear}` : ""}`
   })()
 
   /** Optimistic, with rollback: the result used to be discarded, so a refused

@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { CareNote } from "@/integrations/types"
+import type { MaintenanceTaskFull } from "@/lib/dashboard"
+import { fmtShortDate } from "@/lib/homeWeek"
+import { addDays, localToday } from "../../../shared/dates/calendar"
 import { ComingUp, HeadsUp, HomeLoadNote, InAPinch, NextUp, PinnedNotes } from "./HomeSections"
 
 const wrap = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter>)
@@ -156,6 +159,13 @@ describe("sections that hide when they have nothing to say", () => {
   it("Pinned by you is not rendered when nothing is pinned", () => {
     wrap(<PinnedNotes notes={[note({ content: "Wi-Fi: Maple-5G" })]} />)
     expect(screen.queryByTestId("pinned")).toBeNull()
+  })
+
+  it("the quiet card keeps an acronym's capitals: only the first letter is lowered (B1)", () => {
+    const due = addDays(localToday(), 31)
+    const ahead = { id: "t", title: "Replace HVAC furnace filter", itemName: null, item_id: null, next_due_date: due, priority: "medium" } as unknown as MaintenanceTaskFull
+    wrap(<NextUp homeId="h" tasks={[]} upcoming={[ahead]} completingId={null} onComplete={() => {}} onSnooze={() => {}} />)
+    expect(screen.getByTestId("next-up-quiet")).toHaveTextContent(`Next up: replace HVAC furnace filter, ${fmtShortDate(due)}.`)
   })
 
   it("Coming up is not rendered with nothing after this week", () => {

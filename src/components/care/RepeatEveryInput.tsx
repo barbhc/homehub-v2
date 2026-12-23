@@ -47,6 +47,7 @@ function parseWhole(draft: string, unit: IntervalUnit): number | null {
 export function RepeatEveryInput({
   days,
   onChange,
+  onUsableChange,
   inputProps,
   selectProps,
 }: {
@@ -54,6 +55,14 @@ export function RepeatEveryInput({
   days: number
   /** Called with a new interval in days, only ever a whole number of the chosen unit. */
   onChange: (days: number) => void
+  /**
+   * For a sheet whose Save is beside the box: told whether the box holds a
+   * number it can save. With this, a 0 or a decimal STAYS in the box when it is
+   * left, so the sheet can hold Save and say why. Without it, leaving the box
+   * puts the last good number back, and tapping Save is what leaves it: typing
+   * 0 and saving stored "every 2 weeks" (pre-launch check B9).
+   */
+  onUsableChange?: (usable: boolean) => void
   inputProps?: Pick<InputHTMLAttributes<HTMLInputElement>, "id" | "aria-label" | "className" | "style">
   selectProps?: Pick<SelectHTMLAttributes<HTMLSelectElement>, "className" | "style">
 }) {
@@ -81,6 +90,7 @@ export function RepeatEveryInput({
     const d = n * UNIT_DAYS[u]
     setLastGood(n)
     setCommitted(d)
+    onUsableChange?.(true)
     onChange(d)
   }
 
@@ -95,7 +105,7 @@ export function RepeatEveryInput({
       const n = maxNFor(unit)
       setDraft(String(n))
       commit(n, unit)
-    } else {
+    } else if (!onUsableChange) {
       setDraft(String(lastGood))
     }
   }
@@ -111,6 +121,7 @@ export function RepeatEveryInput({
           setDraft(e.target.value)
           const n = parseWhole(e.target.value, unit)
           if (n !== null) commit(n, unit)
+          else onUsableChange?.(false)
         }}
         ref={inputRef}
         onBlur={(e) => {

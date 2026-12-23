@@ -567,6 +567,47 @@ describe("a slow save (Sonia, 2026-12-14)", () => {
   })
 })
 
+describe("after the save lands, while Home is still loading (pre-launch check B3)", () => {
+  // refresh() reads the homes again and can take seconds on a new account. The
+  // draft used to be cleared BEFORE that wait, so step 1 came back meanwhile.
+  function holdRefresh() {
+    let release: () => void = () => {}
+    svc.refresh.mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
+    return () => release()
+  }
+
+  it("keeps the list and 'Saving your list…' on screen, never step 1, then goes Home", async () => {
+    const release = holdRefresh()
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    await vi.waitFor(() => expect(svc.refresh).toHaveBeenCalledWith("h1"))
+    // Not in the DOM at all, not merely covered by the sheet.
+    expect(screen.queryByText("Where's home?")).toBeNull()
+    expect(screen.getByText("Worth doing this month")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    // The list is saved: a reload from here must not offer it again.
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull()
+    await act(async () => { release() })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
+    expect(svc.commit).toHaveBeenCalledTimes(1)
+  })
+
+  it("Don't add: says it is opening the home while it loads, never step 1", async () => {
+    const release = holdRefresh()
+    svc.commit.mockResolvedValueOnce({ kind: "existing", homeId: "h9", homeName: "SF Condo" })
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    await screen.findByRole("heading", { name: "You already have a home" })
+    await act(async () => { tap("Don’t add") })
+    expect(screen.queryByText("Where's home?")).toBeNull()
+    expect(screen.getByRole("heading", { name: "Opening your home…" })).toBeInTheDocument()
+    await act(async () => { release() })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
+  })
+})
+
 describe("closing the sheet", () => {
   it("closing 'You already have a home' is Don't add: Home, draft cleared", async () => {
     svc.commit.mockResolvedValueOnce({ kind: "existing", homeId: "h9", homeName: "SF Condo" })

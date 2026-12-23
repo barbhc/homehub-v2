@@ -26,6 +26,12 @@ Coming up's month-only tile keeps the due-windows rule (`design/due-windows.md`)
 a window must never be shown as a day it doesn't have. The mock showed "JUL 1";
 the build shows "JUL" for windows.
 
+A new home's forecast (each task's next round) leaves out any task already in
+this week, and the section hides when that leaves nothing: "DEC · Its next round"
+under the same task in Next up read as a repeat (pre-launch check B7, owner
+2026-12-22). A month 12 or more months away says its year beside the item
+("Furnace · 2027").
+
 ## Data
 
 - **Pinned:** one new optional field on `homes/{homeId}/careNotes/{noteId}`:

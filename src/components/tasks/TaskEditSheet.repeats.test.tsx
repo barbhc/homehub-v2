@@ -148,6 +148,40 @@ describe("TaskEditSheet — Repeats", () => {
     expect(setTaskCadence).toHaveBeenCalledWith("h1", "tpl1", "every_n_days", 42, null)
   })
 
+  it("a Custom number of 0 holds Save and says why, even after leaving the box; nothing is swapped in (B9)", async () => {
+    sheet()
+    fireEvent.click(chip("Custom…"))
+    const n = screen.getByLabelText("How many")
+    await waitFor(() => expect(save()).toBeEnabled())
+    for (const bad of ["0", ""]) {
+      fireEvent.change(n, { target: { value: bad } })
+      expect(save()).toBeDisabled()
+      // Tapping Save is what leaves the box: it used to put "2" back and save that.
+      fireEvent.blur(n)
+      expect(n).toHaveValue(bad === "" ? null : 0)
+      expect(save()).toBeDisabled()
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter a whole number, 1 or more.")
+    }
+    fireEvent.click(save())
+    expect(setTaskCadence).not.toHaveBeenCalled()
+
+    fireEvent.change(n, { target: { value: "3" } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("a bad Custom number is forgotten once another rhythm is picked", async () => {
+    sheet()
+    fireEvent.click(chip("Custom…"))
+    fireEvent.change(screen.getByLabelText("How many"), { target: { value: "0" } })
+    expect(save()).toBeDisabled()
+    fireEvent.click(chip("Monthly"))
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(chip("Custom…"))
+    await waitFor(() => expect(save()).toBeEnabled())
+    expect(screen.getByLabelText("How many")).toHaveValue(2)
+  })
+
   it("going back to the stored rhythm puts the date back and turns Save off again", async () => {
     sheet()
     fireEvent.click(chip("Monthly"))

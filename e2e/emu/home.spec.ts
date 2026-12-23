@@ -65,8 +65,7 @@ test.describe("emulator e2e — home feed", () => {
   test("Home renders seeded tasks (the dashboard end-to-end)", async ({ page }) => {
     await page.goto("/home")
     await expect(page).toHaveURL(/\/home/)
-    // A seeded essential is Next up. (Its next round may also show under
-    // Coming up, labelled "Its next round", so the title is read from the card.)
+    // A seeded essential is Next up, read from the task card.
     await expect(page.getByTestId("next-up-title").filter(visible).filter({ hasText: "Replace HVAC furnace filter" })).toBeVisible({ timeout: 20_000 })
     // The page did not crash on the still-shimmed secondary loaders.
     await expect(page.getByText(/Failed to load|Something went wrong/i)).toHaveCount(0)
