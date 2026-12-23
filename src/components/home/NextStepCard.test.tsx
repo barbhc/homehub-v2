@@ -179,7 +179,7 @@ describe("its footer: Add My Exact Models (before-friends B4, D5)", () => {
     tap("Add furnace and 1 task")
     await screen.findByText(/Your furnace is added, but a task couldn't be/)
     tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/items/item-new")
+    expect(screen.getByTestId("landed")).toHaveTextContent(/^\/items\/item-new\/model$/)
   })
 
   it("after an add: the item she just made, never a second one (Codex)", async () => {
@@ -189,7 +189,7 @@ describe("its footer: Add My Exact Models (before-friends B4, D5)", () => {
     tap("Add furnace and 1 task")
     await screen.findByText("Added your furnace with 1 task.")
     tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/items/item-new")
+    expect(screen.getByTestId("landed")).toHaveTextContent(/^\/items\/item-new\/model$/)
     expect(createItemUnit).toHaveBeenCalledTimes(1)
   })
 })

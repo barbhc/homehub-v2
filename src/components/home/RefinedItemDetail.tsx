@@ -2,11 +2,12 @@ import { useMemo, useState } from "react"
 import { InlineError } from "@/components/layout/LoadStates"
 import { NotesSection } from "@/components/notes/NotesSection"
 import { itemSubtitle } from "@/lib/itemSubtitle"
+import { asksForModel, itemModelPath } from "@/lib/itemModel"
 import { Link } from "react-router-dom"
 import {
   ChevronLeftIcon, ChevronRightIcon, MapPinIcon, ShieldCheckIcon,
   MegaphoneIcon, MessageCircleQuestionIcon, TagIcon,
-  WindIcon, RefrigeratorIcon, FlameIcon, WashingMachineIcon, UtensilsIcon, PackageIcon, PencilIcon, SparklesIcon, type LucideIcon } from "lucide-react"
+  WindIcon, RefrigeratorIcon, FlameIcon, WashingMachineIcon, UtensilsIcon, PackageIcon, PencilIcon, PlusIcon, SparklesIcon, type LucideIcon } from "lucide-react"
 import type { ItemUnit, Room, KnowledgeChunk } from "@/integrations/types"
 import type { TaskTemplateWithSchedule } from "@/modules/care"
 import { dens } from "@/lib/redesign/tokens"
@@ -284,6 +285,20 @@ export function RefinedItemDetail({
               words twice for every newly added item. */}
           {itemSubtitle(item.display_name, item.brand, item.model) && (
             <div className="mt-1 text-[0.9375rem]" style={{ color: SUB }}>{itemSubtitle(item.display_name, item.brand, item.model)}</div>
+          )}
+          {/* A phone had no way to give an existing item its brand and model
+              (Sonia, 2026-12-14). Only for things with model numbers, and
+              only until one is set — the subtitle above then shows it. */}
+          {asksForModel(item) && (
+            <Link
+              to={itemModelPath(item.item_unit_id)}
+              data-testid="add-brand-model"
+              className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[0.9375rem] font-semibold"
+              style={{ color: TEAL }}
+            >
+              <PlusIcon className="size-4" aria-hidden />
+              Add the brand and model
+            </Link>
           )}
           {(roomSuggestion || nameSuggestion) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
