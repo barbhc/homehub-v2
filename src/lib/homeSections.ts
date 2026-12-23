@@ -26,6 +26,64 @@ export const PINCH_SPOTS: { key: PinchKey; label: string; idea: string; empty: s
 export type PinchRow = { key: PinchKey; label: string; idea: string; empty: string; value: string | null }
 
 /**
+ * What a shutoff's step asks when it is the one in focus (design/home-next.md,
+ * "In a pinch, one step at a time", Sonia's test 2026-12-14). The tips name
+ * places to LOOK, hedged, never a claim about this home; the gas step gives no
+ * do-it-yourself shutoff advice.
+ */
+export type PinchStepCopy = { question: string; tips: string[]; worth: string; example: string }
+
+export const PINCH_STEP: Record<PinchKey, PinchStepCopy> = {
+  water: {
+    question: "Where is your main water valve?",
+    tips: [
+      "Where the water line comes in: a basement or crawl space wall, the garage, or near the water heater.",
+      "In a unit: under the kitchen sink, in a utility closet, or ask your building. It may control it for you.",
+    ],
+    worth: "Worth adding: which way closes it, and whether it needs a tool.",
+    example: "For example: garage, left wall behind the shelves. Red handle.",
+  },
+  gas: {
+    question: "Where can you turn off the gas?",
+    tips: [
+      "Often on the pipe by the gas meter, outside or in the garage.",
+      "In a unit: the building may handle it. Ask management where it is.",
+    ],
+    worth: "Worth adding: whether it needs a wrench, and your gas company's number.",
+    example: "For example: side of the house by the meter. Wrench in the garage.",
+  },
+  power: {
+    question: "Where is your breaker panel?",
+    tips: [
+      "Often in the garage, a basement, a hallway or a utility closet.",
+      "In a unit: usually inside, near the entry or in a closet.",
+    ],
+    worth: "Worth adding: which breakers run what, if they're labeled.",
+    example: "For example: hall closet, behind the coats. Kitchen is 12.",
+  },
+}
+
+export type PinchSteps = { done: PinchRow[]; current: PinchRow | null; upcoming: PinchRow[] }
+
+/**
+ * The shutoffs as steps: the noted ones are done, and the rest take turns one
+ * at a time. A skipped step goes to the back of the line, so it comes back
+ * once the others are done; skipping never hides one.
+ */
+export function pinchSteps(rows: PinchRow[], skipped: PinchKey[]): PinchSteps {
+  const done = rows.filter((r) => r.value)
+  const open = rows.filter((r) => !r.value)
+  const rank = (r: PinchRow) => { const i = skipped.indexOf(r.key); return i < 0 ? -1 : i }
+  const order = [...open].sort((a, b) => rank(a) - rank(b))
+  return { done, current: order[0] ?? null, upcoming: order.slice(1) }
+}
+
+/** Skip `key`: it moves to the back of the line. */
+export function skipPinch(skipped: PinchKey[], key: PinchKey): PinchKey[] {
+  return [...skipped.filter((k) => k !== key), key]
+}
+
+/**
  * Each shutoff, filled from the house note whose heading names it. House-scope
  * notes only: a room's "Breaker" note is that room's breaker, not the panel.
  * Two notes with the same heading: the most recently updated wins.

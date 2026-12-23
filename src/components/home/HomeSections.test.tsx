@@ -2,8 +2,8 @@
  * Home's sections render only what they should (design/home-next.md).
  * Absence here means NOT RENDERED (queryBy… → null), per CLAUDE.md rule 3.
  */
-import { describe, expect, it } from "vitest"
-import { render, screen, within } from "@testing-library/react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { CareNote } from "@/integrations/types"
 import { ComingUp, HeadsUp, HomeLoadNote, InAPinch, NextUp, PinnedNotes } from "./HomeSections"
@@ -15,42 +15,135 @@ const note = (over: Partial<CareNote>): CareNote => ({
   created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", deleted_at: null, pinned_at: null, ...over,
 })
 
+const createCareNote = vi.fn()
+vi.mock("@/modules/care", async (orig) => ({
+  ...(await orig<typeof import("@/modules/care")>()),
+  createCareNote: (...a: unknown[]) => createCareNote(...a),
+}))
+
+const pinch = (over: Partial<React.ComponentProps<typeof InAPinch>> = {}) => (
+  <InAPinch
+    homeId="h" homeName="Maple St" notes={[]} notesError={null} providers={[]} providersError={false}
+    onRetry={() => {}} onSaved={() => {}} {...over}
+  />
+)
+
 describe("In a pinch", () => {
-  it("a failed read says so and NEVER renders 'Add' — that would say a shutoff isn't noted when it may be", () => {
-    wrap(<InAPinch notes={null} notesError="permission-denied" providers={[]} providersError={false} onRetry={() => {}} />)
+  beforeEach(() => { localStorage.clear(); createCareNote.mockReset() })
+
+  it("a failed read says so and NEVER asks — that would say a shutoff isn't noted when it may be", () => {
+    wrap(pinch({ notes: null, notesError: "permission-denied" }))
     const section = screen.getByTestId("in-a-pinch")
     expect(within(section).getByRole("alert")).toHaveTextContent("Couldn't load these.")
+    expect(within(section).queryByText("Add a note")).toBeNull()
     expect(within(section).queryByText("Add")).toBeNull()
     expect(within(section).getByRole("button", { name: "Try again" })).toBeInTheDocument()
   })
 
   it("a failed providers read is a failure too", () => {
-    wrap(<InAPinch notes={[]} notesError={null} providers={[]} providersError onRetry={() => {}} />)
+    wrap(pinch({ providersError: true }))
     expect(screen.getByRole("alert")).toBeInTheDocument()
-    expect(screen.queryByText("Add")).toBeNull()
+    expect(screen.queryByText("Add a note")).toBeNull()
   })
 
   it("while loading it renders nothing rather than a guess", () => {
-    wrap(<InAPinch notes={null} notesError={null} providers={null} providersError={false} onRetry={() => {}} />)
+    wrap(pinch({ notes: null, providers: null }))
     expect(screen.queryByTestId("in-a-pinch")).toBeNull()
   })
 
-  it("a new home: every row says Add, and Add opens that idea's note", () => {
-    wrap(<InAPinch notes={[]} notesError={null} providers={[]} providersError={false} onRetry={() => {}} />)
-    const rows = screen.getAllByTestId("pinch-row")
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining("Water shutoff"), expect.stringContaining("Gas shutoff"),
-      expect.stringContaining("Breaker panel"), expect.stringContaining("Your pros"),
-    ])
-    expect(rows.filter((r) => /Add$/.test(r.textContent ?? ""))).toHaveLength(4)
-    expect(rows[1]).toHaveAttribute("href", "/inventory/notes?idea=Gas%20shutoff")
+  it("a new home: ONE step asks (water, 1 of 3); gas is up next, then the breaker; pros is its own card", () => {
+    wrap(pinch())
+    const current = screen.getByTestId("pinch-current")
+    expect(current).toHaveTextContent("Water shutoff · 1 of 3")
+    expect(current).toHaveTextContent("Where is your main water valve?")
+    expect(screen.getAllByRole("button", { name: "Add a note" })).toHaveLength(1)
+    expect(screen.getAllByTestId("pinch-upcoming").map((r) => r.textContent)).toEqual(["Up next: Gas shutoff", "Then: Breaker panel"])
+    expect(screen.getByText(/Where to turn things off in an emergency/)).toBeInTheDocument()
+    const pros = screen.getByTestId("pinch-row")
+    expect(pros).toHaveTextContent("Your pros")
+    expect(pros).toHaveAttribute("href", "/providers")
+    // The old repeated rows are gone (not rendered).
+    expect(screen.queryByText("Where the main valve is")).toBeNull()
+    expect(screen.queryByText("Usually next to the gas meter")).toBeNull()
+    expect(screen.queryByTestId("pinch-done")).toBeNull()
   })
 
-  it("a noted shutoff shows where it is, with no Add", () => {
-    wrap(<InAPinch notes={[note({ content: "Water shutoff: Garage" })]} notesError={null} providers={[]} providersError={false} onRetry={() => {}} />)
-    const water = screen.getAllByTestId("pinch-row")[0]
-    expect(water).toHaveTextContent("Garage")
-    expect(water).not.toHaveTextContent(/Add$/)
+  it("a noted shutoff folds into a done row with its note; the next one asks (2 of 3)", () => {
+    wrap(pinch({ notes: [note({ content: "Water shutoff: Garage" })] }))
+    const done = screen.getByTestId("pinch-done")
+    expect(done).toHaveTextContent("Water shutoff")
+    expect(done).toHaveTextContent("Garage")
+    expect(done).toHaveAttribute("href", "/inventory/notes")
+    expect(screen.getByTestId("pinch-current")).toHaveTextContent("Gas shutoff · 2 of 3")
+    expect(screen.getAllByTestId("pinch-upcoming").map((r) => r.textContent)).toEqual(["Up next: Breaker panel"])
+  })
+
+  it("all three noted: three done rows and nothing asks", () => {
+    wrap(pinch({ notes: [
+      note({ note_id: "a", content: "Water shutoff: Garage" }),
+      note({ note_id: "b", content: "Gas shutoff: By the meter" }),
+      note({ note_id: "c", content: "Breaker panel: Hall closet" }),
+    ] }))
+    expect(screen.getAllByTestId("pinch-done")).toHaveLength(3)
+    expect(screen.queryByTestId("pinch-current")).toBeNull()
+    expect(screen.queryByTestId("pinch-upcoming")).toBeNull()
+  })
+
+  it("Skip moves the step to the back of the line, and it is remembered for the home", () => {
+    wrap(pinch())
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }))
+    expect(screen.getByTestId("pinch-current")).toHaveTextContent("Gas shutoff")
+    expect(screen.getAllByTestId("pinch-upcoming").map((r) => r.textContent)).toEqual(["Up next: Breaker panel", "Then: Water shutoff"])
+    expect(JSON.parse(localStorage.getItem("homehub:pinchSkipped:h")!)).toEqual(["water"])
+  })
+
+  it("Add a note opens the step's sheet: its question, where to look, no idea chips, Save names the next step", () => {
+    wrap(pinch())
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }))
+    const dialog = screen.getByRole("dialog")
+    expect(within(dialog).getByText("Water shutoff · 1 of 3")).toBeInTheDocument()
+    expect(within(dialog).getByText("Where is your main water valve?")).toBeInTheDocument()
+    expect(within(dialog).getByTestId("pinch-step-tips")).toHaveTextContent("Where to look")
+    const box = within(dialog).getByRole("textbox")
+    expect(box).toHaveValue("")
+    expect(box).toHaveAttribute("placeholder", expect.stringContaining("For example"))
+    expect(within(dialog).queryByText("Paint colors")).toBeNull()
+    expect(within(dialog).getByRole("button", { name: "Save · next: Gas shutoff" })).toBeInTheDocument()
+    expect(within(dialog).getByRole("button", { name: "I'm not sure yet, skip for now" })).toBeInTheDocument()
+  })
+
+  it("saving writes a HOUSE note under the step's heading, rereads, and hands over to the next step", async () => {
+    createCareNote.mockResolvedValue({ data: {}, error: null })
+    const onSaved = vi.fn()
+    wrap(pinch({ onSaved }))
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }))
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Garage, red handle" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save · next: Gas shutoff" }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(createCareNote).toHaveBeenCalledWith(expect.objectContaining({
+      home_id: "h", scope: "home", room_id: null, item_unit_id: null, content: "Water shutoff: Garage, red handle",
+    }))
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("Where can you turn off the gas?")).toBeInTheDocument())
+  })
+
+  it("a failed save keeps the sheet open with the text and the error", async () => {
+    createCareNote.mockResolvedValue({ data: null, error: { message: "Couldn't save." } })
+    const onSaved = vi.fn()
+    wrap(pinch({ onSaved }))
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }))
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Garage" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save · next: Gas shutoff" }))
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't save."))
+    expect(screen.getByRole("textbox")).toHaveValue("Garage")
+    expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it("skip in the sheet closes it and moves the card on", async () => {
+    wrap(pinch())
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }))
+    fireEvent.click(screen.getByRole("button", { name: "I'm not sure yet, skip for now" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByTestId("pinch-current")).toHaveTextContent("Gas shutoff")
   })
 })
 

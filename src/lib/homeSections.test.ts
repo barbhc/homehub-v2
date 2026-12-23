@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest"
 import type { CareNote, ServiceProvider } from "@/integrations/types"
 import type { MaintenanceTaskFull } from "@/lib/dashboard"
-import { comingUpRows, headsUpRows, pinchSpots, pinnedNotes, prosSummary } from "./homeSections"
+import { comingUpRows, headsUpRows, pinchSpots, pinchSteps, pinnedNotes, prosSummary, skipPinch, PINCH_STEP } from "./homeSections"
 
 const note = (over: Partial<CareNote>): CareNote => ({
   note_id: "n", home_id: "h", room_id: null, item_unit_id: null, scope: "home", category: null, chunk_type: "care",
@@ -117,5 +117,40 @@ describe("Pinned by you", () => {
       note({ note_id: "d", pinned_at: "2026-11-06T00:00:00Z", deleted_at: "2026-11-07T00:00:00Z" }),
     ])
     expect(rows.map((n) => n.note_id)).toEqual(["c", "a"])
+  })
+})
+
+describe("pinchSteps — the shutoffs one at a time", () => {
+  const keys = (rows: { key: string }[]) => rows.map((r) => r.key)
+
+  it("nothing noted: water asks, gas then power wait", () => {
+    const s = pinchSteps(pinchSpots([]), [])
+    expect(s.current?.key).toBe("water")
+    expect(keys(s.upcoming)).toEqual(["gas", "power"])
+    expect(s.done).toEqual([])
+  })
+
+  it("a noted one is done and never asks again", () => {
+    const s = pinchSteps(pinchSpots([note({ content: "Water shutoff: Garage" })]), [])
+    expect(keys(s.done)).toEqual(["water"])
+    expect(s.current?.key).toBe("gas")
+  })
+
+  it("a skipped step goes to the back, so it comes back after the others", () => {
+    const s = pinchSteps(pinchSpots([]), ["water"])
+    expect(s.current?.key).toBe("gas")
+    expect(keys(s.upcoming)).toEqual(["power", "water"])
+    // Everything skipped: the oldest skip asks first — a skip never hides one.
+    expect(pinchSteps(pinchSpots([]), ["gas", "water", "power"]).current?.key).toBe("gas")
+  })
+
+  it("skipPinch moves a key to the end", () => {
+    expect(skipPinch(["water", "gas"], "water")).toEqual(["gas", "water"])
+    expect(skipPinch([], "power")).toEqual(["power"])
+  })
+
+  it("the gas step gives no do-it-yourself shutoff advice", () => {
+    const gas = [PINCH_STEP.gas.question, ...PINCH_STEP.gas.tips, PINCH_STEP.gas.worth].join(" ")
+    expect(gas).not.toMatch(/smell|leak|turn (it )?off yourself|quarter turn/i)
   })
 })
