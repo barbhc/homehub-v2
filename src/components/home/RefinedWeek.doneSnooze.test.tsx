@@ -228,7 +228,9 @@ describe("Tasks — a Done never crosses accounts, and a hopeless one is not ret
     other.unmount()
     svc.markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
     session.auth.currentUser = { uid: "user-a" }
-    await settle()
+    render(<RefinedWeek homeId="home-1" />)
+    // Theirs, and on its way: their list does not offer it again.
+    expect(screen.queryByText(TITLE)).toBeNull()
     await waitFor(() => expect(svc.markTaskInstanceDone).toHaveBeenCalledTimes(2))
     expect(svc.markTaskInstanceDone).toHaveBeenLastCalledWith("home-1", "ti-1", null, expect.objectContaining({ completedOn: localToday() }))
     await waitFor(() => expect(localStorage.getItem(QUEUE_KEY)).toBeNull())

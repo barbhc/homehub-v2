@@ -337,8 +337,9 @@ describe("a failed check-off reads the same on Home and on Tasks", () => {
     const shared = read("../components/home/tasks/shared.ts")
     expect(shared).toMatch(/export function doneFailedMessage\(/)
     expect(shared).toMatch(/: DONE_FAILED\s*\n\}/) // anything but a date refusal is DONE_FAILED
-    const src = read("../components/home/RefinedTaskDetail.tsx")
-    expect(src).toMatch(/import \{[^}]*\bdoneFailedMessage\b[^}]*\} from "(\.\/tasks|@\/components\/home\/tasks)\/shared"/)
+    const src = read("../components/home/tasks/useHeldDone.ts") // the task page's Mark done
+    expect(read("../components/home/RefinedTaskDetail.tsx")).toMatch(/\buseHeldDone\(/)
+    expect(src).toMatch(/import \{[^}]*\bdoneFailedMessage\b[^}]*\} from "\.\/shared"/)
     expect(src).toMatch(/\bdoneFailedMessage\(\w+\.error\)/)
     expect(src).not.toMatch(/Couldn['’]t (mark|snooze) (this|it)\b/)
     expect(src).not.toMatch(/\.error \?\? "/)

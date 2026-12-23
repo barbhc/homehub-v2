@@ -47,6 +47,7 @@ vi.mock("@/hooks/useCareSuggestions", () => ({
 }))
 
 const { DesktopTasks } = await import("./DesktopTasks")
+import { resetDoneQueueForTests } from "./tasks/doneQueue"
 const { RefinedWeek } = await import("./RefinedWeek")
 // Home's words for a failed check-off/snooze (#230) — the hook says them on Tasks too.
 const { DONE_FAILED, SNOOZE_FAILED } = await import("./tasks/shared")
@@ -84,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   sessionStorage.clear()
+  resetDoneQueueForTests()
   care.rows = []
   agenda([])
 })

@@ -21,7 +21,7 @@ vi.mock("@/integrations/firebase", () => ({ db: {}, auth: { currentUser: { uid: 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
 const { fakeDb, Timestamp } = await import("@/test/fakeFirestore")
-const { setTaskCadence } = await import("./taskService")
+const { applyCadence, setTaskCadence } = await import("./taskService")
 const { updateTaskSchedule } = await import("./taskScheduleService")
 const { saveItemTaskReview } = await import("./taskReviewService")
 const { CADENCE_CHANGED_ELSEWHERE } = await import("./cadenceChangeService")
@@ -120,6 +120,20 @@ describe("setTaskCadence", () => {
     expect(stored(TPL)).toMatchObject({ schedule: { scheduleType: "monthly" } })
     expect(openOccurrences().map(([p]) => p)).toEqual([`${INSTANCES}/ti-${n}`])
     expect(openOccurrences()[0][1]).toMatchObject({ dueDate: "2026-12-22", scheduleType: "monthly" })
+  })
+})
+
+describe("applyCadence with a first date (the first list, What's in your home?)", () => {
+  // CI on PR 340: the alarm test was saved for Saturday, the commit's answer
+  // came back an error, and the SDK's re-run moved it to June.
+  it("a commit that lands but reports an error keeps the chosen date, once", async () => {
+    fakeDb.load({ [TPL]: { ...template, schedule: null } })
+    fakeDb.loseNextCommitAnswer = true
+    const res = await applyCadence(HOME, "tpl-1", { scheduleType: "semiannual", intervalDays: null }, { by: "system" }, "library", { firstDue: "2026-11-28" })
+    expect(res.error).toBeNull()
+    expect(fakeDb.transactionAttempts).toBe(2)
+    expect(openOccurrences().map(([, d]) => d.dueDate)).toEqual(["2026-11-28"])
+    expect(stored(TPL)).toMatchObject({ schedule: { scheduleType: "semiannual" } })
   })
 })
 

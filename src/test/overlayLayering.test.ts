@@ -46,12 +46,12 @@ describe("modal surfaces sit above the tab bar", () => {
     for (const z of zIndexes) expect(z).toBeGreaterThan(NAV_Z)
   })
 
-  // The task page's Mark done sheet and Tune sheet were `absolute` to the page
+  // The task page's Mark done sheet (gone since U6) and Tune sheet were `absolute` to the page
   // wrapper: opened from the bottom of a long task, the sheet sat off-screen
   // and its scrim covered the wrapper, not the screen (Apple HIG review,
   // 2026-10). They now portal and sit above the nav, as the edit sheet does.
   for (const [name, file, marker] of [
-    ["the Mark done confirm sheet", "../components/home/RefinedTaskDetail.tsx", "function ConfirmDoneSheet"],
+    ["the visit details sheet", "../components/tasks/VisitDetailsSheet.tsx", "export function VisitDetailsSheet"],
     ["the Tune sheet", "../components/care/TaskFeedbackSheet.tsx", "export function TaskFeedbackSheet"],
   ] as const) {
     it(`${name} portals to <body>, fixed, above the nav`, () => {

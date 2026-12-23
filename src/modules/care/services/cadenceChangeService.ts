@@ -271,6 +271,8 @@ export async function writeCadencePlan(
   tpl: DocumentData,
   scheduleType: ScheduleType,
   plan: CadenceChangePlan,
+  /** The id a new occurrence gets, when the caller needs to recognise it on a re-run. */
+  createId?: string,
 ): Promise<void> {
   const set = (ref: ReturnType<typeof doc>, data: DocumentData) => {
     // Narrowed per type: the two `set` overload sets don't unify on a union.
@@ -297,7 +299,7 @@ export async function writeCadencePlan(
         })
       }
       if (plan.create) {
-        set(doc(collection(db, `homes/${homeId}/taskInstances`)), {
+        set(createId ? inst(createId) : doc(collection(db, `homes/${homeId}/taskInstances`)), {
           ...(await firstOccurrence(homeId, taskTemplateId, tpl, scheduleType, plan.nextDue)),
           dueSource: DUE_SOURCE_CADENCE_RULE,
         })

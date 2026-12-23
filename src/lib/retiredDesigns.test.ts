@@ -70,6 +70,7 @@ const RETIRED_COMPONENTS = [
   "HabitsSection",          // as-needed / after-each-use -> CareBlock's "When needed" band
   "NotesCard",              // item notes textarea -> NotesSection
   "SidebarActions",         // desktop scroll-to sidebar -> DesktopItemDetail's own header
+  "ConfirmDoneSheet",       // the "Nice work" sheet (U6, 2026-12-23) -> the task page's Done bar with Undo; Adjust is in VisitDetailsSheet
   "CompleteTaskPopover",    // -> the task page's check-off (RefinedTaskDetail)
   "TaskEditPopover",        // -> TaskEditSheet
   // Before-sharing cleanup (owner, 2026-11-21): one place per thing.

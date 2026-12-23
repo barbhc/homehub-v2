@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { RemoveScroll } from "react-remove-scroll"
-import { CameraIcon, HardHatIcon, Loader2Icon, PlusIcon, SearchIcon, UserIcon, XIcon } from "lucide-react"
+import { CameraIcon, HardHatIcon, Loader2Icon, MinusIcon, PlusIcon, SearchIcon, UserIcon, XIcon } from "lucide-react"
 import {
   saveCompletionDetails, parseCost,
   type CompletionDetails, type CompletionWho,
@@ -10,6 +10,8 @@ import { getHomeMembers, type HomeMember } from "@/modules/home"
 import { useAuth } from "@/modules/auth"
 import { useServiceProviders, EMPTY_PROVIDER_FORM } from "@/hooks/useServiceProviders"
 import { uploadReceiptImage, MAX_UPLOAD_BYTES } from "@/modules/inventory/services/storageService"
+import { fmtShortDate } from "@/lib/homeWeek"
+import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
 import { ReceiptLink } from "./ReceiptLink"
 
 /** A member's name as it's stored on the visit: their profile name, else what
@@ -18,12 +20,37 @@ function memberName(m: HomeMember, selfUid: string | undefined): string {
   return m.profile?.full_name?.trim() || (m.user_id === selfUid ? "You" : "Member")
 }
 
+/** "in N days" for the next date. Counts from the DEVICE's day, like
+ *  completedOn; from the UTC date, a weekly task checked off at 7 pm Pacific
+ *  would read "in 6 days". */
+function rel(ymd: string): string {
+  const days = diffDays(localToday(), ymd)
+  if (days <= 0) return "today"
+  if (days === 1) return "tomorrow"
+  if (days < 14) return `in ${days} days`
+  if (days < 56) return `in ${Math.round(days / 7)} weeks`
+  if (days < 365) return `in ${Math.round(days / 30)} months`
+  return "in a year"
+}
+
+/** The dates of a Done that is not written yet, which this sheet can still change. */
+export interface AdjustableDates {
+  completedOn: string
+  nextDue: string | null
+  /** The next date the schedule gives for a day it was done; null when it doesn't come back. */
+  nextAfter: (completedOn: string) => string | null
+  /**
+   * Take these dates. `write`: details are about to be saved on the completion,
+   * so it has to be written first. Resolves to why it was refused, or null.
+   */
+  onSave: (d: { completedOn: string; nextDue: string | null }, write: boolean) => Promise<string | null>
+}
+
 /**
  * "About this visit" — who did a task, what it cost, a note, a receipt.
  *
- * Mock task-done-details version C (Barb picked it, 2026-12-09): Mark done stays
- * exactly as it was, and the Done bar then offers "Add details", which opens
- * this. On EVERY task, not only ones marked "best done by a professional" (Barb:
+ * Mock task-done-details version C (Barb picked it, 2026-12-09): the Done bar
+ * offers "Add details", which opens this. On EVERY task, not only ones marked "best done by a professional" (Barb:
  * "Will this show up even with tasks that aren't classified as Pro?"): who did
  * it can be you, someone in your home, a saved pro, or a new pro.
  *
@@ -32,12 +59,14 @@ function memberName(m: HomeMember, selfUid: string | undefined): string {
  * Pros first (so they're one tap away next time); if that fails nothing else is
  * written and the sheet says so, keeping what was typed.
  *
- * The date is shown, not edited: the next occurrence was scheduled from it at
- * Mark done (the mock showed a date box; editing it here would leave the next
- * due date counted from a day that no longer matches).
+ * The dates are shown, and editable only while the Done is not written yet
+ * (`dates`, the task page's): Adjust, which was on the "Nice work" sheet until
+ * U6 took that away (2026-12-23). Once it is written the next occurrence has
+ * been scheduled from it, and changing the day here would leave the next due
+ * date counted from a day that no longer matches.
  */
 export function VisitDetailsSheet({
-  homeId, taskInstanceId, itemUnitId, taskTitle, completedOn, initial, onClose, onSaved,
+  homeId, taskInstanceId, itemUnitId, taskTitle, completedOn, initial, dates, onClose, onSaved,
 }: {
   homeId: string
   taskInstanceId: string
@@ -48,8 +77,11 @@ export function VisitDetailsSheet({
   /** ISO date or timestamp of the completion, for the "Done on" line. */
   completedOn: string | null
   initial: CompletionDetails
+  /** Given while the Done can still be adjusted. Absent: the dates are settled. */
+  dates?: AdjustableDates
   onClose: () => void
-  onSaved: (details: CompletionDetails) => void
+  /** The details were saved, on a visit made on `completedOn`. Not called when only the dates changed. */
+  onSaved: (details: CompletionDetails, completedOn: string | null) => void
 }) {
   const { user } = useAuth()
   const { providers, save: saveProvider } = useServiceProviders(homeId)
@@ -76,6 +108,20 @@ export function VisitDetailsSheet({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+
+  // Adjust is the exception path: hidden until asked for.
+  const [adjusting, setAdjusting] = useState(false)
+  const [day, setDay] = useState(dates?.completedOn ?? null)
+  const [nextDue, setNextDue] = useState(dates?.nextDue ?? null)
+  const today = localToday()
+  const fewDaysAgo = addDays(today, -5)
+  /** Another day done: the next date follows it, keeping any weeks already added or taken off. */
+  const pickDay = (d: string) => {
+    if (!dates || !day) return
+    const from = dates.nextAfter(day), to = dates.nextAfter(d)
+    setDay(d)
+    setNextDue(to && addDays(to, from && nextDue ? diffDays(from, nextDue) : 0))
+  }
 
   const shownName = (w: CompletionWho) => (w.kind === "member" && w.uid === user?.id ? "You" : w.name)
 
@@ -119,10 +165,11 @@ export function VisitDetailsSheet({
   const cost = parseCost(costText)
   const costBad = Number.isNaN(cost)
   const sameWho = JSON.stringify(who) === JSON.stringify(initial.who) && !newPro
-  const dirty = !sameWho
+  const detailsDirty = !sameWho
     || (costBad ? true : cost !== initial.cost)
     || (notes.trim() || null) !== (initial.notes ?? null)
     || JSON.stringify(photos) !== JSON.stringify(initial.photos)
+  const datesDirty = !!dates && !!day && (day !== dates.completedOn || nextDue !== dates.nextDue)
 
   const addPhoto = async (file: File | undefined) => {
     if (!file) return
@@ -149,6 +196,12 @@ export function VisitDetailsSheet({
     }
     setSaving(true)
     setError(null)
+    if (!detailsDirty) {
+      // Only the dates: nothing is written, so the bar keeps its Undo.
+      if (dates && day) await dates.onSave({ completedOn: day, nextDue }, false)
+      onClose()
+      return
+    }
     let finalWho = who
     if (newPro) {
       const name = newPro.name.trim()
@@ -165,6 +218,15 @@ export function VisitDetailsSheet({
       }
       finalWho = { kind: "pro", providerId: res.provider.provider_id, name: res.provider.name, phone: res.provider.phone }
     }
+    if (dates && day) {
+      // The visit has to exist before anything can be saved on it.
+      const refused = await dates.onSave({ completedOn: day, nextDue }, true)
+      if (refused) {
+        setSaving(false)
+        setError(refused)
+        return
+      }
+    }
     const details: CompletionDetails = { who: finalWho, cost, notes: notes.trim() || null, photos }
     const res = await saveCompletionDetails(homeId, taskInstanceId, details)
     setSaving(false)
@@ -172,11 +234,12 @@ export function VisitDetailsSheet({
       setError(res.error)
       return
     }
-    onSaved(details)
+    onSaved(details, shownDay)
   }
 
-  const doneOn = completedOn
-    ? new Date(completedOn.length === 10 ? `${completedOn}T12:00:00` : completedOn).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+  const shownDay = (dates && day) || completedOn
+  const doneOn = shownDay
+    ? new Date(shownDay.length === 10 ? `${shownDay}T12:00:00` : shownDay).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : null
   const label = "mb-1.5 block text-[0.6875rem] font-bold uppercase tracking-[0.5px]"
   const field = "w-full rounded-xl border px-3 py-2.5 text-[0.9375rem] outline-none focus:border-[var(--hh-teal)]"
@@ -311,6 +374,61 @@ export function VisitDetailsSheet({
           </div>
           {costBad && <p className="-mt-2 text-[0.75rem] font-semibold" style={{ color: "var(--hh-clay)" }}>Cost should be a number, like 149 or 149.50.</p>}
 
+          {/* Adjust, from the "Nice work" sheet: when it was done, and the next date a week either way. */}
+          {dates && (
+            <div data-testid="visit-dates" className="rounded-2xl px-4 py-3" style={{ background: "var(--hh-surface2)" }}>
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: "var(--hh-sub)" }}>{nextDue ? "Next due" : "Done on"}</div>
+                  <div className="mt-0.5 text-[0.9375rem] font-bold" style={{ color: "var(--hh-ink)" }}>
+                    {nextDue ? <>{fmtShortDate(nextDue)} <span className="font-normal" style={{ color: "var(--hh-sub)" }}>· {rel(nextDue)}</span></> : doneOn}
+                  </div>
+                </div>
+                {!adjusting ? (
+                  <button type="button" onClick={() => setAdjusting(true)} className="hit-44 text-[0.875rem] font-bold" style={{ color: "var(--hh-teal)" }}>Adjust</button>
+                ) : nextDue && (
+                  <div className="flex gap-2">
+                    {([["Earlier", -7], ["Later", 7]] as const).map(([name, days]) => (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-label={`${name} by a week`}
+                        // Never due again on or before the day it was done.
+                        disabled={!!day && addDays(nextDue, days) <= day}
+                        onClick={() => setNextDue(addDays(nextDue, days))}
+                        className="flex size-11 items-center justify-center rounded-[10px] border disabled:opacity-40"
+                        style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: "var(--hh-ink)" }}
+                      >
+                        {days < 0 ? <MinusIcon className="size-4" /> : <PlusIcon className="size-4" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {adjusting && (
+                <div className="mt-3">
+                  <div className="mb-2 text-[0.8125rem]" style={{ color: "var(--hh-sub)" }}>When did you do it?</div>
+                  <div className="flex gap-2.5">
+                    {([[today, "Today"], [fewDaysAgo, "A few days ago"]] as const).map(([d, text]) => (
+                      <button
+                        key={text}
+                        type="button"
+                        aria-pressed={day === d}
+                        onClick={() => pickDay(d)}
+                        className="min-h-11 flex-1 rounded-xl border-[1.5px] px-2 py-2.5 text-[0.84375rem] font-bold"
+                        style={day === d
+                          ? { borderColor: "var(--hh-teal)", background: "var(--hh-teal-wash)", color: "var(--hh-teal)" }
+                          : { borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: "var(--hh-ink)" }}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
             <label htmlFor="visit-note" className={label} style={{ color: "var(--hh-sub)" }}>Note</label>
             <textarea
@@ -351,7 +469,7 @@ export function VisitDetailsSheet({
           <button
             type="button"
             onClick={() => void save()}
-            disabled={!dirty || saving || uploading}
+            disabled={!(detailsDirty || datesDirty) || saving || uploading}
             className="w-full rounded-[14px] py-4 text-[1rem] font-bold text-white disabled:opacity-40"
             style={{ background: "var(--hh-teal-fill)" }}
           >
