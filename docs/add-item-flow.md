@@ -382,6 +382,30 @@ page watches it.
   the same PDF, already read and waiting for its review, opens that review
   instead of reading it again. — HH-161 (the item page's half of Package C)
 
+### Several at once: their exact models, one at a time (owner, 2026-12-23)
+
+Sonia (2026-12-14) picked several on Home "and then go into detail for each".
+Barb (2026-12-23): lead only with things easy to identify; a water heater,
+furnace or central air is hard (label out of reach, not sold where a model
+is easy to look up). Mock: project files `multi-select/3-easy-first-*.png`.
+
+- `/items/models?ids=<easy>&hard=<hard>` (`ItemModelsPage`, from
+  `exactModelsTarget` when Home's card or the empty-Home card added several and
+  at least one is easy; all hard → Items, as before; one → its own
+  `/items/:id/model`). Steps are the easy ones only (`hardToIdentify`:
+  `itemCategory === "system"` is hard).
+- Each step is IdentifyStep with `existingItemName` under a header "<Item> ·
+  i of N" with a progress bar and Close (no counter for one step). The outlined
+  button names what is next ("Save · next: Washer"), "Skip this one" replaces
+  "Saves to your …". **Save and find the manual** saves, then shows that item's
+  add-manual step (the item page's own `ManualStep` and `useManualManagement`
+  add path, so a manual read starts as from the item page) with "Skip the
+  manual · next: …". It writes to those items and never creates one.
+- The end, "That's all N": each easy item saved (its model, then "Reading the
+  manual" / "Model saved") or skipped (Add it → its model screen); then
+  "Typical care is fine for now" with the hard ones (Add model) and why we
+  didn't ask. Done → Home. A failed save keeps the step, its text and the error.
+
 ## The item page — where the value arrives
 
 ### The phone page's layout — A (owner, 2026-12-22)
