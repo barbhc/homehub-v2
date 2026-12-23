@@ -6,7 +6,7 @@ import {
   type DueKind, type WindowState,
 } from "@/lib/dueWindow"
 import { indicatorDrivenTitles, usagePhrase } from "../../../../shared/care/usageSignal"
-import { seasonForTitle, seasonalWindow, type Climate } from "../../../../shared/care/seasonalWindow"
+import { seasonForTitle, seasonReturns, seasonalWindow, type Climate } from "../../../../shared/care/seasonalWindow"
 import { isAsNeededColdStorageRow, isFreezeFree, seasonalFamily } from "../../../../shared/tasks/houseRules"
 import { addDays, localToday } from "../../../../shared/dates/calendar"
 import { asListedToday, comesDueOn } from "../../../../shared/tasks/snooze"
@@ -55,6 +55,9 @@ export type WeekAgendaItem = {
   safetyNote: string | null
   /** Only a real deadline, actually past, still earns red. */
   trulyOverdue: boolean
+  /** Missed, and its season is over: it waits for the next one (seasonReturns).
+   *  Absent on a snapshot saved before this existed. */
+  waitsForSeason?: boolean
   itemUnitId: string | null
   itemName: string | null
   roomName: string | null
@@ -264,14 +267,20 @@ export async function getWeekAgenda(
           ? seasonForTitle((r.title as string) ?? "", seasonalFamily((r.title as string) ?? ""))
           : null
         const seasonal = season ? seasonalWindow(season, climate, { today }) : null
-        const duePhrase = isUsage
-          ? usagePhrase(scheduleType)
-          : seasonal
-            ? seasonal.phrase
-            : windowPhrase(dueDate, scheduleType, { today, kind: dueKind, ...range })
         const safetyNote = (r.isSafetyCritical as boolean | undefined)
           ? safetyPhrase(dueDate, scheduleType, { today })
           : null
+        // Lapsed safety work never waits: its firm note keeps it in front.
+        const backIn = dueKind === "seasonal" && !safetyNote
+          ? seasonReturns({ title: (r.title as string) ?? "", dueDate, essential: tier === "essential" }, climate, { today })
+          : null
+        const duePhrase = isUsage
+          ? usagePhrase(scheduleType)
+          : backIn
+            ? `Back in ${backIn}`
+            : seasonal
+              ? seasonal.phrase
+              : windowPhrase(dueDate, scheduleType, { today, kind: dueKind, ...range })
         return {
           taskInstanceId: r.id as string,
           taskTemplateId: templateId,
@@ -287,6 +296,7 @@ export async function getWeekAgenda(
           duePhrase,
           safetyNote,
           trulyOverdue: isTrulyOverdue(dueDate, dueKind, { today }),
+          waitsForSeason: backIn !== null,
           itemUnitId: (r.itemUnitId as string | null) ?? null,
           itemName: (r.itemName as string | null) ?? null,
           roomName: (r.roomName as string | null) ?? null,

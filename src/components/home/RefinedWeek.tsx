@@ -24,6 +24,7 @@ import {
 import { HiddenCleaningLink } from "./tasks/HiddenCleaningLink"
 import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { SegmentedControl } from "@/components/ui/SegmentedControl"
 import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
 import { TASKS_VIEWS, useTasksView } from "@/hooks/usePageView"
@@ -351,7 +352,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
   // reappears on the next load looking like the tap never registered. One
   // implementation with DesktopTasks, Home and the item page now — buttons and
   // swipe alike, with the same Undo bar — see useAgendaRowActions.
-  const { openId, toggle, pendingId, actionError, failedId, onDone, onSnooze, hidden, bar } = useAgendaRowActions(homeId, agenda, "phone")
+  const { openId, toggle, pendingId, actionError, failedId, onDone, onSnooze, hidden, bar, sheets } = useAgendaRowActions(homeId, agenda, "phone")
   const allItems = agenda.data?.items ?? NO_TASKS
   const items = useMemo(() => withoutHidden(allItems, hidden), [allItems, hidden])
   /** Scheduled work the agenda hides by design (item-scoped cleaning). */
@@ -411,6 +412,7 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
       {bar && <UndoBar {...bar} />}
+      <TaskActionSheets {...sheets} />
       {/* A refresh failed behind an agenda we still hold: keep it, and say so
           quietly at the top of the screen — where Home and Items say it. */}
       {!cleaning && agenda.error && agenda.data && (

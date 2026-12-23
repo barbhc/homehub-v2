@@ -37,6 +37,8 @@ describe("ProvidersPage — failures are said", () => {
   it("a delete the server refuses keeps the provider listed and says so", async () => {
     fs.commit.mockRejectedValue(new Error("permission-denied"))
     renderPage()
+    // A phone (jsdom has no wide screen): the pro opens from the list.
+    fireEvent.click(await screen.findByRole("button", { name: /Ace Plumbing/ }))
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete Ace Plumbing" }))
 

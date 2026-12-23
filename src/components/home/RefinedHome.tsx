@@ -38,6 +38,7 @@ export function RefinedHome({
   tasks,
   upcoming,
   nextUp = null,
+  goodNow = 0,
   comingUp = null,
   askStarters = [],
   warranties,
@@ -61,6 +62,8 @@ export function RefinedHome({
   upcoming: MaintenanceTaskFull[]
   /** Kept for callers; Home now derives "next" from `upcoming` (design/home-next.md). */
   nextUp?: { dueDate: string; windowStart: string } | null
+  /** Tasks' "Good to do now" count, for the quiet Next up card. */
+  goodNow?: number
   comingUp?: ComingUpLine | null
   /** Starter questions under the Ask bar, for an early home (design/day-one-home.md). */
   askStarters?: AskStarter[]
@@ -153,6 +156,7 @@ export function RefinedHome({
           tasks={tasks}
           upcoming={upcoming}
           nextUp={nextUp}
+          goodNow={goodNow}
           extras={extras}
           completingId={completingId}
           actionError={actionError}

@@ -2,12 +2,13 @@
  * Pieces the first minute's three screens share (D8): the step bar, the option
  * row, and the choices that replace the old profile questions.
  */
+import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 export const ONBOARDING_STEPS = 3
 
 /** The three-segment bar and "Step n of 3". Not shown on the skip path's list. */
-export function OnboardingSteps({ step }: { step: 1 | 2 | 3 }) {
+export function OnboardingSteps({ step, action }: { step: 1 | 2 | 3; /** Beside the count, at the right: the way back. */ action?: ReactNode }) {
   return (
     <div className="mb-8">
       <div className="mb-3 flex items-center gap-2" aria-hidden="true">
@@ -15,7 +16,10 @@ export function OnboardingSteps({ step }: { step: 1 | 2 | 3 }) {
           <div key={i} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-primary" : "bg-muted")} />
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Step {step} of {ONBOARDING_STEPS}</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">Step {step} of {ONBOARDING_STEPS}</p>
+        {action}
+      </div>
     </div>
   )
 }

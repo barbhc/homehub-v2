@@ -520,6 +520,7 @@ export function DesktopItemDetail({
               hasManual={hasManual}
               reading={manualState.reading}
               manualAwaitingReview={manualState.awaitingReview}
+              manualFound={manualState.found}
               notificationsBlocked={notificationsBlocked}
               onOpenManualPage={onOpenManualPage}
               onItemUpdate={onItemUpdate}

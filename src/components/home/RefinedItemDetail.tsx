@@ -92,7 +92,7 @@ function Disclosure({ icon, title, testId, defaultOpen = false, children }: { ic
 /** "Ask about your dishwasher": the kind, in lower case, when we know it. */
 function askTitle(item: ItemUnit): string {
   const kind = categoryLabel(item)
-  return kind ? `Ask about your ${kind.toLowerCase()}` : "Ask about this item"
+  return kind && kind !== "Other" ? `Ask about your ${kind.toLowerCase()}` : "Ask about this item"
 }
 
 function KV({ k, v, mono, last }: { k: string; v: string; mono?: boolean; last?: boolean }) {
@@ -350,7 +350,10 @@ export function RefinedItemDetail({
           )}
           {identityError && <InlineError className="mt-1.5">{identityError}</InlineError>}
           <div className="mt-3 flex flex-wrap gap-2">
-            {onEditRoom ? (
+            {/* Not while a room is suggested right above: "Add room" beside
+                "Suggested: Kitchen" asked the same question twice (U13).
+                Another room is still one tap away, in Details & records. */}
+            {!roomName && roomSuggestion ? null : onEditRoom ? (
               // Tappable: the room is the one basic fact people want to fix on
               // the spot ("that's in the garage, not the kitchen").
               <button type="button" onClick={onEditRoom} className="hit-44 inline-flex">
@@ -436,6 +439,7 @@ export function RefinedItemDetail({
           hasManual={manualState.hasManual}
           reading={manualState.reading}
           manualAwaitingReview={manualState.awaitingReview}
+          manualFound={manualState.found}
           notificationsBlocked={notificationsBlocked}
           onOpenManualPage={onOpenManualPage}
           canOpenManual={canOpenManual}

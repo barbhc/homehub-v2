@@ -64,7 +64,10 @@ test.describe("emulator e2e — Home: Next up and what Tasks can't show", () => 
     const sheet = page.getByRole("dialog")
     await expect(sheet.getByText("Where to look")).toBeVisible()
     await expect(sheet.getByRole("button", { name: "Save · next: Gas shutoff" })).toBeVisible()
+    // Skip goes on to the next step in the same sheet, as Save does (U11).
     await sheet.getByRole("button", { name: "I'm not sure yet, skip for now" }).click()
+    await expect(sheet.getByText("Where can you turn off the gas?")).toBeVisible()
+    await page.keyboard.press("Escape")
     await expect(sheet).toBeHidden()
     await expect(pinch.getByTestId("pinch-current")).toContainText("Where can you turn off the gas?")
 

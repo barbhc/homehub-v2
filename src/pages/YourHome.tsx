@@ -16,8 +16,8 @@ import { ListCard, ListRow, ListSection } from "@/components/layout/RowList"
 import { HomeProfileSection } from "@/components/settings/HomeProfileSection"
 import { HouseRulesSection } from "@/components/settings/HouseRulesSection"
 import { useNotes } from "@/components/notes/useNotes"
-import { pinchSpots } from "@/lib/homeSections"
-import { areaLine, basicsRows, houseNoteCount, roomNotesLine, PINCH_ICON, yourHomePart } from "@/lib/yourHome"
+import { PinchStepsCard } from "@/components/home/HomeSections"
+import { areaLine, basicsRows, houseNoteCount, roomNotesLine, yourHomePart } from "@/lib/yourHome"
 import { useCurrentHome, getHomeProfile, upsertHomeProfile, getRooms, type HomeProfile } from "@/modules/home"
 import { getTaskTemplates, addLibraryTask, dismissLibrarySuggestion, getHomeNotes, listHouseRules } from "@/modules/care"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
@@ -270,6 +270,7 @@ const BASICS_ICON = { type: HomeIcon, ownership: KeyRoundIcon, zip: MapPinIcon }
  * again; it never shows "Add" or "None yet" over data it couldn't read.
  */
 function NotesAndRules({ homeId }: { homeId: string }) {
+  const { home } = useCurrentHome()
   const { notes, error: notesError, reload: reloadNotes } = useNotes(`home-notes:${homeId}`, () => getHomeNotes(homeId))
   const [rooms, setRooms] = useState<{ room_id: string; name: string }[] | null>(null)
   const [rules, setRules] = useState<{ count: number } | { error: string } | null>(null)
@@ -303,20 +304,10 @@ function NotesAndRules({ homeId }: { homeId: string }) {
   return (
     <>
       <ListSection label="In a pinch" testId="home-pinch">
-        <ListCard>
-          {notesError ? failed(reloadNotes) : !notes ? <Quiet /> : pinchSpots(notes).map((s, i) => (
-            <ListRow
-              key={s.key}
-              first={i === 0}
-              icon={PINCH_ICON[s.key]}
-              title={s.label}
-              sub={s.value ?? "Not noted yet"}
-              action={s.value ? undefined : "Add"}
-              to={s.value ? "/inventory/notes" : `/inventory/notes?idea=${encodeURIComponent(s.idea)}`}
-              testId="home-pinch-row"
-            />
-          ))}
-        </ListCard>
+        {/* The same one-step-at-a-time card Home shows (U9). */}
+        {notes && !notesError
+          ? <PinchStepsCard homeId={homeId} homeName={home?.name ?? null} notes={notes} onSaved={reloadNotes} />
+          : <ListCard>{notesError ? failed(reloadNotes) : <Quiet />}</ListCard>}
       </ListSection>
 
       <ListSection label="Notes" testId="home-notes">

@@ -16,6 +16,16 @@ describe("UndoBar", () => {
     expect(onDismiss).toHaveBeenCalledOnce()   // undoing also closes it
   })
 
+  it("an extra button sits before Undo and does its own thing (U5, U12)", () => {
+    const onUndo = vi.fn(), onPress = vi.fn()
+    render(<UndoBar message="Done · next due Mar 1" extra={{ label: "Add details", onPress }} onUndo={onUndo} onDismiss={() => {}} />)
+    const names = screen.getAllByRole("button").map((b) => b.textContent || b.getAttribute("aria-label"))
+    expect(names.indexOf("Add details")).toBeLessThan(names.indexOf("Undo"))
+    fireEvent.click(screen.getByRole("button", { name: "Add details" }))
+    expect(onPress).toHaveBeenCalledOnce()
+    expect(onUndo).not.toHaveBeenCalled()
+  })
+
   it("omits Undo when the action cannot be reversed — a receipt, not a lie", () => {
     render(<UndoBar message="Marked done" onDismiss={() => {}} />)
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()

@@ -27,7 +27,7 @@ describe("ManualStep — the three sources, ranked AND weighted (HH-115)", () =>
     const body = document.body.textContent ?? ""
     expect(body.indexOf("Upload the PDF")).toBeGreaterThan(-1)
     expect(body.indexOf("Upload the PDF")).toBeLessThan(body.indexOf("Paste a link"))
-    expect(body.indexOf("Paste a link")).toBeLessThan(body.indexOf("Let us find it"))
+    expect(body.indexOf("Paste a link")).toBeLessThan(body.indexOf("Find it for me"))
   })
 
   it("gives upload the ONLY filled button — order alone was too weak a signal", () => {
@@ -44,12 +44,10 @@ describe("ManualStep — the three sources, ranked AND weighted (HH-115)", () =>
     expect(screen.getByText(/the one that always works/i)).toBeInTheDocument()
   })
 
-  it("names at least two ways the search goes wrong, not one line", () => {
+  it("says what the search does and the one check to make, without warning people off it (U4)", () => {
     render(<ManualStep {...props} />)
-    const caution = screen.getByText(/last resort/i).textContent ?? ""
-    expect(caution).toMatch(/parts list/i)
-    expect(caution).toMatch(/wrong model/i)
-    expect(caution).toMatch(/wrong upkeep/i)
+    expect(screen.getByText("We search the web for your model's manual. Check the model on the cover before you scan.")).toBeInTheDocument()
+    expect(screen.queryByText(/last resort|wrong upkeep/i)).toBeNull()
     expect(screen.getByText("Beta")).toBeInTheDocument()
   })
 
@@ -72,7 +70,7 @@ describe("ManualStep — the three sources, ranked AND weighted (HH-115)", () =>
 
   it("hides the search entirely when there is no brand and model to search with", () => {
     render(<ManualStep {...props} brand="" model="" />)
-    expect(screen.queryByText("Let us find it")).not.toBeInTheDocument()
+    expect(screen.queryByText("Find it for me")).not.toBeInTheDocument()
   })
 })
 

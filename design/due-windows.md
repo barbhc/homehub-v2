@@ -184,3 +184,14 @@ per *suggest-never-assume*.
 - Parse eval: cadence-range fixtures ("every 6–12 months") produce min/max, not
   a collapsed midpoint; score delta reported in the PR body.
 - No write-path change to instances in Phase 1 (diff proves it).
+
+## Missed seasonal work waits for its season (owner, 2026-12-23)
+
+December offered "Service the AC (usually summer)" under Good to do now. A window
+task whose date has passed AND whose season is closed now sits under **Waiting for
+its season** on Tasks, after Good to do now, and says "Back in May"
+(`seasonReturns`, `shared/care/seasonalWindow.ts`). It is never hidden, and it is
+off Home and out of its counts until the season opens. "… before summer" opens a
+month early; an Essential keeps one month after its season; a lapsed safety check
+never waits; a real deadline never waits. Push reminders do not know this yet
+(`firebase/functions/src/push`): that needs a functions deploy.

@@ -118,7 +118,7 @@ the manual is where upkeep comes from.
 flowchart LR
     A[/inventory/add\nlane chooser/] -->|Appliance or device| B[Brand + model\ntype them, or scan the label]
     A -->|Everything else| C[Name — main column]
-    B --> D["Add the manual"\nupload · or paste a link · let us find it Beta]
+    B --> D["Add the manual"\nupload · or paste a link · find it for me Beta]
     C --> E[Add item]
     D -->|scan started, never awaited| F[Item page]
     D -->|I'll add it later| F

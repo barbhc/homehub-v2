@@ -32,6 +32,7 @@ exports[`one Home load — a home with history, no user routines (the usual case
     },
     "completedThisMonth": 3,
     "dueSoonCount": 4,
+    "goodNowCount": 9,
     "nextUp": {
       "dueDate": "2026-06-23",
       "windowStart": "2026-05-24",
@@ -678,6 +679,7 @@ exports[`one Home load — with user routines (guides come from the routines) > 
     },
     "completedThisMonth": 3,
     "dueSoonCount": 4,
+    "goodNowCount": 9,
     "nextUp": {
       "dueDate": "2026-06-23",
       "windowStart": "2026-05-24",

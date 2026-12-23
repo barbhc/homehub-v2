@@ -281,8 +281,8 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   keyboard blur (Tab, iOS Done) of a complete link. A touch waits for its
   click: its focus change and click come after the finger lifts. Behaviour
   only. — review 2026-10-01 (switch-safety batch)
-- "Let us find it" is **last, muted, badged Beta**, and says how it goes
-  wrong. — HH-107, HH-115
+- "Find it for me" is **last and badged Beta**, and says to check the model on
+  the cover before scanning. — HH-107, HH-115; U4 (owner, 2026-12-23)
 - **Zero-byte files are refused** before any upload or AI spend. — HH-128
 - At capacity the button **stands down** and says the scan is queued and will
   start itself. — HH-124, HH-131
@@ -536,8 +536,9 @@ desktop (`DesktopItemDetail`) is unchanged.
   - **Read, nothing saved yet:** stage "done" with a preview draft waiting —
     and either never saved, or read again (a rescan) since it was. A draft a
     later commit-mode run (Fill gaps) overtook does not count. Upkeep says
-    "Upkeep lands here once you save the review." and holds the space with
-    no button: the hand-off card owns that decision. The Ask card says "Save
+    "Review the 1 task we found, and upkeep shows here." (the hand-off
+    card's own count; tips and steps alone "show here") in words only, with
+    no grey bars (U15, owner 2026-12-23) and no button: the hand-off card owns that decision. The Ask card says "Save
     what we found and answers come from your manual." — HH-141; the rescan
     case HH-161 (the tray and the page used to disagree about it)
 - **The hand-off card has one job**: one card between the name block and
@@ -819,6 +820,14 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
   from an offer is reported against what the MANUAL said.
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
+
+### Superseded by the pre-launch usability fixes (owner, 2026-12-23)
+
+| Rule | Why it no longer applies |
+|---|---|
+| HH-107 / HH-115: "Let us find it" is muted and says how it goes wrong ("A last resort. It often returns the wrong document…") | U4: the warning talked people out of a feature it also offered. It is "Find it for me", in ink, still last and still Beta, with the one check that catches its mistake. |
+| HH-161 S2.5 / S3.4: Upkeep "holds the space" with three grey bars under "Upkeep lands here once you save the review." | U15: the bars read as a page still loading. The sentence stands alone and says what to do. The bars stay only while a manual is being read. |
+| The room chip always says "Add room" when there is no room | U13: not while "Suggested: Kitchen" is offered right above it. Any other room is still in Details & records. |
 
 ### Superseded by layout A (owner, 2026-12-22), phone only
 

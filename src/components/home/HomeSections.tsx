@@ -74,7 +74,7 @@ export function AskField() {
 export type HomeExtras = { ready: boolean; failed: string[] }
 const READY: HomeExtras = { ready: true, failed: [] }
 
-export function NextUp({ homeId, tasks, upcoming, nextUp = null, extras = READY, completingId, actionError, onComplete, onSnooze }: {
+export function NextUp({ homeId, tasks, upcoming, nextUp = null, goodNow = 0, extras = READY, completingId, actionError, onComplete, onSnooze }: {
   homeId: string | null
   /** While the forward schedule is still loading, or failed, an empty week is
    *  not known to be empty: nothing is claimed (HomeLoadNote says a failure). */
@@ -83,6 +83,8 @@ export function NextUp({ homeId, tasks, upcoming, nextUp = null, extras = READY,
   upcoming: MaintenanceTaskFull[]
   /** The next due date from the stats, for when the forward feed hasn't come yet (HH-92). */
   nextUp?: { dueDate: string; windowStart: string } | null
+  /** How many tasks Tasks lists under "Good to do now" (stats.goodNowCount). */
+  goodNow?: number
   completingId: string | null
   actionError?: { id: string; message: string } | null
   onComplete: (id: string) => void
@@ -98,10 +100,18 @@ export function NextUp({ homeId, tasks, upcoming, nextUp = null, extras = READY,
     return (
       <Section label="Next up" testId="next-up">
         <div className={`${CARD} px-4 py-4`} style={{ background: SURFACE, borderColor: LINE }} data-testid="next-up-quiet">
-          <p className="text-[1.0625rem] font-semibold leading-[1.3]" style={{ color: INK }}>Nothing due this week</p>
+          <p className="text-[1.0625rem] font-semibold leading-[1.3]" style={{ color: INK }}>{goodNow > 0 ? "Nothing urgent this week" : "Nothing due this week"}</p>
           <p className="mt-0.5 text-[0.9375rem] leading-[1.33]" style={{ color: SUB }}>
-            {/* HH-92: never "nothing is scheduled" over scheduled work. */}
-            {ahead?.dueDate
+            {/* HH-92: never "nothing is scheduled" over scheduled work — nor
+                "nothing is late" over a Tasks list that has eight (U2). */}
+            {goodNow > 0 ? (
+              <>
+                {goodNow === 1 ? "1 task is" : `${goodNow} tasks are`} good to do when you have time.{" "}
+                <Link to="/maintenance" className="hit-44 inline-flex items-center whitespace-nowrap font-semibold" style={{ color: TEAL }}>
+                  See {goodNow === 1 ? "it" : "them"} <ChevronRightIcon className="size-4" aria-hidden />
+                </Link>
+              </>
+            ) : ahead?.dueDate
               ? `Next up: ${lowerFirst(ahead.title)}, ${fmtShortDate(ahead.dueDate)}.`
               : nextUp?.dueDate
                 ? `Nothing is late. The next task is ${fmtShortDate(nextUp.dueDate)}.`
@@ -291,12 +301,6 @@ export function InAPinch({ homeId, homeName, notes, notesError, providers, provi
   /** A step's note was saved: read the notes again. */
   onSaved: () => void
 }) {
-  const [skipped, setSkipped] = useState<PinchKey[]>(() => readSkipped(homeId))
-  const [writing, setWriting] = useState<PinchKey | null>(null)
-  // Save · next: the sheet closes itself after a save, and this says which
-  // step it hands over to instead of closing.
-  const handOff = useRef<PinchKey | null>(null)
-
   // A failed read never asks: that would say a shutoff isn't noted when it
   // might be (design/home-next.md, failure modes).
   if (notesError || providersError) {
@@ -310,21 +314,69 @@ export function InAPinch({ homeId, homeName, notes, notesError, providers, provi
     )
   }
   if (!notes || !providers) return null // still loading: nothing rather than a guess
+  const pros = prosSummary(providers)
+
+  return (
+    <Section label="In a pinch" testId="in-a-pinch">
+      <p className="-mt-1 pl-0.5 text-[0.8125rem] leading-[1.38]" style={{ color: SUB }}>
+        Where to turn things off in an emergency, so anyone at home can find it.
+      </p>
+      <PinchStepsCard homeId={homeId} homeName={homeName} notes={notes} onSaved={onSaved} />
+      <div className={`${CARD} mt-2`} style={{ background: SURFACE, borderColor: LINE }}>
+        <Row
+          first
+          icon={PhoneIcon}
+          title="Your pros"
+          sub={pros.names.length ? pros.names.join(" · ") : "Save a plumber before you need one"}
+          action={pros.names.length ? undefined : "Add"}
+          to="/providers"
+          testId="pinch-row"
+        />
+      </div>
+    </Section>
+  )
+}
+
+/**
+ * The three shutoffs' card and the sheet that writes them: Home's In a pinch
+ * and the Your home page show this same one (U9, owner 2026-12-23).
+ */
+export function PinchStepsCard({ homeId, homeName, notes, onSaved }: {
+  homeId: string
+  homeName: string | null
+  notes: CareNote[]
+  /** A step's note was saved: read the notes again. */
+  onSaved: () => void
+}) {
+  const [skipped, setSkipped] = useState<PinchKey[]>(() => readSkipped(homeId))
+  const [writing, setWriting] = useState<PinchKey | null>(null)
+  // Save · next: the sheet closes itself after a save, and this says which
+  // step it hands over to instead of closing.
+  const handOff = useRef<PinchKey | null>(null)
+
   const spots = pinchSpots(notes)
   const steps = pinchSteps(spots, skipped)
-  const pros = prosSummary(providers)
   const total = spots.length
 
   const skip = (key: PinchKey) => {
     const next = skipPinch(skipped, key)
     setSkipped(next)
     writeSkipped(homeId, next)
+    return next
   }
   // The step being written and what comes after it, read from the same order
   // the card shows.
   const writingRow = writing ? spots.find((r) => r.key === writing) ?? null : null
   const afterWriting = writing ? [steps.current, ...steps.upcoming].filter((r): r is PinchRow => !!r && r.key !== writing)[0] ?? null : null
-  const stepNumber = (key: PinchKey) => steps.done.length + 1 + [steps.current, ...steps.upcoming].findIndex((r) => r?.key === key)
+  // Its fixed place among the three: counting from the order left would call
+  // every step "1 of 3" as each one is skipped to the back of the line.
+  const stepNumber = (key: PinchKey) => spots.findIndex((r) => r.key === key) + 1
+  // Skip in the sheet goes on to the next step, as Save does (U11), and closes
+  // once every step left has been skipped, so it never goes round in a circle.
+  const skipAndNext = (key: PinchKey) => {
+    const now = skip(key)
+    setWriting([steps.current, ...steps.upcoming].find((r) => r && !now.includes(r.key))?.key ?? null)
+  }
 
   const save = async (text: string): Promise<string | null> => {
     if (!writingRow) return null
@@ -344,10 +396,7 @@ export function InAPinch({ homeId, homeName, notes, notesError, providers, provi
   }
 
   return (
-    <Section label="In a pinch" testId="in-a-pinch">
-      <p className="-mt-1 pl-0.5 text-[0.8125rem] leading-[1.38]" style={{ color: SUB }}>
-        Where to turn things off in an emergency, so anyone at home can find it.
-      </p>
+    <>
       <div className={CARD} style={{ background: SURFACE, borderColor: LINE }} data-testid="pinch-steps">
         {steps.done.map((s, i) => (
           <Link
@@ -414,17 +463,6 @@ export function InAPinch({ homeId, homeName, notes, notesError, providers, provi
           </div>
         ))}
       </div>
-      <div className={`${CARD} mt-2`} style={{ background: SURFACE, borderColor: LINE }}>
-        <Row
-          first
-          icon={PhoneIcon}
-          title="Your pros"
-          sub={pros.names.length ? pros.names.join(" · ") : "Save a plumber before you need one"}
-          action={pros.names.length ? undefined : "Add"}
-          to="/providers"
-          testId="pinch-row"
-        />
-      </div>
       {writingRow && (
         <NoteComposer
           key={writingRow.key}
@@ -442,11 +480,11 @@ export function InAPinch({ homeId, homeName, notes, notesError, providers, provi
             worth: PINCH_STEP[writingRow.key].worth,
             example: PINCH_STEP[writingRow.key].example,
             saveLabel: afterWriting ? `Save · next: ${afterWriting.label}` : "Save",
-            onSkip: () => { skip(writingRow.key); setWriting(null) },
+            onSkip: () => skipAndNext(writingRow.key),
           }}
         />
       )}
-    </Section>
+    </>
   )
 }
 

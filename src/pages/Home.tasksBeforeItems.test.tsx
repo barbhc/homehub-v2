@@ -32,7 +32,7 @@ vi.mock("@/modules/home", () => ({
   // An onboarding home has not answered the old profile questions — the banner must still not show.
   useHomeProfile: () => ({ profile: { completed_at: null, preferred_mode: null }, error: undefined }),
 }))
-vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null } }))
+vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null }, callable: () => async () => ({ data: null }) }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentials", derivedLevel: "essentials" }) }))
 vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))

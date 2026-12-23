@@ -15,7 +15,7 @@ I know about my home?"
 | Section | Shows | When it hides |
 |---|---|---|
 | Ask | one text field and a send button; typing and sending opens Ask with the question asked (`/chat?q=`). Starter chips stay for early homes | never |
-| **Next up** | the week's first task as the task card (`design/task-card.md`): status line, title (Title 3), item and minutes, supply, Mark done + Snooze, arrow to the task page. Under it "N more this week ›" to Tasks | replaced by "Nothing due this week" + the next date when the week is empty |
+| **Next up** | the week's first task as the task card (`design/task-card.md`): status line, title (Title 3), item and minutes, supply, Mark done + Snooze, arrow to the task page. Under it "N more this week ›" to Tasks | replaced when the week is empty by "Nothing urgent this week" + "4 tasks are good to do when you have time. See them ›" (U2, 2026-12-23), or "Nothing due this week" + the next date when none are |
 | **Heads up** | a decision waiting or a date within 60 days: a recall on an item, a manual ready to review, a warranty ending within 60 days | hides when empty |
 | **Coming up** | up to three tasks after this week, each with a date tile. A window shows its month only ("JUL"); a real deadline shows the day too. "Calendar" link to Tasks | hides when empty |
 | (existing next-step slot) | "What's in your home?" for early homes, or "This month at your home" | as today |
@@ -85,6 +85,7 @@ time that still shows what's coming. Mock: project files `in-a-pinch-wording/`
   House notes). The first un-noted one is the step in focus: "Water shutoff · 1 of
   3", its own question ("Where is your main water valve?"), **Add a note** and
   **Skip**. The rest wait as quiet rows, "Up next: …" then "Then: …".
+- The number is the step's place among the three, not in the order left.
 - **Skip** sends that step to the back of the line (remembered per home on this
   device, `homehub:pinchSkipped:<homeId>`), so it comes back after the others;
   a skip never hides one. All three noted: three done rows, nothing asks.
@@ -92,7 +93,9 @@ time that still shows what's coming. Mock: project files `in-a-pinch-wording/`
   question as the title, a "Where to look" box (places to look, hedged; never a
   claim about this home; the gas step gives no do-it-yourself shutoff advice),
   an empty box with an example, no idea chips, **Save · next: …** (plain "Save"
-  on the last step) and "I'm not sure yet, skip for now". The note is saved as a
+  on the last step) and "I'm not sure yet, skip for now", which goes on to the
+  next step as Save does and closes once every step was skipped (U11,
+  2026-12-23). The note is saved as a
   house note headed with the step's label ("Water shutoff: …"), so it matches
   exactly as before. A failed save keeps the sheet, the text and the error.
 
