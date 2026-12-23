@@ -669,6 +669,11 @@ test.describe("journey walks", () => {
 
     // "Details & records" carries Add when nothing is filled in, Edit when
     // something is. Either opens the same one form.
+    // Layout A (owner, 2026-12-22): on the phone they sit under "When you
+    // need it", behind a closed "Details and warranty" row.
+    const detailsRow = page.getByTestId("need-it-details").filter(visible).first()
+    await expect(detailsRow).toBeVisible({ timeout: 20_000 })
+    if ((await detailsRow.getAttribute("aria-expanded")) !== "true") await detailsRow.click()
     const openDetails = page.getByRole("button", { name: /^(Add|Edit)$/ }).filter(visible).first()
     await openDetails.click()
     const dateField = page.locator("#details-purchased")
