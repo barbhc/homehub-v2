@@ -290,8 +290,10 @@ Key mechanics:
   days; hidden when empty); **Coming up** (up to three tasks after this week, a
   month tile, the day only for a real deadline; a new home sees each task's next
   round); the one next-step card; **In a pinch** (water, gas and power shutoffs
-  from house notes, then Your pros; an empty row says Add and opens that note;
-  a failed read says so, never Add); **Pinned by you** (notes pinned from House
+  from house notes one step at a time: the first un-noted one asks its question
+  with Add a note and Skip, the rest wait as "Up next"; Add a note opens a sheet
+  with where to look and "Save · next"; then Your pros; a failed read says so and
+  never asks); **Pinned by you** (notes pinned from House
   notes; hidden when none). The week list, the warranty line and the desktop
   recall rail are gone from Home.
 - Tasks: rows (phone and desktop) open in place into the task card (Mark

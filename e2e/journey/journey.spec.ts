@@ -192,7 +192,7 @@ test.describe("journey walks", () => {
     await expect(page.getByTestId("in-a-pinch").filter(visible).first()).toContainText("Water shutoff")
     // B4 (D5): the card's footer is Add My Exact Models now, not "Snap a label instead".
     await expect(nextCard.getByText(/Snap a label instead/)).toHaveCount(0)
-    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch rows saying Add — no set-up hero, no tour yet",
+    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch asking one step at a time (water first, gas up next) — no set-up hero, no tour yet",
       nextCard)
     await nextCard.getByRole("button", { name: "Add My Exact Models" }).click()
     // Nothing selected, nothing made: the add screen's appliance lane.

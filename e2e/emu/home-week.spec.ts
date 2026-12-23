@@ -43,11 +43,21 @@ test.describe("emulator e2e — Home: Next up and what Tasks can't show", () => 
 
     // Heads up: the seeded microwave manual waits for review.
     await expect(page.getByTestId("heads-up").filter(visible)).toContainText("Manual ready to review")
-    // In a pinch: the seeded providers fill Your pros; unnoted shutoffs say Add.
+    // In a pinch: one step asks at a time, the rest wait as "Up next"; the
+    // seeded providers fill Your pros (Sonia's test, 2026-12-14).
     const pinch = page.getByTestId("in-a-pinch").filter(visible)
-    await expect(pinch).toContainText("Water shutoff")
+    await expect(pinch.getByTestId("pinch-current")).toContainText("Where is your main water valve?")
+    await expect(pinch.getByTestId("pinch-upcoming").first()).toHaveText("Up next: Gas shutoff")
     await expect(pinch).toContainText("Your pros")
-    await expect(pinch.getByRole("link", { name: /Gas shutoff/ })).toHaveAttribute("href", "/inventory/notes?idea=Gas%20shutoff")
+    await expect(pinch.getByRole("button", { name: "Add a note" })).toHaveCount(1)
+    // Add a note opens the step's sheet with where to look; skipping moves on.
+    await pinch.getByRole("button", { name: "Add a note" }).click()
+    const sheet = page.getByRole("dialog")
+    await expect(sheet.getByText("Where to look")).toBeVisible()
+    await expect(sheet.getByRole("button", { name: "Save · next: Gas shutoff" })).toBeVisible()
+    await sheet.getByRole("button", { name: "I'm not sure yet, skip for now" }).click()
+    await expect(sheet).toBeHidden()
+    await expect(pinch.getByTestId("pinch-current")).toContainText("Where can you turn off the gas?")
 
     // Ask is one field: typing and sending opens Ask with the question.
     await page.getByRole("textbox", { name: "Ask about your home" }).filter(visible).fill("Why is my furnace clicking?")

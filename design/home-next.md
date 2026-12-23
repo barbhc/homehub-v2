@@ -19,7 +19,7 @@ I know about my home?"
 | **Heads up** | a decision waiting or a date within 60 days: a recall on an item, a manual ready to review, a warranty ending within 60 days | hides when empty |
 | **Coming up** | up to three tasks after this week, each with a date tile. A window shows its month only ("JUL"); a real deadline shows the day too. "Calendar" link to Tasks | hides when empty |
 | (existing next-step slot) | "What's in your home?" for early homes, or "This month at your home" | as today |
-| **In a pinch** | fixed: Water shutoff, Gas shutoff, Breaker panel (from house notes whose heading names them), then Your pros (saved providers for plumbing, electrical, heating). An empty row says "Add" | never |
+| **In a pinch** | one line on why ("Where to turn things off in an emergency…"), then the three shutoffs one step at a time (below), then Your pros as its own card (saved providers for plumbing, electrical, heating; "Add" when none) | never |
 | **Pinned by you** | house, room or item notes the household pinned (a pin on each note row) | hides when nothing is pinned |
 
 Coming up's month-only tile keeps the due-windows rule (`design/due-windows.md`):
@@ -33,7 +33,8 @@ the build shows "JUL" for windows.
   notes; no rules change. Pinning doesn't touch `updatedAt` (it isn't an edit).
 - **In a pinch:** read-only over existing house notes (`splitNote` heading) and
   `serviceProviders` (`category`). "Gas shutoff" joins `HOUSE_IDEAS`.
-  "Add" opens House notes with that idea's composer open (`/inventory/notes?idea=`).
+  Superseded 2026-12-22 (below): Home no longer links to `/inventory/notes?idea=`;
+  the step writes its note in place. Your Home's list still uses that link.
 - **Heads up:** existing feeds only: `notices.recalls`, the scan tray's `ready`,
   `timelyWarranty`.
 - **Coming up:** the dashboard's existing `upcoming` list.
@@ -41,7 +42,7 @@ the build shows "JUL" for windows.
 ## Edge cases
 
 1. **A brand-new home** (no items, no notes, no providers): Next up, maybe Coming
-   up, and In a pinch with every row saying "Add". Heads up and Pinned hidden.
+   up, and In a pinch asking about water first. Heads up and Pinned hidden.
 2. **A note titled "Water shutoff" written in a room, not the house:** In a pinch
    reads house-scope notes only; a room note never fills a house-wide shutoff.
 3. **Two notes headed "Water shutoff":** the most recently updated one wins.
@@ -49,7 +50,7 @@ the build shows "JUL" for windows.
 ## Failure modes
 
 - **Notes or providers fail to load:** In a pinch says "Couldn't load these. Try
-  again" in place. It must never show "Add" for a row it couldn't read; that
+  again" in place. It must never ask (no "Add a note", no "Add") about a row it couldn't read; that
   would tell someone their shutoff isn't noted when it is.
 - **Pinning fails:** the pin control says so on the row and the note stays as it was.
 - **Mark done / Snooze fails on Next up:** the error shows on the card (as today).
@@ -65,6 +66,29 @@ the build shows "JUL" for windows.
   document yet). In a pinch matches looser headings ("Main water valve").
 - Coming up's date is read out ("In July: …"); the tile is decorative.
 - In a pinch and Pinned read once, in the tree that is shown.
+
+## In a pinch, one step at a time (owner, 2026-12-22)
+
+Supersedes the three "Add" rows. Sonia (usability test, 2026-12-14) couldn't tell
+what "Water shutoff · Where the main valve is · Add" wanted until she tapped it;
+the owner found "Note where…" on every row repetitive and asked for one step at a
+time that still shows what's coming. Mock: project files `in-a-pinch-wording/`
+(`2-hybrid-*.png`, `3-note-sheet-*.png`, `requirements.md`).
+
+- One card. A noted shutoff is a done row (its note's first line, a check, opens
+  House notes). The first un-noted one is the step in focus: "Water shutoff · 1 of
+  3", its own question ("Where is your main water valve?"), **Add a note** and
+  **Skip**. The rest wait as quiet rows, "Up next: …" then "Then: …".
+- **Skip** sends that step to the back of the line (remembered per home on this
+  device, `homehub:pinchSkipped:<homeId>`), so it comes back after the others;
+  a skip never hides one. All three noted: three done rows, nothing asks.
+- **Add a note** opens the note sheet in step mode (`NoteComposer` `step`): the
+  question as the title, a "Where to look" box (places to look, hedged; never a
+  claim about this home; the gas step gives no do-it-yourself shutoff advice),
+  an empty box with an example, no idea chips, **Save · next: …** (plain "Save"
+  on the last step) and "I'm not sure yet, skip for now". The note is saved as a
+  house note headed with the step's label ("Water shutoff: …"), so it matches
+  exactly as before. A failed save keeps the sheet, the text and the error.
 
 ## Done means
 
