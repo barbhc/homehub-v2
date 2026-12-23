@@ -463,7 +463,9 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     // Also pinned in retiredDesigns.test.ts; repeated here beside the behaviour
     // it guarantees (the render below), so the contract reads in one place.
     const doors = SOURCES.filter((s) => /<ManualStep[\s/>]/.test(s.code)).map((s) => s.path).sort()
-    expect(doors).toEqual(["src/pages/SmartAddItem.tsx", "src/pages/item-detail/ManualSection.tsx"])
+    // ItemModelsPage (the exact-models step-through, owner 2026-12-23) is a third
+    // door onto the SAME component, never a copy of it.
+    expect(doors).toEqual(["src/pages/ItemModelsPage.tsx", "src/pages/SmartAddItem.tsx", "src/pages/item-detail/ManualSection.tsx"])
   })
 
   for (const [label, width] of [["390px", 390], ["desktop", 1440]] as const) {

@@ -15,12 +15,11 @@ import { useNavigate, useParams } from "react-router-dom"
 import { PageContainer, PageHeader, LoadErrorState } from "@/components/layout"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
 import { DEFAULT_IDENTIFY_DATA } from "@/components/smart-add/identifyData"
-import { identifyFromItem, modelWrite } from "@/lib/itemModel"
+import { identifyFromItem } from "@/lib/itemModel"
+import { saveItemModel } from "@/lib/itemModelSave"
 import { getRooms, useCurrentHome } from "@/modules/home"
 import { useAuth } from "@/modules/auth"
-import { getItemUnit, updateItemUnit } from "@/modules/items"
-import { uploadItemPhoto } from "@/modules/inventory/services/storageService"
-import { runPostCreateLookup } from "@/modules/inventory/services/postCreateLookup"
+import { getItemUnit } from "@/modules/items"
 import type { ItemUnit } from "@/integrations/types"
 
 type Loaded = { item: ItemUnit; roomName: string | null }
@@ -56,24 +55,11 @@ export default function ItemModelPage() {
     if (!homeId || !id || !loaded) return
     setSaving(true)
     setError(null)
-    const { patch, sameProduct } = modelWrite(loaded.item, data)
-    const res = await updateItemUnit(homeId, id, patch)
+    const res = await saveItemModel({ homeId, item: loaded.item, data, labelPhoto, userId: user?.id })
     if (res.error) {
       setSaving(false)
-      setError(`Couldn't save. ${res.error.message}`)
+      setError(res.error)
       return
-    }
-    // The photo and the lookup are fire-and-forget, as in the add flow: the
-    // brand and model are saved, so a failure costs only the extra.
-    if (labelPhoto && user?.id && !loaded.item.photo_storage_ref) {
-      void uploadItemPhoto(homeId, id, labelPhoto, user.id).then((r) => {
-        if (r.error) console.warn("[item-model] label photo attach failed:", r.error.message)
-      })
-    }
-    if (!sameProduct) {
-      void runPostCreateLookup({ ...loaded.item, ...patch, lookup_suggestions: null } as ItemUnit).catch((e) => {
-        console.warn("[item-model] product lookup failed:", e)
-      })
     }
     navigate(thenManual ? `/items/${id}?addManual=1` : `/items/${id}`, { replace: true })
   }

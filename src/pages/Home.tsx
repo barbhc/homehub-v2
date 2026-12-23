@@ -112,6 +112,8 @@ export default function Home() {
   // for the normal Home while she still has rows to add — the same reason
   // NextStepCard has appliancesPinned. Reset when the home changes.
   const [setupPinned, setSetupPinned] = useState(false)
+  /** The home whose "What's in your home?" card she is picking in (kept past three items). */
+  const [nextStepPinnedFor, setNextStepPinnedFor] = useState<string | null>(null)
   // The empty-Home card shrunk to its one row (Not now): Home then shows its
   // own top around that row (seventeen fixes, mock m3). Read from the card's
   // per-device flag so a reload keeps the layout; the card reports changes.
@@ -290,8 +292,11 @@ export default function Home() {
   const starters = (!isNewUser || setupRowOnly) && (stats?.totalItems ?? 0) < 3
     ? askStartersForHome(homeProfile, localToday())
     : []
-  const earlyCard = !isNewUser && !hasItemsNoUpkeep && homeId && (stats?.totalItems ?? 0) < 3
-    ? <NextStepCard key={homeId} homeId={homeId} totalItems={stats?.totalItems ?? 0} onChanged={() => refresh()} />
+  // Once she is picking in "What's in your home?", the card stays for the visit:
+  // one Add can make several items (Sonia I2, owner 2026-12-23), and the card
+  // must not vanish at three, before it can offer their exact models.
+  const earlyCard = !isNewUser && !hasItemsNoUpkeep && homeId && ((stats?.totalItems ?? 0) < 3 || nextStepPinnedFor === homeId)
+    ? <NextStepCard key={homeId} homeId={homeId} totalItems={stats?.totalItems ?? 0} onChanged={() => refresh()} onEngaged={() => setNextStepPinnedFor(homeId)} />
     : null
   // The monthly refresh (release D) takes the same one slot when this month
   // has something to offer — for every working home, not only early ones.

@@ -388,7 +388,7 @@ export function WhatsInYourHomeCard({ homeId, onEngaged, onFinished, onCollapsed
         {savingFacts && <Loader2Icon className="size-4 animate-spin" aria-hidden />}
         See Suggested Care
       </button>
-      <button type="button" onClick={() => navigate(exactModelsTarget([...created.values()], tickedKinds))} disabled={!ready}
+      <button type="button" onClick={() => navigate(exactModelsTarget([...created].map(([kind, id]) => ({ id, kind })), tickedKinds))} disabled={!ready}
         className="mt-3 inline-flex min-h-12 w-full items-center justify-center rounded-full border px-5 text-base font-bold disabled:opacity-60" style={OUTLINED}>
         Add My Exact Models
       </button>

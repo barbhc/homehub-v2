@@ -3,8 +3,9 @@
  * approved the mock 2026-11-19).
  *
  * Which card, in order:
- *   1. no items and not dismissed here → "What's in your home?" A tap SELECTS
- *      an appliance and shows its typical care; nothing is written until Add.
+ *   1. no items and not dismissed here → "What's in your home?" Taps TICK
+ *      several; "See their care" lists their typical care together; nothing
+ *      is written until the one Add.
  *   2. otherwise, while there is a question worth asking → one question.
  *      Yes saves the fact and offers what it unlocks; nothing is added until Add.
  *   3. otherwise, no items → "Snap a label" (the D8 card). Otherwise nothing.
@@ -13,7 +14,7 @@
  * dismisses it, so adding the first appliance does not swap the card out from
  * under their thumb. The parent keys this by home id.
  */
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import useSWR from "swr"
 import { CameraIcon, CheckIcon, Loader2Icon } from "lucide-react"
@@ -24,7 +25,9 @@ import { track } from "@/lib/analytics"
 import { localToday } from "../../../shared/dates/calendar"
 import { firstDueDates } from "../../../shared/care/firstList"
 import type { CareEntry, CareFacts } from "../../../shared/care/library"
-import { appliancesToOffer, applianceCare, exactModelsTarget, nextQuestion, type Appliance, type CareRow } from "../../../shared/care/dayOne"
+import { APPLIANCES, appliancesToOffer, exactModelsTarget, nextQuestion, type Appliance, type CareRow, type CreatedItem } from "../../../shared/care/dayOne"
+import type { CareKind } from "../../../shared/care/library"
+import { addedLine, addLabel, careForTicked, easyLine, hardOnlyLine, listNames, splitByEase } from "@/lib/exactModels"
 import { createApplianceItem, dayOneKey, dismissKey, fetchDayOne, readLocal, writeLocal, type DayOneData } from "./dayOneData"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", LINE = "var(--hh-line2)", SURFACE = "var(--hh-surface)"
@@ -62,11 +65,13 @@ async function addEntries(homeId: string, itemUnitId: string | null, entries: Ca
 
 // ── the card ────────────────────────────────────────────────────────────────
 
-export function NextStepCard({ homeId, totalItems, onChanged }: {
+export function NextStepCard({ homeId, totalItems, onChanged, onEngaged }: {
   homeId: string
   totalItems: number
   /** A write landed: Home re-reads its list. */
   onChanged: () => void
+  /** She tapped a chip: Home keeps this card for the visit, even past three items. */
+  onEngaged?: () => void
 }) {
   const { data, error, mutate } = useSWR(dayOneKey(homeId), () => fetchDayOne(homeId), { revalidateOnFocus: false })
   const [dismissed, setDismissed] = useState(() => readLocal(dismissKey(homeId)) === "1")
@@ -102,7 +107,7 @@ export function NextStepCard({ homeId, totalItems, onChanged }: {
         homeId={homeId}
         data={data}
         onAdded={refreshAll}
-        onEngaged={() => setAppliancesPinned(true)}
+        onEngaged={() => { setAppliancesPinned(true); onEngaged?.() }}
         onDismiss={() => {
           writeLocal(dismissKey(homeId), "1")
           setDismissed(true)
@@ -134,6 +139,17 @@ export function NextStepCard({ homeId, totalItems, onChanged }: {
 
 // ── "What's in your home?" ──────────────────────────────────────────────────
 
+type Stage = "pick" | "care" | "added"
+
+/**
+ * Sonia's test (2026-12-14, I2): she tapped water heater, dishwasher and
+ * washer expecting to pick several, and each tap opened one appliance's care
+ * with its own Add ("My mindset was bulk select and then go into detail for
+ * each"). Owner, 2026-12-22/23 (mock: project files multi-select/, 1- and
+ * 3-easy-first): tick several, see their care in one list, one Add. After it,
+ * only the ones easy to identify are offered "their exact models", one at a
+ * time; a furnace, central air or water heater is never led with.
+ */
 function AppliancesCard({ homeId, data, onAdded, onEngaged, onDismiss }: {
   homeId: string
   data: DayOneData
@@ -143,46 +159,90 @@ function AppliancesCard({ homeId, data, onAdded, onEngaged, onDismiss }: {
   onDismiss: () => void
 }) {
   const navigate = useNavigate()
+  const [stage, setStage] = useState<Stage>("pick")
   const [showMore, setShowMore] = useState(false)
-  const [selected, setSelected] = useState<Appliance | null>(null)
-  /** Kinds added in this visit: their chips stay, checked. */
-  const [added, setAdded] = useState<Appliance[]>([])
-  /** The items made in this visit, so Add My Exact Models opens the one she
-   *  just added instead of starting a second (before-friends B4, Codex). */
-  const [createdIds, setCreatedIds] = useState<string[]>([])
-  const [confirm, setConfirm] = useState<string | null>(null)
+  /** Kinds ticked and not yet added. */
+  const [ticked, setTicked] = useState<CareKind[]>([])
+  /** What this visit added, in order: their chips stay, checked. */
+  const [added, setAdded] = useState<CreatedItem[]>([])
+  /** The last Add's counts, for the confirmation. */
+  const [lastAdd, setLastAdd] = useState<{ items: number; tasks: number } | null>(null)
 
   const offers = appliancesToOffer(data.items)
-  const chips = [...added.filter((a) => !offers.some((o) => o.kind === a.kind)), ...offers]
-  const visible = chips.filter((a) => !a.more || showMore || added.some((x) => x.kind === a.kind))
+  const applianceFor = (kind: CareKind) => APPLIANCES.find((a) => a.kind === kind)!
+  const addedApps = added.map((c) => applianceFor(c.kind))
+  // In the library's order, so an Add never reshuffles the chips under her thumb.
+  const chips = APPLIANCES.filter((a) => offers.some((o) => o.kind === a.kind) || addedApps.some((x) => x.kind === a.kind))
+  const visible = chips.filter((a) => !a.more || showMore || added.some((x) => x.kind === a.kind) || ticked.includes(a.kind))
   const hasMore = chips.some((a) => a.more) && !showMore
+  const tickedApps = ticked.map(applianceFor)
+
+  const cardRef = useRef<HTMLElement>(null)
+  // The chips sit low on Home, so the next step could open under the tab bar
+  // and the tap seemed to do nothing (pre-launch check U1): bring the card's
+  // new state into view, and no move at all when it already fits.
+  const reveal = () => {
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    requestAnimationFrame(() => cardRef.current?.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" }))
+  }
+
+  if (stage === "care") {
+    return (
+      <section ref={cardRef} aria-labelledby="day-one-care" data-testid="appliances-card" data-tour-halt="" className="scroll-mb-[calc(var(--hh-tabbar-clear)+12px)] scroll-mt-20 rounded-2xl px-5 py-5" style={{ background: "var(--hh-teal-wash)" }}>
+        <TheirCare
+          homeId={homeId}
+          ticked={tickedApps}
+          data={data}
+          onBack={() => { setStage("pick"); reveal() }}
+          onItemCreated={(c) => setAdded((xs) => (xs.some((x) => x.id === c.id) ? xs : [...xs, c]))}
+          onDone={async (items, tasks) => {
+            setTicked([])
+            setLastAdd({ items, tasks })
+            setStage("added")
+            reveal()
+            await onAdded()
+          }}
+        />
+      </section>
+    )
+  }
+
+  const { easy, hard } = splitByEase(added)
+  const easyApps = easy.map((c) => applianceFor(c.kind))
+  const hardApps = hard.map((c) => applianceFor(c.kind))
+  const picking = ticked.length > 0
 
   return (
-    <section aria-labelledby="day-one-appliances" data-testid="appliances-card" data-tour-halt="" className="rounded-2xl px-5 py-5" style={{ background: "var(--hh-teal-wash)" }}>
+    <section ref={cardRef} aria-labelledby="day-one-appliances" data-testid="appliances-card" data-tour-halt="" className="scroll-mb-[calc(var(--hh-tabbar-clear)+12px)] scroll-mt-20 rounded-2xl px-5 py-5" style={{ background: "var(--hh-teal-wash)" }}>
       <h2 id="day-one-appliances" className="text-[1.0625rem] font-extrabold tracking-[-0.015em]" style={{ color: INK }}>
         What's in your home?
       </h2>
-      <p className="mt-1.5 text-[0.875rem] leading-snug" style={{ color: SUB }}>
-        Tap what you have to get its typical care. Snap its label later for the exact schedule.
-      </p>
+      {(stage === "pick" || picking) && (
+        <p className="mt-1.5 text-[0.875rem] leading-snug" style={{ color: SUB }}>
+          Tick everything you have. You'll see their care next.
+        </p>
+      )}
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="What you have">
         {visible.map((a) => {
           const isAdded = added.some((x) => x.kind === a.kind)
-          const isSelected = selected?.kind === a.kind
+          const on = isAdded || ticked.includes(a.kind)
           return (
             <button
               key={a.kind}
               type="button"
               disabled={isAdded}
-              aria-pressed={isSelected || isAdded}
-              onClick={() => { onEngaged(); setConfirm(null); setSelected(isSelected ? null : a) }}
+              aria-pressed={on}
+              onClick={() => {
+                onEngaged()
+                setTicked((ks) => (ks.includes(a.kind) ? ks.filter((k) => k !== a.kind) : [...ks, a.kind]))
+              }}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-[0.875rem] font-medium"
-              style={isSelected || isAdded
+              style={on
                 ? { background: "var(--hh-teal-fill)", borderColor: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }
                 : { background: SURFACE, borderColor: LINE, color: INK }}
             >
-              {isAdded && <CheckIcon className="size-3.5" strokeWidth={3} aria-hidden />}
+              {on && <CheckIcon className="size-3.5" strokeWidth={3} aria-hidden />}
               {a.label}
             </button>
           )
@@ -194,42 +254,59 @@ function AppliancesCard({ homeId, data, onAdded, onEngaged, onDismiss }: {
         )}
       </div>
 
-      {selected && (
-        <AppliancePanel
-          key={selected.kind}
-          homeId={homeId}
-          appliance={selected}
-          rows={applianceCare(selected, data.ctx)}
-          facts={data.facts}
-          onCancel={() => setSelected(null)}
-          // Recorded the moment the item exists, so a task that then fails
-          // still leaves Add My Exact Models opening this item, not a second one.
-          onItemCreated={(id) => setCreatedIds((ids) => (ids.includes(id) ? ids : [...ids, id]))}
-          onDone={async (taskCount, itemId) => {
-            setAdded((xs) => [...xs, selected])
-            setCreatedIds((ids) => (ids.includes(itemId) ? ids : [...ids, itemId]))
-            setSelected(null)
-            setConfirm(`Added your ${selected.label.toLowerCase()}${taskCount ? ` with ${taskCount} ${taskCount === 1 ? "task" : "tasks"}` : ""}.`)
-            await onAdded()
-          }}
-        />
+      {stage === "added" && lastAdd && !picking && (
+        <p role="status" className="mt-3 text-[0.875rem] font-medium" style={{ color: TEAL }}>{addedLine(lastAdd.items, lastAdd.tasks)}</p>
       )}
 
-      {confirm && <p role="status" className="mt-3 text-[0.875rem] font-medium" style={{ color: TEAL }}>{confirm}</p>}
+      {picking ? (
+        <button
+          type="button"
+          onClick={() => { setStage("care"); reveal() }}
+          className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full px-5 text-[0.9375rem] font-bold"
+          style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
+        >
+          See their care ({ticked.length})
+        </button>
+      ) : stage === "added" && easy.length > 0 ? (
+        <>
+          <button
+            type="button"
+            onClick={() => navigate(exactModelsTarget(added, []))}
+            className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full px-5 text-[0.9375rem] font-bold"
+            style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
+          >
+            {easy.length === 1 ? "Add its exact model" : `Add their exact models (${easy.length})`}
+          </button>
+          <p className="mt-1.5 text-center text-[0.8125rem] leading-snug" style={{ color: SUB }}>{easyLine(easyApps)}</p>
+        </>
+      ) : stage === "added" && hard.length > 0 ? (
+        <>
+          <p className="mt-3 text-[0.875rem] leading-snug" style={{ color: SUB }}>{hardOnlyLine(hardApps)}</p>
+          <div className="mt-1 flex justify-center">
+            <button type="button" onClick={() => navigate(exactModelsTarget(hard, []))} className="hit-44 min-h-11 px-1 text-[0.875rem] font-semibold" style={{ color: TEAL }}>
+              Know a model? Add it
+            </button>
+          </div>
+        </>
+      ) : added.length === 0 ? (
+        // D5: the empty-Home card's Option A footer, for someone who would
+        // rather start from a label than from a chip. Only before anything is
+        // ticked or added (multi-select mock, owner 2026-12-23).
+        <>
+          <button
+            type="button"
+            onClick={() => navigate(exactModelsTarget([], []))}
+            className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border px-5 text-[0.9375rem] font-bold"
+            style={{ background: SURFACE, borderColor: TEAL, color: TEAL }}
+          >
+            Add My Exact Models
+          </button>
+          <p className="mt-1.5 text-center text-[0.8125rem] leading-snug" style={{ color: SUB }}>
+            Brand and model, or the manual, gets you the maker's schedule.
+          </p>
+        </>
+      ) : null}
 
-      {/* D5: this card keeps its design; only its footer matches the empty-Home
-          card's Option A. The target is computed on the tap. */}
-      <button
-        type="button"
-        onClick={() => navigate(exactModelsTarget(createdIds, selected ? [selected.kind] : []))}
-        className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full border px-5 text-[0.9375rem] font-bold"
-        style={{ background: SURFACE, borderColor: TEAL, color: TEAL }}
-      >
-        Add My Exact Models
-      </button>
-      <p className="mt-1.5 text-center text-[0.8125rem] leading-snug" style={{ color: SUB }}>
-        Brand and model, or the manual, gets you the maker's schedule.
-      </p>
       <div className="mt-1 flex justify-center">
         <button type="button" onClick={onDismiss} className="hit-44 min-h-11 px-1 text-[0.875rem] font-semibold" style={{ color: SUB }}>
           {added.length > 0 ? "Done" : "Not now"}
@@ -239,120 +316,136 @@ function AppliancesCard({ homeId, data, onAdded, onEngaged, onDismiss }: {
   )
 }
 
-function AppliancePanel({ homeId, appliance, rows, facts, onCancel, onItemCreated, onDone }: {
+/**
+ * "Their typical care": every ticked appliance's care in one list, grouped,
+ * each row a checkbox (essentials start ticked, as before), one Add. Nothing is
+ * created until that Add. A half-failed Add keeps what landed, says what
+ * didn't, and a retry adds only what is left.
+ */
+function TheirCare({ homeId, ticked, data, onBack, onItemCreated, onDone }: {
   homeId: string
-  appliance: Appliance
-  rows: CareRow[]
-  facts: CareFacts
-  onCancel: () => void
-  onItemCreated: (itemId: string) => void
-  /** Every checked task is in: how many, and the item they are on. */
-  onDone: (taskCount: number, itemId: string) => Promise<void>
+  ticked: Appliance[]
+  data: DayOneData
+  onBack: () => void
+  onItemCreated: (c: CreatedItem) => void
+  /** Everything ticked is in: how many items and tasks. */
+  onDone: (items: number, tasks: number) => Promise<void>
 }) {
-  const [checked, setChecked] = useState(() => new Set(rows.filter((r) => r.checked).map((r) => r.entry.key)))
+  const [groups] = useState(() => careForTicked(ticked, data.ctx))
+  const [checked, setChecked] = useState(() => new Set(groups.flatMap((g) => g.rows.filter((r) => r.checked).map((r) => `${g.appliance.kind}:${r.entry.key}`))))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // After a half-failed add: the item exists; a retry adds only what is left.
-  const [itemId, setItemId] = useState<string | null>(null)
+  // After a half-failed add: the items that exist, and the tasks that landed.
+  const [itemIds, setItemIds] = useState<Partial<Record<CareKind, string>>>({})
   const [done, setDone] = useState<Set<string>>(() => new Set())
 
-  // The chips sit low on Home, so the panel opened under the tab bar and the tap
-  // seemed to do nothing (pre-launch check U1). Bring it into view: just enough
-  // to clear the tab bar, and no move at all when it already fits.
-  const panelRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    panelRef.current?.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" })
-  }, [])
-
-  const pending = rows.filter((r) => checked.has(r.entry.key) && !done.has(r.entry.key)).map((r) => r.entry)
-  const name = appliance.label.toLowerCase()
-  const label = itemId
-    ? `Add ${pending.length} ${pending.length === 1 ? "task" : "tasks"}`
-    : `Add ${name}${pending.length ? ` and ${pending.length} ${pending.length === 1 ? "task" : "tasks"}` : ""}`
+  const rowKey = (a: Appliance, r: CareRow) => `${a.kind}:${r.entry.key}`
+  const pendingFor = (g: { appliance: Appliance; rows: CareRow[] }) => g.rows.filter((r) => checked.has(rowKey(g.appliance, r)) && !done.has(rowKey(g.appliance, r)))
+  const itemsLeft = groups.filter((g) => !itemIds[g.appliance.kind]).length
+  const tasksLeft = groups.reduce((n, g) => n + pendingFor(g).length, 0)
+  const anyCreated = Object.keys(itemIds).length > 0
+  const label = itemsLeft === 0 ? `Add ${tasksLeft} ${tasksLeft === 1 ? "task" : "tasks"}` : addLabel(itemsLeft, tasksLeft)
 
   const add = async () => {
     setSaving(true)
     setError(null)
-    let id = itemId
-    if (!id) {
-      const created = await createApplianceItem(homeId, appliance)
-      if (created.error || !created.data) {
-        setSaving(false)
-        setError(created.error?.message ?? `Couldn't add your ${name}.`)
-        return
+    const failures: string[] = []
+    const ids = { ...itemIds }
+    const landed = new Set(done)
+    for (const g of groups) {
+      const a = g.appliance
+      const name = a.label.toLowerCase()
+      let id = ids[a.kind]
+      if (!id) {
+        const created = await createApplianceItem(homeId, a)
+        if (created.error || !created.data) {
+          failures.push(`your ${name}`)
+          continue
+        }
+        id = created.data.item_unit_id
+        ids[a.kind] = id
+        onItemCreated({ id, kind: a.kind })
+        if (a.fact && data.facts[a.fact] !== true) {
+          const saved = await upsertHomeProfile(homeId, { care_facts: { ...data.facts, [a.fact]: true } })
+          // The item and its tasks do not depend on this; the question card will
+          // simply still ask. Logged, not shown.
+          if (saved.error) console.warn(`[day-one] could not record ${a.fact} for home ${homeId}:`, saved.error.message)
+        }
       }
-      id = created.data.item_unit_id
-      setItemId(id)
-      onItemCreated(id)
-      if (appliance.fact && facts[appliance.fact] !== true) {
-        const saved = await upsertHomeProfile(homeId, { care_facts: { ...facts, [appliance.fact]: true } })
-        // The item and its tasks do not depend on this; the question card will
-        // simply still ask. Logged, not shown.
-        if (saved.error) console.warn(`[day-one] could not record ${appliance.fact} for home ${homeId}:`, saved.error.message)
-      }
+      const pending = pendingFor(g)
+      const res = await addEntries(homeId, id, pending.map((r) => r.entry))
+      for (const e of res.added) landed.add(`${a.kind}:${e.key}`)
+      if (res.failed.length) failures.push(`${res.failed.length === 1 ? "a task" : `${res.failed.length} tasks`} for your ${name}`)
+      else track("home_kind_added", { kind: a.kind, tasks: g.rows.filter((r) => landed.has(rowKey(a, r))).length })
     }
-    const res = await addEntries(homeId, id, pending)
-    setDone((d) => new Set([...d, ...res.added.map((e) => e.key)]))
+    setItemIds(ids)
+    setDone(landed)
     setSaving(false)
-    if (res.failed.length) {
-      setError(`Your ${name} is added, but ${res.failed.length === 1 ? "a task" : `${res.failed.length} tasks`} couldn't be. ${res.error ?? ""}`.trim())
+    if (failures.length) {
+      setError(`Couldn't add ${listNames(failures)}. Everything else is in. Try again to add the rest.`)
       return
     }
-    track("home_kind_added", { kind: appliance.kind, tasks: done.size + res.added.length })
-    await onDone(done.size + res.added.length, id)
+    await onDone(groups.length, landed.size)
   }
 
   return (
-    <div
-      ref={panelRef}
-      className="mt-4 scroll-mb-[calc(var(--hh-tabbar-clear)+12px)] scroll-mt-20 overflow-hidden rounded-2xl border"
-      style={{ background: SURFACE, borderColor: "var(--hh-line)" }}
-      data-testid="appliance-panel"
-    >
-      <div className="flex items-center justify-between gap-2 pl-3.5 pr-1.5 pt-1.5">
-        <p className="py-1.5 text-[0.875rem] font-semibold" style={{ color: INK }}>
-          {rows.length ? `Typical care for a ${name}:` : `Its usual care is already on your list.`}
-        </p>
-        <button type="button" onClick={onCancel} disabled={saving} className="min-h-11 shrink-0 px-2 text-[0.875rem] font-semibold" style={{ color: SUB }}>
-          {itemId ? "Close" : "Cancel"}
-        </button>
-      </div>
-      {rows.map((r) => {
-        const on = checked.has(r.entry.key)
-        const isDone = done.has(r.entry.key)
-        const e = r.entry
-        const meta = [e.priorityTier === "essential" ? "Start this week" : null, e.pro ? "Call a pro" : null, e.cadenceLabel, e.pro ? null : `${e.minutes} min`].filter(Boolean).join(" · ")
-        return (
-          <label key={e.key} className="flex cursor-pointer items-start gap-3 px-3.5 py-2.5" style={{ borderTop: "1px solid var(--hh-line)" }}>
-            <input
-              type="checkbox"
-              className="mt-1 size-[18px] shrink-0 accent-[var(--hh-teal)]"
-              checked={on || isDone}
-              disabled={isDone || saving}
-              onChange={() => setChecked((s) => { const n = new Set(s); if (n.has(e.key)) n.delete(e.key); else n.add(e.key); return n })}
-            />
-            <span className="min-w-0">
-              <span className="block text-[0.9375rem] font-semibold leading-snug" style={{ color: INK }}>{e.title}{isDone ? " · added" : ""}</span>
-              <span className="block text-[0.8125rem]" style={{ color: SUB }}>{meta}</span>
-            </span>
-          </label>
-        )
-      })}
-      {error && <InlineError className="px-3.5 pt-1">{error}</InlineError>}
-      <div className="px-3.5 pb-3.5 pt-2.5">
-        <button
-          type="button"
-          onClick={() => void add()}
-          disabled={saving || (itemId !== null && pending.length === 0)}
-          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-[0.9375rem] font-bold disabled:opacity-60"
-          style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
-        >
-          {saving && <Loader2Icon className="size-4 animate-spin" aria-hidden />}
-          {label}
-        </button>
-      </div>
-    </div>
+    <>
+      <h2 id="day-one-care" className="text-[1.0625rem] font-extrabold tracking-[-0.015em]" style={{ color: INK }}>
+        Their typical care
+      </h2>
+      <p className="mt-1.5 text-[0.875rem] leading-snug" style={{ color: SUB }}>
+        Untick anything you don't want. Nothing is added until you tap Add.
+      </p>
+      {groups.map((g) => (
+        <div key={g.appliance.kind} className="mt-3 overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: "var(--hh-line)" }} data-testid="care-group">
+          <h3 className="px-3.5 pb-1 pt-3 text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: TEAL }}>
+            {g.appliance.label}{itemIds[g.appliance.kind] ? " · added" : ""}
+          </h3>
+          {g.rows.length === 0 && (
+            <p className="px-3.5 pb-3 text-[0.875rem]" style={{ color: SUB }}>Its usual care is already on your list.</p>
+          )}
+          {g.rows.map((r, i) => {
+            const k = rowKey(g.appliance, r)
+            const isDone = done.has(k)
+            const e = r.entry
+            const meta = [e.priorityTier === "essential" ? "Start this week" : null, e.pro ? "Call a pro" : null, e.cadenceLabel, e.pro ? null : `${e.minutes} min`].filter(Boolean).join(" · ")
+            return (
+              <label key={e.key} className="flex cursor-pointer items-start gap-3 px-3.5 py-2.5" style={i ? { borderTop: "1px solid var(--hh-line)" } : undefined}>
+                <input
+                  type="checkbox"
+                  className="mt-1 size-[18px] shrink-0 accent-[var(--hh-teal)]"
+                  checked={checked.has(k) || isDone}
+                  disabled={isDone || saving}
+                  onChange={() => setChecked((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })}
+                />
+                <span className="min-w-0">
+                  <span className="block text-[0.9375rem] font-semibold leading-snug" style={{ color: INK }}>{e.title}{isDone ? " · added" : ""}</span>
+                  <span className="block text-[0.8125rem]" style={{ color: SUB }}>{meta}</span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      ))}
+      {error && <InlineError className="pt-3">{error}</InlineError>}
+      <button
+        type="button"
+        onClick={() => void add()}
+        disabled={saving || (anyCreated && itemsLeft === 0 && tasksLeft === 0)}
+        className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 text-[0.9375rem] font-bold disabled:opacity-60"
+        style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}
+      >
+        {saving && <Loader2Icon className="size-4 animate-spin" aria-hidden />}
+        {label}
+      </button>
+      {!anyCreated && (
+        <div className="mt-1 flex justify-center">
+          <button type="button" onClick={onBack} disabled={saving} className="hit-44 min-h-11 px-1 text-[0.875rem] font-semibold" style={{ color: SUB }}>
+            Back
+          </button>
+        </div>
+      )}
+    </>
   )
 }
 

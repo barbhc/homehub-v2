@@ -15,7 +15,7 @@
  * auto-composed placeholder name) only, and Undo restores exactly what it
  * changed.
  */
-import { useState, useRef, useEffect, useMemo } from "react"
+import { useState, useRef, useEffect, useMemo, type ReactNode } from "react"
 import { applyScannedIdentity, scannedFieldsChanged } from "@/lib/scanPrecedence"
 import { Camera, ChevronDown, ChevronRight, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
 import { InlineError, SectionCard } from "@/components/layout"
@@ -85,6 +85,12 @@ type IdentifyStepProps = {
    *  switch to; the primary reads "Save and find the manual" and
    *  `onSaveWithoutManual` reads "Save". Nothing here creates an item. */
   existingItemName?: string
+  /** With `existingItemName`: the outlined button's words ("Save" unless a
+   *  flow names what comes next, e.g. "Save · next: Washer"). */
+  saveLabel?: string
+  /** With `existingItemName`: what sits under the outlined button in place of
+   *  "Saves to your …" (the step-through puts "Skip this one" there). */
+  saveNote?: ReactNode
 }
 
 function mergeOcrCategory(raw: string | null | undefined): {
@@ -132,6 +138,8 @@ export function IdentifyStep({
   onRetry,
   onLabelPhoto,
   existingItemName,
+  saveLabel,
+  saveNote,
 }: IdentifyStepProps) {
   const existing = existingItemName !== undefined
   const [ocrLoading, setOcrLoading] = useState(false)
@@ -1235,13 +1243,15 @@ export function IdentifyStep({
             disabled={!isValid || isCreating}
             className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
           >
-            {existing ? "Save" : "Save without a manual"}
+            {existing ? (saveLabel ?? "Save") : "Save without a manual"}
           </Button>
-          <p className="text-center text-sm text-muted-foreground">
-            {existing
-              ? `Saves to your ${existingItemName}. Nothing new is added to Items.`
-              : "You can add the manual later from its page."}
-          </p>
+          {existing && saveNote !== undefined ? saveNote : (
+            <p className="text-center text-sm text-muted-foreground">
+              {existing
+                ? `Saves to your ${existingItemName}. Nothing new is added to Items.`
+                : "You can add the manual later from its page."}
+            </p>
+          )}
         </div>
       )}
     </div>
