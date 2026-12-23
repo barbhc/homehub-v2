@@ -41,6 +41,9 @@ interface Starter {
   filler?: boolean
   /** Offered by the monthly refresh only, never in onboarding's first list. */
   monthly?: boolean
+  /** Leads the first list in ANY month (U3, owner 2026-12-23: the one Essential
+   *  starter goes on top). The monthly refresh keeps its window. */
+  leadsFirstList?: boolean
 }
 
 /** The heating season's start, when the filter matters most; cooling season in hot climates. */
@@ -70,17 +73,19 @@ function filterReason(i: FirstListInput): string {
   return `${what} season is under way here.`
 }
 
-function alarmReason(i: FirstListInput): string {
+function alarmReason(i: FirstListInput): string | null {
   // Clock copy only where the state changes its clocks, and never without a
   // zip (must-be-true 15).
   if (i.hasArea && i.observesDst === true && (i.month === 3 || i.month === 11)) {
     return i.month === 11 ? "The clocks changed this month. Test them together." : "The clocks change this month. Test them together."
   }
-  return i.month >= 8 ? "Fall is a good time for the first one." : "Spring is a good time for the first one."
+  if (inRange(i.month, [2, 4])) return "Spring is a good time for the first one."
+  if (inRange(i.month, [9, 11])) return "Fall is a good time for the first one."
+  return null // on the first list all year (U3); no season to name in the other months
 }
 
 const STARTERS: Starter[] = [
-  { key: "home.alarm_test", system: "alarms", windows: () => [[3, 4], [10, 11]], reason: alarmReason },
+  { key: "home.alarm_test", system: "alarms", leadsFirstList: true, windows: () => [[3, 4], [10, 11]], reason: alarmReason },
   { key: "home.air_filter", system: "hvac", windows: (c) => [band(FILTER, c)], question: furnaceQuestion, reason: filterReason },
   { key: "home.hvac_service", system: "hvac", windows: (c) => [monthBefore(band(FILTER, c))], question: furnaceQuestion, reason: () => "Book it before the first cold night." },
   { key: "home.quake_straps", system: "water_heater", windows: () => "any", question: waterHeaterQuestion, reason: () => "High earthquake risk in this county." },
@@ -144,6 +149,9 @@ export interface FirstListRow {
   ifNotDoneYet: boolean
   /** One line of why-now. */
   reason: string | null
+  /** Offered ahead of its window, which opens next month (U14: the monthly card
+   *  says "Next month", not "Worth doing now"). */
+  opensNextMonth: boolean
 }
 
 export type LeftOffReason = "freeze_free" | "building_handles_exterior"
@@ -151,14 +159,27 @@ export interface LeftOff {
   reason: LeftOffReason
   /** What the person reads: "Winterizing: it rarely freezes here." */
   label: string
+  /** The button that says the default is wrong: "It’s my job" (was "Change", which said nothing). */
+  action: string
+  /** What "It's my job" adds, said back to her: "Added gutters to your list." */
+  added: string
+  /** The rows the default left off, ready to join the list when she says it is
+   *  her job. They are ADDED to the rows she already has, never swapped in:
+   *  Sonia (2026-12-14) tapped Change and an answered row vanished, because the
+   *  list was rebuilt under the two-question cap. */
+  rows: FirstListRow[]
 }
 
 const LEFT_OFF_ORDER: LeftOffReason[] = ["freeze_free", "building_handles_exterior"]
-const FREEZE_FREE: LeftOff = { reason: "freeze_free", label: "Winterizing: it rarely freezes here." }
-const exteriorLeftOff = (i: FirstListInput): LeftOff => ({
+const FREEZE_FREE: Omit<LeftOff, "rows"> = { reason: "freeze_free", label: "Winterizing: it rarely freezes here.", action: "It does freeze", added: "Got it: pipes can freeze here." }
+const EXTERIOR_LEFT_OFF: Omit<LeftOff, "rows"> = {
   reason: "building_handles_exterior",
-  label: `Roof and gutters: usually the building’s job in ${i.homeType === "apartment" ? "an apartment" : "a condo"}.`,
-})
+  // "in a condo" stopped fitting when a unit in a building became one choice
+  // (condo, apartment, TIC, co-op): it names the default, not the type.
+  label: "Roof and gutters: usually the building’s job.",
+  action: "It’s my job",
+  added: "Added gutters to your list.",
+}
 
 export interface FirstList {
   rows: FirstListRow[]
@@ -171,22 +192,23 @@ const next = (m: number) => (m === 12 ? 1 : m + 1)
 /** Months from `m` to the end of the range containing `m` (0 = closes this month). */
 const monthsToClose = (m: number, [, to]: Months) => (to - m + 12) % 12
 
-interface Timing { timely: boolean; ifNotDoneYet: boolean; closesIn: number }
+interface Timing { timely: boolean; ifNotDoneYet: boolean; closesIn: number; opensNextMonth: boolean }
+const NOT_TIMELY: Timing = { timely: false, ifNotDoneYet: false, closesIn: 99, opensNextMonth: false }
 
 function timing(s: Starter, entry: CareEntry, input: FirstListInput): Timing {
   const w = s.windows(input.climate)
-  if (w === "any") return { timely: !s.filler, ifNotDoneYet: false, closesIn: 99 }
-  let best: Timing = { timely: false, ifNotDoneYet: false, closesIn: 99 }
+  if (w === "any") return { ...NOT_TIMELY, timely: !s.filler }
+  let best = NOT_TIMELY
   for (const r of w) {
-    if (inRange(input.month, r)) { best = { timely: true, ifNotDoneYet: false, closesIn: Math.min(best.closesIn, monthsToClose(input.month, r)) }; continue }
+    if (inRange(input.month, r)) { best = { timely: true, ifNotDoneYet: false, closesIn: Math.min(best.closesIn, monthsToClose(input.month, r)), opensNextMonth: false }; continue }
     if (inRange(next(input.month), r)) { // opens next month
       const closes = monthsToClose(next(input.month), r) + 1
-      if (!best.timely || closes < best.closesIn) best = { timely: true, ifNotDoneYet: false, closesIn: Math.min(best.closesIn, closes) }
+      if (!best.timely || closes < best.closesIn) best = { timely: true, ifNotDoneYet: false, closesIn: Math.min(best.closesIn, closes), opensNextMonth: best.opensNextMonth || !best.timely }
       continue
     }
     const graceMonth = r[1] === 12 ? 1 : r[1] + 1
     if (s.graceMonth && entry.priorityTier === "essential" && input.month === graceMonth && !best.timely) {
-      best = { timely: true, ifNotDoneYet: true, closesIn: 0 }
+      best = { timely: true, ifNotDoneYet: true, closesIn: 0, opensNextMonth: false }
     }
   }
   return best
@@ -223,9 +245,18 @@ export function firstList(input: FirstListInput): FirstList {
     exterior: input.facts.building_handles_exterior !== true,
   }
 
-  type Candidate = FirstListRow & { system: System; t: Timing; filler: boolean }
+  type Candidate = FirstListRow & { system: System; t: Timing; filler: boolean; leads: boolean }
   const candidates: Candidate[] = []
   const leftOff = new Map<LeftOffReason, LeftOff>()
+  const rowOf = (s: Starter, entry: CareEntry, t: Timing): FirstListRow => {
+    const fact = factOf(entry)
+    const open = !!fact && s.question !== undefined && input.facts[fact] !== true && s.knownHere?.(input) !== true
+    return { entry, question: open ? { fact: fact!, text: s.question!(input) } : null, checked: !open, ifNotDoneYet: t.ifNotDoneYet, reason: s.reason(input, t), opensNextMonth: t.opensNextMonth }
+  }
+  const leaveOff = (base: Omit<LeftOff, "rows">, row: FirstListRow | null) => {
+    const had = leftOff.get(base.reason)
+    leftOff.set(base.reason, { ...base, rows: [...(had?.rows ?? []), ...(row ? [row] : [])] })
+  }
 
   for (const s of STARTERS) {
     if (s.monthly && !input.monthly) continue
@@ -236,24 +267,21 @@ export function firstList(input: FirstListInput): FirstList {
     const rel = relevance(s, entry, input, gates)
     if (rel === "derived_out") {
       // Rule 8: name it only if it would have been timely anyway.
-      if (t.timely) {
-        if (entry.area === "freeze") leftOff.set("freeze_free", FREEZE_FREE)
-        else leftOff.set("building_handles_exterior", exteriorLeftOff(input))
+      // A fact she has already said no to keeps it off whoever's job it is.
+      const fact = factOf(entry)
+      if (t.timely && !(fact && input.facts[fact] === false)) {
+        if (entry.area === "freeze") leaveOff(FREEZE_FREE, rowOf(s, entry, t))
+        else leaveOff(EXTERIOR_LEFT_OFF, rowOf(s, entry, t))
       }
       continue
     }
     if (rel === "out") continue
-    const fact = factOf(entry)
-    const open = !!fact && s.question !== undefined && input.facts[fact] !== true && s.knownHere?.(input) !== true
     candidates.push({
-      entry,
-      question: open ? { fact: fact!, text: s.question!(input) } : null,
-      checked: !open,
-      ifNotDoneYet: t.ifNotDoneYet,
-      reason: s.reason(input, t),
+      ...rowOf(s, entry, t),
       system: s.system,
       t,
       filler: !!s.filler,
+      leads: !!s.leadsFirstList && !input.monthly,
     })
   }
 
@@ -261,10 +289,11 @@ export function firstList(input: FirstListInput): FirstList {
   // as a task; it is still worth naming, because it is a default about her home
   // (it suppresses winterize steps in every manual Homehub reads for her).
   if (input.freezeRisk === false && input.derived.freezeRisk && inRange(input.month, band(FALL, input.climate)) && !leftOff.has("freeze_free")) {
-    leftOff.set("freeze_free", FREEZE_FREE)
+    leaveOff(FREEZE_FREE, null)
   }
 
   const order = (a: Candidate, b: Candidate) =>
+    Number(b.leads) - Number(a.leads) ||
     a.t.closesIn - b.t.closesIn ||
     TIER[a.entry.priorityTier] - TIER[b.entry.priorityTier] ||
     Number(!!a.question) - Number(!!b.question) ||
@@ -279,11 +308,14 @@ export function firstList(input: FirstListInput): FirstList {
       rows.push(c)
     }
   }
-  take(candidates.filter((c) => c.t.timely), 3)
-  if (rows.length < 2 && input.fillers !== false) take(candidates.filter((c) => c.filler), 2)
+  take(candidates.filter((c) => c.t.timely || c.leads), 3)
+  // The lead, out of its own season, sits ON TOP of the list the month would
+  // have had: it never counts as one of the two rows a short list is filled to.
+  const extra = rows.filter((c) => c.leads && !c.t.timely).length
+  if (rows.length - extra < 2 && input.fillers !== false) take(candidates.filter((c) => c.filler), 2 + extra)
 
   return {
-    rows: rows.map(({ entry, question, checked, ifNotDoneYet, reason }) => ({ entry, question, checked, ifNotDoneYet, reason })),
+    rows: rows.map(({ entry, question, checked, ifNotDoneYet, reason, opensNextMonth }) => ({ entry, question, checked, ifNotDoneYet, reason, opensNextMonth })),
     leftOff: LEFT_OFF_ORDER.flatMap((r) => leftOff.get(r) ?? []).slice(0, 2),
   }
 }

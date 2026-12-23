@@ -68,12 +68,23 @@ type IdentifyStepProps = {
   onModeChange: (mode: IdentifyMode) => void
   onDataChange: (data: IdentifyData) => void
   onConfirm: () => void
+  /** Appliance lane only: save the item and end at its page, skipping the
+   *  manual step (Sonia, 2026-12-14; Barb picked option A1, 2026-12-17).
+   *  Absent = no button, so a caller that has not wired it never shows a
+   *  button that does nothing. */
+  onSaveWithoutManual?: () => void
   isCreating: boolean
   error: string | null
   onRetry?: () => void
   /** Latest snapped label photo (downscaled), or null when cleared — the
    *  parent attaches it to the item after creation. */
   onLabelPhoto?: (file: File | null) => void
+  /** Brand and model for an item that ALREADY exists (Add My Exact Models,
+   *  the item page's "Add the brand and model"; Sonia, 2026-12-14). Its kind
+   *  is known, so no "What is it?" chips; there is no lane to go Back to or
+   *  switch to; the primary reads "Save and find the manual" and
+   *  `onSaveWithoutManual` reads "Save". Nothing here creates an item. */
+  existingItemName?: string
 }
 
 function mergeOcrCategory(raw: string | null | undefined): {
@@ -115,11 +126,14 @@ export function IdentifyStep({
   onModeChange,
   onDataChange,
   onConfirm,
+  onSaveWithoutManual,
   isCreating,
   error,
   onRetry,
   onLabelPhoto,
+  existingItemName,
 }: IdentifyStepProps) {
+  const existing = existingItemName !== undefined
   const [ocrLoading, setOcrLoading] = useState(false)
   const [ocrError, setOcrError] = useState<string | null>(null)
   // "success" | "empty" (readable call, nothing extractable) | "extract_failed"
@@ -754,7 +768,7 @@ export function IdentifyStep({
               </div>
               {/* Optional, one tap. Hidden once something else (a label scan)
                   has filed the item under a different kind of thing. */}
-              {(!data.itemCategory || (data.itemCategory === KIND_CATEGORY && KIND_CHIPS.some((k) => k.subType === data.subType))) && (
+              {!existing && (!data.itemCategory || (data.itemCategory === KIND_CATEGORY && KIND_CHIPS.some((k) => k.subType === data.subType))) && (
                 <div role="radiogroup" aria-labelledby="identify-kind-label" data-testid="identify-kind">
                   <p id="identify-kind-label" className="text-sm font-medium text-foreground">What is it?</p>
                   <p className="mb-2 text-xs text-muted-foreground">Optional. Names it and finds its usual care.</p>
@@ -907,13 +921,15 @@ export function IdentifyStep({
                       <ImageIcon className="size-3.5" aria-hidden />
                       Choose a photo
                     </Button>
-                    <button
-                      type="button"
-                      onClick={() => onModeChange("simple")}
-                      className="hit-44 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                    >
-                      I don't have a model number
-                    </button>
+                    {!existing && (
+                      <button
+                        type="button"
+                        onClick={() => onModeChange("simple")}
+                        className="hit-44 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                      >
+                        I don't have a model number
+                      </button>
+                    )}
                     </div>
                   </div>
                 )}
@@ -1164,16 +1180,18 @@ export function IdentifyStep({
       )}
 
       <div className="flex gap-3">
-        <Button
-          variant="outline"
-          onClick={() => {
-            clearOcrState()
-            onModeChange("choice")
-          }}
-          disabled={isCreating}
-        >
-          Back
-        </Button>
+        {!existing && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              clearOcrState()
+              onModeChange("choice")
+            }}
+            disabled={isCreating}
+          >
+            Back
+          </Button>
+        )}
         {/* The primary fills the remaining row — every approved mockup of this
             screen drew it that way (ghost Back, solid CTA stretching), and the
             round-18 gallery caught the code hugging content instead, leaving
@@ -1187,7 +1205,7 @@ export function IdentifyStep({
           {isCreating ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Creating...
+              {existing ? "Saving..." : "Creating..."}
             </>
           ) : (
             // HH-23 / owner direction: name the DESTINATION, not the record.
@@ -1195,7 +1213,7 @@ export function IdentifyStep({
             // the point, and it is the next screen. Round 11: dropped the
             // "Next:" prefix so the button and the title of the screen it opens
             // are the SAME words — an action keeps its name through the flow.
-            mode === "appliance" ? "Add the manual" : "Add item"
+            existing ? "Save and find the manual" : mode === "appliance" ? "Add the manual" : "Add item"
           )}
         </Button>
       </div>
@@ -1203,6 +1221,28 @@ export function IdentifyStep({
         <p id="identify-missing" className="-mt-4 text-right text-sm text-muted-foreground">
           {missingHint}
         </p>
+      )}
+      {/* Sonia (2026-12-14) had no manual for her stove and nothing was saved
+          until she found one; Back dropped the item. This saves the same item
+          "Add the manual" would and ends at its page. Barb (2026-12-17): it
+          must read as a real button, not background text — option A1, a
+          full-width outlined button under the main row. */}
+      {mode === "appliance" && onSaveWithoutManual && (
+        <div className="-mt-2 space-y-2">
+          <Button
+            variant="outline"
+            onClick={onSaveWithoutManual}
+            disabled={!isValid || isCreating}
+            className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
+          >
+            {existing ? "Save" : "Save without a manual"}
+          </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            {existing
+              ? `Saves to your ${existingItemName}. Nothing new is added to Items.`
+              : "You can add the manual later from its page."}
+          </p>
+        </div>
       )}
     </div>
   )

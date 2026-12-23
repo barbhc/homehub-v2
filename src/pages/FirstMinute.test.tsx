@@ -8,7 +8,7 @@
  * itself (firstMinuteCommit) has its own tests; here it is a stub whose calls
  * say what the screen asked to save.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import type { DraftProfile, FirstMinuteDraft } from "@/modules/home/services/firstMinuteDraft"
@@ -40,6 +40,8 @@ vi.mock("@/modules/home/services/firstMinuteCommit", () => ({
   addToExistingHome: (...a: unknown[]) => svc.addToExisting(...a),
 }))
 vi.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => svc.track(...a) }))
+const report = vi.hoisted(() => vi.fn())
+vi.mock("@/modules/home/services/firstMinuteTelemetry", () => ({ reportFirstMinute: report, reportAuthFailure: vi.fn() }))
 
 const { default: FirstMinute } = await import("./FirstMinute")
 const { DRAFT_KEY, SAVE_MARK_KEY, loadDraft } = await import("@/modules/home/services/firstMinuteDraft")
@@ -149,6 +151,21 @@ describe("step 2 — what your area means", () => {
     expect(screen.getByText("Pipes rarely freeze here")).toBeInTheDocument()
   })
 
+  it("U10: See this month is pinned in the footer, and Change zip goes back with the zip and the type kept", async () => {
+    atArea(SF)
+    expect(screen.getByRole("button", { name: "See this month" }).closest("[data-testid='step-footer']")).not.toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: /Condo/ }))
+    tap(/Change zip/)
+    expect(await screen.findByLabelText("Zip code")).toHaveValue("94110")
+    fireEvent.change(screen.getByLabelText("Zip code"), { target: { value: "55406" } })
+    tap("Continue")
+    expect(await screen.findByText(/55406 · Hennepin County/)).toBeInTheDocument()
+    // The old zip's facts are gone; the home type she picked is not.
+    expect(screen.queryByText("Earthquake risk is high")).toBeNull()
+    expect(screen.getByRole("radio", { name: /Condo/ })).toBeChecked()
+    expect(svc.commit).not.toHaveBeenCalled()
+  })
+
   it("6: shows only facts that change this month's list (Minneapolis: freeze matters, no hazard to show)", () => {
     atArea(MN)
     expect(screen.getByText("Pipes can freeze here")).toBeInTheDocument()
@@ -167,12 +184,84 @@ describe("step 2 — what your area means", () => {
   })
 })
 
+// Sonia's usability test (2026-12-14) and Barb (2026-12-19, who lives in a
+// TIC): "Condo" meant owned and "Apartment" meant rented, and a TIC was
+// neither. Mock: home-type-question/ (approved 2026-12-22).
+describe("step 2 — what's your home like (home-type-question mock)", () => {
+  const radios = (group: string) => within(screen.getByRole("radiogroup", { name: group })).getAllByRole("radio").map((r) => r.textContent)
+
+  it("asks about the building, never who owns it", () => {
+    atArea(SF)
+    expect(screen.getByText("A zip can't tell us this. What's your home like?")).toBeInTheDocument()
+    expect(radios("Home type")).toEqual([
+      "A houseNo shared walls", "Shares a wall, own front doorTownhouse, duplex, row house", "A unit in a buildingCondo, apartment, TIC, co-op",
+    ])
+    // Nothing more until a type is picked.
+    expect(screen.queryByTestId("home-follow-ups")).toBeNull()
+  })
+
+  it("a unit in a building asks own-or-rent and who looks after the roof; a house only own-or-rent", () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    expect(radios("Do you own it or rent it?")).toEqual(["Own", "Rent"])
+    expect(radios("Who looks after the roof and outside?")).toEqual(["Me", "Shared with the other owners", "The building, HOA or landlord", "Not sure"])
+    fireEvent.click(screen.getByRole("radio", { name: /A house/ }))
+    expect(screen.getByRole("radiogroup", { name: "Do you own it or rent it?" })).toBeVisible()
+    expect(screen.queryByRole("radiogroup", { name: "Who looks after the roof and outside?" })).toBeNull()
+  })
+
+  it("both follow-ups are optional: See this month needs only the type, and saves no own-or-rent", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    const p = loadDraft()!.profile
+    expect(p.home_type).toBe("condo")
+    expect(p).not.toHaveProperty("ownership")
+    expect(p.care_facts?.building_handles_exterior).toBeUndefined()
+    // Not answered: today's default, said in the gold box.
+    expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job.")
+  })
+
+  it("Sonia: a unit, Rent, the building handles the outside: saved as she said, and no gold box about the roof", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    fireEvent.click(screen.getByRole("radio", { name: "Rent" }))
+    fireEvent.click(screen.getByRole("radio", { name: "The building, HOA or landlord" }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    expect(loadDraft()!.profile).toMatchObject({ home_type: "condo", ownership: "rent", care_facts: { building_handles_exterior: true } })
+    expect(screen.queryByText(/Roof and gutters/)).toBeNull()
+  })
+
+  it("Barb's TIC: a unit, Own, shared with the other owners: the roof work is hers to see", async () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A unit in a building/ }))
+    fireEvent.click(screen.getByRole("radio", { name: "Own" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Shared with the other owners" }))
+    tap("See this month")
+    await screen.findByText("Worth doing this month")
+    expect(loadDraft()!.profile).toMatchObject({ ownership: "own", care_facts: { building_handles_exterior: false } })
+    expect(screen.queryByText(/Roof and gutters/)).toBeNull()
+  })
+
+  it("tapping a picked chip again clears it", () => {
+    atArea(SF)
+    fireEvent.click(screen.getByRole("radio", { name: /A house/ }))
+    const own = screen.getByRole("radio", { name: "Own" })
+    fireEvent.click(own)
+    expect(own).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(own)
+    expect(own).toHaveAttribute("aria-checked", "false")
+  })
+})
+
 describe("step 3 — worth doing this month (condo, 94110, November)", () => {
   beforeEach(() => { atArea(SF) })
 
   it("the mock's rows and questions; 7: three rows, two questions; no explanation lines (owner, 2026-11-20)", async () => {
     await toList(/Condo/)
-    expect(screen.getByText("November · Condo · 94110")).toBeInTheDocument()
+    expect(screen.getByText("November · Unit · 94110")).toBeInTheDocument()
     expect(rowTitles()).toEqual(["Test the smoke alarms", "Replace the air filter", "Check the water heater's quake straps"])
     expect(screen.queryByText("The clocks changed this month. Test them together.")).not.toBeInTheDocument()
     expect(screen.getByText("Is there a water heater in your unit?")).toBeInTheDocument()
@@ -192,12 +281,20 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
     expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
   })
 
+  it("U11: Not sure answers back, and says where the task went", async () => {
+    await toList(/Condo/)
+    const said = "No problem. It stays off your list. You can add it later from Tasks."
+    expect(screen.queryByText(said)).toBeNull()
+    fireEvent.click(within(rows()[1]).getByRole("radio", { name: "Not sure" }))
+    expect(within(rows()[1]).getByText(said)).toBeInTheDocument()
+  })
+
   it("10: no winterizing, and 'Not on your list' says why", async () => {
     await toList(/Condo/)
     expect(rowTitles().join()).not.toMatch(/outdoor taps|winteri/i)
     const box = screen.getByTestId("not-on-your-list")
     expect(box).toHaveTextContent("Winterizing: it rarely freezes here.")
-    expect(box).toHaveTextContent("Roof and gutters: usually the building’s job in a condo.")
+    expect(box).toHaveTextContent("Roof and gutters: usually the building’s job.")
   })
 
   it("8: nothing is saved before Add or Not now", async () => {
@@ -227,14 +324,66 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull()
   })
 
-  it("'Change' on winterizing puts it back as her answer, saved with Add", async () => {
+  it("'It does freeze' on winterizing puts it back as her answer, saved with Add", async () => {
     await toList(/Condo/)
     const box = screen.getByTestId("not-on-your-list")
-    fireEvent.click(within(box).getAllByRole("button", { name: "Change" })[0])
+    fireEvent.click(within(box).getByRole("button", { name: "It does freeze" }))
     expect(screen.getByTestId("not-on-your-list")).not.toHaveTextContent("Winterizing")
     tap("Add 1 task")
     await screen.findByText("HOME")
     expect(svc.commit.mock.calls[0][0].patch).toMatchObject({ freeze_risk: true, climate_source: "owner" })
+  })
+
+  // B3, Sonia's usability test (2026-12-14): "when I clicked change, it like
+  // disappeared." Change rebuilt the list under the two-question cap, so
+  // gutters took the top and a row she had ANSWERED vanished, with her pick.
+  // Barb approved the fix mock (gutters-change/, phones 3 and 4) 2026-12-18.
+  describe("'It’s my job' on roof and gutters (B3, Sonia 2026-12-14)", () => {
+    it("the button says what it does: 'It’s my job', not 'Change'", async () => {
+      await toList(/Condo/)
+      const box = screen.getByTestId("not-on-your-list")
+      expect(within(box).getByRole("button", { name: "It’s my job" })).toBeVisible()
+      expect(within(box).queryByRole("button", { name: "Change" })).toBeNull()
+    })
+
+    it("keeps every row she has, answers and picks included, and adds gutters at the END", async () => {
+      await toList(/Condo/)
+      const before = rowTitles()
+      fireEvent.click(within(rows()[2]).getByRole("radio", { name: "Yes" }))
+      expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      const after = rowTitles()
+      expect(after.slice(0, before.length)).toEqual(before)
+      expect(after).toEqual([...before, "Clean the gutters"])
+      expect(within(rows()[2]).getByRole("radio", { name: "Yes" })).toHaveAttribute("aria-checked", "true")
+      expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
+      // Tinted on arrival so she sees where it went.
+      expect(rows()[3]).toHaveAttribute("data-fresh", "true")
+    })
+
+    it("the gold line becomes 'Added gutters to your list.' with Undo, which puts it all back", async () => {
+      await toList(/Condo/)
+      const before = rowTitles()
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      expect(screen.getByTestId("not-on-your-list")).not.toHaveTextContent("Roof and gutters")
+      const added = screen.getByTestId("left-off-added")
+      expect(added).toHaveTextContent("Added gutters to your list.")
+      fireEvent.click(within(added).getByRole("button", { name: "Undo" }))
+      expect(rowTitles()).toEqual(before)
+      expect(screen.queryByTestId("left-off-added")).toBeNull()
+      expect(screen.getByTestId("not-on-your-list")).toHaveTextContent("Roof and gutters: usually the building’s job.")
+    })
+
+    it("saves gutters as hers with Add, along with the answer on the gutters row", async () => {
+      await toList(/Condo/)
+      fireEvent.click(within(screen.getByTestId("not-on-your-list")).getByRole("button", { name: "It’s my job" }))
+      fireEvent.click(within(rows()[3]).getByRole("radio", { name: "Yes" }))
+      tap("Add 2 tasks")
+      await screen.findByText("HOME")
+      const [input] = svc.commit.mock.calls[0]
+      expect(input.patch.care_facts).toMatchObject({ building_handles_exterior: false, has_gutters: true })
+      expect(input.tasks.map((t: { key: string }) => t.key)).toEqual(["home.alarm_test", "home.gutters"])
+    })
   })
 
   it("the count says what is picked and never claims anything was added (owner, 2026-11-20)", async () => {
@@ -409,6 +558,79 @@ describe("when the save fails or finds a home", () => {
   })
 })
 
+describe("a slow save (Sonia, 2026-12-14)", () => {
+  // The slow timer is a real setTimeout: fake it for these tests only.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true }) })
+
+  it("says so, reports it, can be closed — and Add brings the running save back instead of doing nothing", async () => {
+    let finish: (r: unknown) => void = () => {}
+    svc.commit.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    expect(await screen.findByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull() // locked while it is quick
+
+    await act(async () => { vi.advanceTimersByTime(15_000) })
+    expect(screen.getByText(/This is taking longer than usual/)).toBeInTheDocument()
+    expect(report).toHaveBeenCalledWith("slow", "still saving after 15s", expect.objectContaining({ level: "warning" }))
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("heading", { name: "Saving your list…" })).toBeNull()
+
+    // The dead end: this tap used to do nothing at all.
+    tap("Add 1 task")
+    expect(await screen.findByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    expect(screen.getByText(/This is taking longer than usual/)).toBeInTheDocument()
+    expect(svc.commit).toHaveBeenCalledTimes(1) // never a second save racing the first
+
+    await act(async () => { finish({ kind: "saved", homeId: "h1", addedKeys: ["home.alarm_test"] }) })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
+  })
+})
+
+describe("after the save lands, while Home is still loading (pre-launch check B3)", () => {
+  // refresh() reads the homes again and can take seconds on a new account. The
+  // draft used to be cleared BEFORE that wait, so step 1 came back meanwhile.
+  function holdRefresh() {
+    let release: () => void = () => {}
+    svc.refresh.mockImplementationOnce(() => new Promise<void>((r) => { release = r }))
+    return () => release()
+  }
+
+  it("keeps the list and 'Saving your list…' on screen, never step 1, then goes Home", async () => {
+    const release = holdRefresh()
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    await vi.waitFor(() => expect(svc.refresh).toHaveBeenCalledWith("h1"))
+    // Not in the DOM at all, not merely covered by the sheet.
+    expect(screen.queryByText("Where's home?")).toBeNull()
+    expect(screen.getByText("Worth doing this month")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Saving your list…" })).toBeInTheDocument()
+    // The list is saved: a reload from here must not offer it again.
+    expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull()
+    await act(async () => { release() })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
+    expect(svc.commit).toHaveBeenCalledTimes(1)
+  })
+
+  it("Don't add: says it is opening the home while it loads, never step 1", async () => {
+    const release = holdRefresh()
+    svc.commit.mockResolvedValueOnce({ kind: "existing", homeId: "h9", homeName: "SF Condo" })
+    atArea(SF)
+    await toList(/Condo/)
+    tap("Add 1 task")
+    await screen.findByRole("heading", { name: "You already have a home" })
+    await act(async () => { tap("Don’t add") })
+    expect(screen.queryByText("Where's home?")).toBeNull()
+    expect(screen.getByRole("heading", { name: "Opening your home…" })).toBeInTheDocument()
+    await act(async () => { release() })
+    expect(await screen.findByText("HOME")).toBeInTheDocument()
+  })
+})
+
 describe("closing the sheet", () => {
   it("closing 'You already have a home' is Don't add: Home, draft cleared", async () => {
     svc.commit.mockResolvedValueOnce({ kind: "existing", homeId: "h9", homeName: "SF Condo" })
@@ -453,7 +675,7 @@ describe("the skip path (Version E)", () => {
 describe("the house in Minneapolis", () => {
   it("outdoor taps 'if not done yet', and the filter question for a furnace", async () => {
     atArea(MN)
-    await toList(/House/)
+    await toList(/A house/)
     // The air filter is Essential (seventeen fixes), so it ranks ahead of the taps.
     expect(rowTitles()).toEqual(["Test the smoke alarms", "Replace the air filter", "Shut off and drain the outdoor taps"])
     expect(screen.getByText("Any outdoor taps or hose bibs?")).toBeInTheDocument()

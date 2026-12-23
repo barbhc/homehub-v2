@@ -23,12 +23,14 @@ function fullToday(): string {
 }
 
 export function DesktopHome({
-  tasks, upcoming, nextUp = null, comingUp = null, askStarters = [], warranties, notices, extras, onRetryExtras, homeId, completingId, actionError = null, onComplete, onSnooze, nextStep, belowNextUp, setupRow,
+  tasks, upcoming, nextUp = null, goodNow = 0, comingUp = null, askStarters = [], warranties, notices, extras, onRetryExtras, homeId, completingId, actionError = null, onComplete, onSnooze, nextStep, belowNextUp, setupRow,
 }: {
   tasks: DashboardTask[]
   /** Forward schedule for the Coming-up drawer. */
   upcoming: MaintenanceTaskFull[]
   nextUp?: { dueDate: string; windowStart: string } | null
+  /** Tasks' "Good to do now" count, for the quiet Next up card. */
+  goodNow?: number
   comingUp?: ComingUpLine | null
   askStarters?: AskStarter[]
   warranties: ExpiringWarrantyItem[]
@@ -86,6 +88,7 @@ export function DesktopHome({
               tasks={tasks}
               upcoming={upcoming}
               nextUp={nextUp}
+              goodNow={goodNow}
               extras={extras}
               completingId={completingId}
               actionError={actionError}

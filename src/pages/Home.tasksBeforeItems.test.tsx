@@ -32,12 +32,11 @@ vi.mock("@/modules/home", () => ({
   // An onboarding home has not answered the old profile questions — the banner must still not show.
   useHomeProfile: () => ({ profile: { completed_at: null, preferred_mode: null }, error: undefined }),
 }))
-vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null } }))
+vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null }, callable: () => async () => ({ data: null }) }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentials", derivedLevel: "essentials" }) }))
-vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
+vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => <div data-testid="push-nudge" /> }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
 // The card's own states are WhatsInYourHomeCard.test.tsx's; here, only whether Home places it and honours its pin.
 vi.mock("@/components/home/WhatsInYourHomeCard", () => ({
@@ -94,7 +93,7 @@ describe("Home — tasks before any item", () => {
   it("the next step is the only one: no profile banner, no push nudge beside it", () => {
     renderHome()
     expect(screen.queryByText("Finish your home profile")).toBeNull()
-    expect(screen.queryByTestId("push-nudge")).toBeNull()
+    expect(screen.queryByText(/Turn on notifications/i)).toBeNull()
   })
 
   it("a home with nothing at all is still new: What's in your home?, and no label card (before-friends mock 1)", () => {
@@ -124,7 +123,7 @@ describe("Home — tasks before any item", () => {
     expect(screen.getByTestId("empty-home-card")).toBeInTheDocument()
     expect(screen.queryByTestId("next-up-title")).toBeNull()
     expect(screen.queryByText("Finish your home profile")).toBeNull()
-    expect(screen.queryByTestId("push-nudge")).toBeNull()
+    expect(screen.queryByText(/Turn on notifications/i)).toBeNull()
     // Done: the pin lets go, and the normal Home renders.
     fireEvent.click(screen.getByRole("button", { name: "stub: finished" }))
     expect(screen.queryByTestId("empty-home-card")).toBeNull()

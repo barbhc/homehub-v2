@@ -13,7 +13,7 @@ import type { PreviewChunk, PreviewResult, PreviewTask } from "@/modules/knowled
 import type { ReviewEditSummary } from "./TaskReviewFeedback"
 import type { ManualDocument } from "@/integrations/types"
 import { clearParsePending, isParsePending } from "@/lib/parsePickup"
-import { isAwaitingReview } from "@/lib/manualReviewState"
+import { isAwaitingReview, type ManualFound } from "@/lib/manualReviewState"
 import { onReviewRequest, pendingReviewFor, takeReviewRequest } from "@/lib/reviewRequest"
 import { useNotificationsBlocked } from "@/hooks/useNotificationsBlocked"
 import { useHomeProfile } from "@/modules/home"
@@ -84,6 +84,7 @@ export function ParsePickupCard({
   manuals,
   watched,
   onReviewSaved,
+  onFound,
 }: {
   homeId: string
   itemUnitId: string
@@ -98,6 +99,9 @@ export function ParsePickupCard({
   /** Manuals whose current read this page watched run (useItemManuals). */
   watched: ReadonlySet<string>
   onReviewSaved: () => void
+  /** What the read found, once its draft is on hand (null while it isn't): the
+   *  empty Upkeep card counts it too, from this one count. */
+  onFound?: (found: ManualFound | null) => void
 }) {
   // Freeze-prep is suppressed before the review rather than at save.
   const { profile } = useHomeProfile(homeId)
@@ -247,6 +251,15 @@ export function ParsePickupCard({
   }, [homeId, itemUnitId, pickupId, draftKey, runKey, openIfDue, attempt])
 
   const draft = loaded && loaded.key === draftKey ? loaded.draft : null
+  const counts = useMemo(
+    () => (draft ? draftReviewCounts(draft, freezeRiskFalse, { taskLevel, item: careItem }) : null),
+    [draft, freezeRiskFalse, taskLevel, careItem],
+  )
+  const foundTotal = counts?.total ?? null
+  const foundMaintenance = counts?.maintenance ?? 0
+  useEffect(() => {
+    onFound?.(foundTotal === null ? null : { total: foundTotal, maintenance: foundMaintenance })
+  }, [onFound, foundTotal, foundMaintenance])
   const typicalTasks = typical && typical.key === draftKey ? typical.tasks : undefined
   // A failed read is always said. "No draft" is said only when someone asked
   // for this review — otherwise it is the quiet moment after a save elsewhere,
@@ -278,7 +291,7 @@ export function ParsePickupCard({
     )
   }
 
-  if (!pickup || !draft) {
+  if (!pickup || !draft || !counts) {
     if (!failed) return null
     return (
       <div
@@ -303,7 +316,6 @@ export function ParsePickupCard({
 
   const manualId = pickup.manual_id
   const reviewOpts = { taskLevel, item: careItem }
-  const counts = draftReviewCounts(draft, freezeRiskFalse, reviewOpts)
   const keepable = firstRead ? keepTheseSummary(draft, freezeRiskFalse, reviewOpts) : null
 
   /** "Keep these": the review's Save, untouched rows and all, without the review. */

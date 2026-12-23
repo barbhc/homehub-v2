@@ -21,7 +21,7 @@ import { MemoryRouter } from "react-router-dom"
 import type { ItemUnit } from "@/integrations/types"
 import { CareBlock } from "./CareBlock"
 import { anyAwaitingReview, type ManualParseFacts } from "@/lib/manualReviewState"
-import type { ManualReading } from "@/lib/manualReviewState"
+import type { ManualFound, ManualReading } from "@/lib/manualReviewState"
 
 vi.mock("@/modules/care", () => ({ getTaskInstances: vi.fn().mockResolvedValue({ data: [], error: null }) }))
 vi.mock("@/pages/item-detail/useSetupCompletion", () => ({
@@ -30,8 +30,8 @@ vi.mock("@/pages/item-detail/useSetupCompletion", () => ({
 
 const item = { item_unit_id: "i1", display_name: "Sharp SMD2470ASY24" } as ItemUnit
 
-function renderCare(props: { hasManual?: boolean; reading?: ManualReading | null; manualAwaitingReview?: boolean }) {
-  render(
+function renderCare(props: { hasManual?: boolean; reading?: ManualReading | null; manualAwaitingReview?: boolean; manualFound?: ManualFound | null }) {
+  return render(
     <MemoryRouter>
       <CareBlock
         item={item}
@@ -58,9 +58,23 @@ describe("a manual that was read but never saved", () => {
     expect(screen.queryByTestId("no-upkeep-card")).toBeNull()
   })
 
-  it("holds the space, in the mock's words (HH-161 S2.5, S3.4)", () => {
+  it("says what to do, counting what the hand-off card counts (U15)", () => {
+    const said = (found: ManualFound | null) => {
+      const { container, unmount } = renderCare({ manualAwaitingReview: true, manualFound: found })
+      const text = container.textContent
+      unmount()
+      return text
+    }
+    expect(said({ total: 5, maintenance: 1 })).toContain("Review the 1 task we found, and upkeep shows here.")
+    expect(said({ total: 5, maintenance: 3 })).toContain("Review the 3 tasks we found, and upkeep shows here.")
+    // No upkeep in it: it must not promise any.
+    expect(said({ total: 4, maintenance: 0 })).toContain("Review the 4 tips & steps we found, and they show here.")
+    expect(said(null)).toContain("Review what we found, and it shows here.")
+  })
+
+  it("the grey bars are not rendered: they read as a page still loading (U15)", () => {
     renderCare({ manualAwaitingReview: true })
-    expect(screen.getByText("Upkeep lands here once you save what we found.")).toBeTruthy()
+    expect(screen.queryByTestId("upkeep-placeholders")).toBeNull()
   })
 
   it("carries no button of its own — the hand-off card owns that decision", () => {

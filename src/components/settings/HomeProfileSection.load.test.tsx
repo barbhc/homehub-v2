@@ -39,16 +39,16 @@ describe("HomeProfileSection · reading the profile", () => {
   it("shows the spinner, then the answers", async () => {
     render(<HomeProfileSection homeId="home-1" />)
     expect(screen.getByText("Loading profile…")).toBeInTheDocument()
-    await waitFor(() => expect(homeType()).toHaveTextContent("House"))
+    await waitFor(() => expect(homeType()).toHaveTextContent("A house"))
   })
 
   it("a home switch shows the spinner at once, then that home's answers", async () => {
     const { rerender } = render(<HomeProfileSection homeId="home-1" />)
-    await waitFor(() => expect(homeType()).toHaveTextContent("House"))
+    await waitFor(() => expect(homeType()).toHaveTextContent("A house"))
 
     rerender(<HomeProfileSection homeId="home-2" />)
     expect(screen.getByText("Loading profile…")).toBeInTheDocument()
-    await waitFor(() => expect(homeType()).toHaveTextContent("Condo"))
+    await waitFor(() => expect(homeType()).toHaveTextContent("A unit in a building"))
     expect(getHomeProfile).toHaveBeenLastCalledWith("home-2")
   })
 

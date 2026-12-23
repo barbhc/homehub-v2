@@ -24,6 +24,7 @@ import { HiddenByLevelLink } from "./tasks/HiddenByLevelLink"
 import { useTaskSearch } from "./tasks/useTaskSearch"
 import { TaskSearchBox, TaskSearchButton, TaskSearchStatus } from "./tasks/TaskSearchBox"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { SegmentedControl } from "@/components/ui/SegmentedControl"
 import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
 import { QuietLink } from "@/components/layout/QuietLink"
@@ -255,7 +256,7 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
   // This tree's own copy of Done/Snooze read only `res.success`: a failed write
   // closed the row and said nothing. It shares the phone's now, error, Undo bar
   // and all — said on the row that failed (DkRow), in the phone's words.
-  const { openId, toggle, pendingId, actionError, failedId, onDone, onSnooze, hidden, bar } = useAgendaRowActions(homeId, agenda, "desktop")
+  const { openId, toggle, pendingId, actionError, failedId, onDone, onSnooze, hidden, bar, sheets } = useAgendaRowActions(homeId, agenda, "desktop")
   const allItems = agenda.data?.items ?? NO_TASKS
   const items = useMemo(() => withoutHidden(allItems, hidden), [allItems, hidden])
   /** Scheduled work the agenda hides by design (item-scoped cleaning) — HH-94. */
@@ -309,6 +310,7 @@ export function DesktopTasks({ homeId, idBase, inCleaningSession = false }: {
   return (
     <div style={{ maxWidth: 1140, margin: "0 auto", padding: cleaning ? "30px 0 0" : "30px 0 48px" }}>
       {bar && <UndoBar {...bar} />}
+      <TaskActionSheets {...sheets} />
       {/* A refresh failed behind an agenda we still hold: keep it, and say so
           quietly at the top of the screen — where Home and Items say it. */}
       {!cleaning && agenda.error && agenda.data && <StaleDataNote className="mb-5" onRetry={() => void agenda.refresh()} />}

@@ -18,23 +18,43 @@ export function freezeRiskFor(climate: Climate | null): boolean | null {
   return climate === "mild" || climate === "hot" ? false : true
 }
 
+/**
+ * What the building is like, never who owns it (Sonia 2026-12-14, Barb
+ * 2026-12-19: "Condo" and "Apartment" said owned and rented, and a TIC was
+ * neither). Mock: project files home-type-question/. A unit in a building is
+ * stored as "condo", which says nothing about own or rent any more;
+ * "apartment" stays readable for homes that were set up with it.
+ */
 export const HOME_TYPE_OPTIONS: { value: HomeType; label: string; hint: string }[] = [
-  { value: "house", label: "House", hint: "Single-family, detached" },
-  { value: "condo", label: "Condo", hint: "Owned unit in a building" },
-  { value: "townhouse", label: "Townhouse", hint: "Shared walls, own entrance" },
-  { value: "apartment", label: "Apartment", hint: "Rented unit" },
+  { value: "house", label: "A house", hint: "No shared walls" },
+  { value: "townhouse", label: "Shares a wall, own front door", hint: "Townhouse, duplex, row house" },
+  { value: "condo", label: "A unit in a building", hint: "Condo, apartment, TIC, co-op" },
 ]
+
+/** The words for a stored type, wherever a home's type is shown. */
+export const HOME_TYPE_WORDS: Record<HomeType, string> = {
+  house: "A house", townhouse: "Shares a wall, own front door", condo: "A unit in a building", apartment: "A unit in a building", other: "Other",
+}
+
+/** Asked once a type is picked; optional, saved only when tapped. */
+export const OWNERSHIP_OPTIONS: { value: Ownership; label: string }[] = [
+  { value: "own", label: "Own" },
+  { value: "rent", label: "Rent" },
+]
+
+/** Who looks after the roof and outside — only for homes that share a building or a wall. */
+export type ExteriorCare = "me" | "shared" | "building" | "unsure"
+export const EXTERIOR_OPTIONS: { value: ExteriorCare; label: string }[] = [
+  { value: "me", label: "Me" },
+  { value: "shared", label: "Shared with the other owners" },
+  { value: "building", label: "The building, HOA or landlord" },
+  { value: "unsure", label: "Not sure" },
+]
+/** Shared counts as hers for now: the tasks are offered. Not sure leaves the default. */
+export function exteriorFact(who: ExteriorCare | null): boolean | undefined {
+  return who === "building" ? true : who === "me" || who === "shared" ? false : undefined
+}
+export const asksAboutExterior = (t: HomeType | null) => t === "townhouse" || t === "condo" || t === "apartment"
 
 /** A condo or apartment building usually handles the roof, gutters and pests — a default, shown and changeable. */
 export const buildingHandlesByDefault = (t: HomeType | null) => t === "condo" || t === "apartment"
-
-/**
- * Own or rent, as the home type already answered it (seventeen fixes,
- * 2026-11-25). Apartment's hint is "Rented unit" and Condo's is "Owned unit in
- * a building", so picking either answered the question — and Your home still
- * said Not set. Setup saves it only when ownership isn't set yet; Your home
- * shows it and changes it. Every other type says nothing about it.
- */
-export function ownershipForHomeType(t: HomeType | null | undefined): Ownership | null {
-  return t === "apartment" ? "rent" : t === "condo" ? "own" : null
-}

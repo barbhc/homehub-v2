@@ -11,6 +11,7 @@ import { collection, getDocs, query, where } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import type { Room } from "@/integrations/types"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
+import { LOAD_TIMEOUT_MS, withTimeout } from "@/lib/withTimeout"
 import { useIsCurrent } from "@/hooks/useIsCurrent"
 import { InlineError, SectionCard } from "@/components/layout"
 import { CardContent } from "@/components/ui/card"
@@ -41,8 +42,12 @@ type RoomsRead =
  */
 async function readRooms(homeId: string): Promise<RoomsRead> {
   const [roomsRes, countsRes] = await Promise.allSettled([
-    getRooms(homeId),
-    getDocs(query(collection(db, `homes/${homeId}/items`), where("deletedAt", "==", null))),
+    withTimeout(getRooms(homeId), LOAD_TIMEOUT_MS, "The rooms took too long to load."),
+    withTimeout(
+      getDocs(query(collection(db, `homes/${homeId}/items`), where("deletedAt", "==", null))),
+      LOAD_TIMEOUT_MS,
+      "The room counts took too long to load.",
+    ),
   ])
   // Not swallowed: each failure is handed back to be logged and said (applyRooms).
   if (roomsRes.status === "rejected") return { rooms: null, counts: null, error: roomsRes.reason }

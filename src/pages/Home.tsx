@@ -10,8 +10,9 @@ import type { DashboardTask } from "@/lib/dashboard"
 import { useDashboard } from "@/lib/useDashboard"
 import { shouldShowHomeSkeleton, SKELETON_PATIENCE_MS } from "@/lib/homeLoadingGate"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { useTaskActions } from "@/components/home/tasks/shared"
-import { useFeatureTour } from "@/hooks/useFeatureTour"
+import { NavTip } from "@/components/home/NavTip"
 import { useAuth } from "@/modules/auth"
 import { useCurrentHome, useHomeProfile } from "@/modules/home"
 import { useUserLevel } from "@/hooks/useUserLevel"
@@ -27,7 +28,6 @@ import { localToday } from "../../shared/dates/calendar"
 import { DesktopHome } from "@/components/home/DesktopHome"
 import { ZipRow } from "@/components/home/ZipRow"
 import { collapsedKey, readLocal } from "@/components/home/dayOneData"
-import { PushOptInNudge } from "@/components/dashboard/PushOptInNudge"
 import { HomeSkeleton } from "@/components/home/HomeSkeleton"
 
 import { WhatsNewBanner } from "@/components/dashboard/WhatsNewBanner"
@@ -136,13 +136,10 @@ export default function Home() {
   } = useDashboard(homeId || null)
   const { profile: homeProfile, error: profileError, refresh: refreshProfile } = useHomeProfile(homeId || null)
   const askFirst = homeProfile?.preferred_mode === "ask_first"
-  const profileIncomplete =
-    !profileError && (homeProfile === null || homeProfile?.completed_at === null)
   // The zip row (mock m5) replaces the profile-completion banner: the zip is the
   // one answer that changes what Homehub suggests. Only once the profile has
   // been READ and has no zip — a failed or pending read asks nothing.
   const zipMissing = !profileError && !!homeProfile && !homeProfile.zip
-  useFeatureTour()
   // Flips true if the first paint is still a skeleton after SKELETON_PATIENCE_MS.
   const [skeletonSlow, setSkeletonSlow] = useState(false)
   // Done and Snooze: the ONE implementation Tasks and the item page use too.
@@ -197,8 +194,8 @@ export default function Home() {
       const label = dash?.name ?? ahead?.title ?? null
       const essential = (dash?.priority ?? ahead?.priority) === "critical"
       const itemName = dash?.itemName ?? ahead?.itemName ?? null
-      void markDone(taskId, label).then((outcome) => {
-        if (outcome.status === "saved" && label) void offerReminders({ title: label, essential, itemName, nextDue: outcome.nextDue })
+      void markDone(taskId, label, dash?.itemId ?? ahead?.item_id ?? null).then((outcome) => {
+        if (outcome.status === "saved" && !outcome.addingDetails && label) void offerReminders({ title: label, essential, itemName, nextDue: outcome.nextDue })
       })
     },
     [markDone, dashTasks, upcoming, offerReminders],
@@ -279,7 +276,6 @@ export default function Home() {
   // Home's own top — greeting, Ask, the row where Next up goes, In a pinch —
   // rather than one row on a blank page.
   const setupRowOnly = showSetup && setupCollapsed && !setupPinned
-  const tasksBeforeItems = noItems && !isNewUser
   // HH-80: the state between "no items" and "a working home". The owner added
   // an item, its manual search offered her two wrong documents (HH-73), so it
   // produced no upkeep — and Home answered with "All quiet · Nothing scheduled
@@ -310,7 +306,11 @@ export default function Home() {
   return (
     <div className="flex flex-col pb-8">
       {actions.bar && <UndoBar {...actions.bar} />}
+      <TaskActionSheets {...actions.sheets} />
       {reminderAsk.sheet}
+      {/* The one first-visit tip (it replaced the five-step tour): above the
+          phone tab bar, once per account, never dims or navigates. */}
+      <NavTip />
       {/* Cached view + a failed refresh: say so quietly and stay usable. The
           user can still read everything and complete work; only freshness is
           in question, so this is a note, not an error state. */}
@@ -377,14 +377,11 @@ export default function Home() {
 
         {!showSetup && hasItemsNoUpkeep && <NoUpkeepYetHero />}
 
-        {/* Push opt-in nudge: self-gates on browser support + existing
-            subscription + dismissal, so it's safe to always render when the
-            user has a home. It still waits for a completed profile, as it did
-            while the profile banner stood here, so removing that banner does
-            not put a new card above the greeting. */}
-        {!showSetup && !hasItemsNoUpkeep && !tasksBeforeItems && !profileIncomplete && user?.id && homeId && (
-          <PushOptInNudge userId={user.id} homeId={homeId} />
-        )}
+        {/* No "Turn on notifications" card on Home (Sonia's test, owner
+            2026-12-22): it asked before the app had done anything for her ("It's
+            a really big screen. I'm gonna ignore it."). The one ask is
+            useReminderAsk's, right after a Mark done, showing the real reminder
+            and its date; Settings keeps the switch. */}
 
         {!showSetup && askFirst && <AskFirstHero />}
 
@@ -443,6 +440,7 @@ export default function Home() {
               tasks={homeTasks}
               upcoming={visibleUpcoming}
             nextUp={stats?.nextUp ?? null}
+            goodNow={stats?.goodNowCount ?? 0}
             comingUp={stats?.comingUp ?? null}
             askStarters={starters}
               warranties={expiringWarranties}
@@ -472,6 +470,7 @@ export default function Home() {
             onRetryExtras={() => void refresh()}
             upcoming={visibleUpcoming}
             nextUp={stats?.nextUp ?? null}
+            goodNow={stats?.goodNowCount ?? 0}
             comingUp={stats?.comingUp ?? null}
             askStarters={starters}
             cleaningGuides={cleaningGuides}

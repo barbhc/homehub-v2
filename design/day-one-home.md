@@ -161,3 +161,8 @@ landed, and it ran once.
   Her own answer always wins.
 - **Not built:** a notification on the 1st. It needs a new push lane (functions
   deploy) and the owner's call on whether a monthly ping is welcome.
+
+**When everything offered belongs to next month (2026-12-23):** the card is titled
+"Next month at your home" with that month's name and "Worth planning for.", and what
+it adds is due on that month's first weekend. A mixed list says "Worth doing now, or
+planning for next month."

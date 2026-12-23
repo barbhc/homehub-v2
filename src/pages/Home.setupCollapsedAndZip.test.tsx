@@ -39,12 +39,11 @@ vi.mock("@/modules/home", () => ({
   useCurrentHome: () => ({ home: { home_id: "home-1", name: "My home", created_by: "uid-1" }, homes: [], setCurrentHome: () => {}, refresh: async () => {} }),
   useHomeProfile: () => ({ profile: prof.profile, error: undefined, refresh: async () => {} }),
 }))
-vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null } }))
+vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null }, callable: () => async () => ({ data: null }) }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentials", derivedLevel: "essentials" }) }))
-vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
+vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => <div data-testid="push-nudge" /> }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
 vi.mock("@/components/home/NextStepCard", () => ({ NextStepCard: () => null }))
 vi.mock("@/components/home/MonthlyRefreshCard", () => ({ MonthlyRefreshCard: () => null }))
@@ -166,7 +165,7 @@ describe("m5: the zip row, below Next up", () => {
     expect(desktop()).toBeTruthy()
     // Inside the page wrapper, nothing comes before the phone lane's greeting
     // but the lane itself (no banner, no nudge — the push nudge waits for a completed profile).
-    expect(screen.queryByTestId("push-nudge")).toBeNull()
+    expect(screen.queryByText(/Turn on notifications/i)).toBeNull()
     const wrapper = p.parentElement!
     expect(wrapper.firstElementChild).toBe(p)
     expect(greeting).toBeInTheDocument()

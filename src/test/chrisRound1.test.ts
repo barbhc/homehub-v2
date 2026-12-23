@@ -220,8 +220,10 @@ describe("round 9 redesign — the picks, pinned", () => {
     // HH-161 S1.4: under a manual being read, it does not ask for the manual.
     expect(askHint({ hasManual: false, reading: { stage: "claude_call", pages: 42 }, awaitingReview: false }))
       .toBe("Works best once we’ve read the manual.")
-    // Ask renders AFTER CareBlock now.
-    expect(src.indexOf("<CareBlock")).toBeLessThan(src.indexOf("Have a question or a problem?"))
+    // Ask renders AFTER CareBlock now (layout A, 2026-12-22: as a "When you
+    // need it" row, "Ask about your dishwasher").
+    expect(src.indexOf("<CareBlock")).toBeLessThan(src.indexOf("askTitle(item)"))
+    expect(src).not.toContain("Have a question or a problem?")
   })
 
   it("HH-91: desktop states the same precondition on its Ask button", () => {

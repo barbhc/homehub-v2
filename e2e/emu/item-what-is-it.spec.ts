@@ -71,6 +71,7 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
     test.afterEach(async () => { await clearItem(db, itemId) })
 
     test("an unidentified item: the chips; Washer files it, renames it, and its typical care shows — after a reload too", async ({ page }) => {
+      const phone = label === "390"
       await page.goto(`/items/${itemId}`)
       const card = page.getByTestId("no-upkeep-card").filter(visible).first()
       const group = card.getByRole("group", { name: "What is it?" })
@@ -80,8 +81,16 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
       await expect(card).toContainText("No upkeep yet")
       await expect(card).toContainText("We couldn't tell what this is from its model. Pick one to see its typical care.")
       await expect(group.getByRole("button")).toHaveText(["Dishwasher", "Washer", "Dryer", "Fridge", "Furnace"])
-      await expect(card).toContainText("Or add the manual for the exact schedule.")
-      await expect(card.getByRole("button", { name: "Add the Manual", exact: true })).toBeVisible()
+      if (phone) {
+        // Layout A (owner, 2026-12-22): the phone's one manual door is the
+        // setup checklist's row, so the card offers none of its own.
+        await expect(card).not.toContainText("Or add the manual")
+        await expect(card.getByRole("button", { name: "Add the Manual", exact: true })).toHaveCount(0)
+        await expect(page.getByTestId("setup-manual").filter(visible)).toBeVisible()
+      } else {
+        await expect(card).toContainText("Or add the manual for the exact schedule.")
+        await expect(card.getByRole("button", { name: "Add the Manual", exact: true })).toBeVisible()
+      }
       // Every chip a 44pt target.
       for (const box of await group.getByRole("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height))) {
         expect(box).toBeGreaterThanOrEqual(44)
@@ -92,7 +101,7 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
       await group.getByRole("button", { name: "Washer", exact: true }).click()
 
       // After: the page re-reads the item and the card shows washers' care.
-      await expect(card).toContainText("Here's what most washers need. Add the manual for this one's exact schedule.", { timeout: 20_000 })
+      await expect(card).toContainText(phone ? "Suggested · most washers need it" : "Here's what most washers need. Add the manual for this one's exact schedule.", { timeout: 20_000 })
       await expect(card.getByTestId("suggested-card-row").first()).toContainText("Run a tub-clean cycle")
       await expect(page.getByRole("group", { name: "What is it?" })).toHaveCount(0)
       await expect(page.getByRole("heading", { name: "Washer", exact: true }).filter(visible)).toBeVisible()
@@ -108,7 +117,7 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
 
       await page.reload()
       const again = page.getByTestId("no-upkeep-card").filter(visible).first()
-      await expect(again).toContainText("Here's what most washers need.", { timeout: 20_000 })
+      await expect(again).toContainText(phone ? "Suggested · most washers need it" : "Here's what most washers need.", { timeout: 20_000 })
       await expect(page.getByRole("group", { name: "What is it?" })).toHaveCount(0)
     })
   })

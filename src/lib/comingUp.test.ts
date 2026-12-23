@@ -4,7 +4,7 @@
  * recurring task in the week counts by the date its next one will take.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { comingUpLine, pickComingUp } from "./homeWeek"
+import { comingUpLine, fmtShortDate, pickComingUp } from "./homeWeek"
 import { deriveDashboardStats } from "./dashboard"
 
 const inst = (id: string, data: Record<string, unknown>) => ({
@@ -67,5 +67,12 @@ describe("deriveDashboardStats → comingUp", () => {
       inst("a", { title: "Deep clean the oven", dueDate: "2027-01-10", scheduleType: "monthly", careType: "cleaning" }),
       inst("b", { title: "Register the warranty", dueDate: "2026-11-21", scheduleType: "setup" }),
     ]).comingUp).toBeNull()
+  })
+})
+
+describe("fmtShortDate", () => {
+  it("says the year only when it isn't this one: a yearly task's next date is not today (B2)", () => {
+    expect(fmtShortDate("2026-12-23", "2026-12-23")).toBe("Dec 23")
+    expect(fmtShortDate("2027-12-23", "2026-12-23")).toBe("Dec 23, 2027")
   })
 })

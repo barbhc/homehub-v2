@@ -33,7 +33,7 @@ useful thing about *her* home in under a minute, with almost nothing typed.
 |---|---|---|---|
 | 0 | Sign in (unchanged) | | |
 | 1 | **What's your zip code?** | 5 digits, Continue. Or Skip for now. | The invite-code field moves here when the growth gate is on. The home is created on Continue or Skip, named "My home" (D1a), renamable from the switcher. |
-| 2 | **What your area means for upkeep** | Home type (one tap). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. |
+| 2 | **What your area means for upkeep** | "What's your home like?" (one tap: A house / Shares a wall, own front door / A unit in a building). Then, optional: Own / Rent, and for a shared building or wall "Who looks after the roof and outside?" (Me / Shared with the other owners / The building, HOA or landlord / Not sure). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. Own or rent is saved only when tapped, never implied by the type. SUPERSEDES House / Condo ("Owned unit") / Townhouse / Apartment ("Rented unit") and the type → own-or-rent default (seventeen fixes, 2026-11-25): a rented condo was saved as owned, and a TIC fit nothing. — Sonia 2026-12-14; Barb 2026-12-19/22, mock `home-type-question/`. A unit is stored as `condo`; Me or Shared → `building_handles_exterior: false`, the building → `true`, Not sure → the default. |
 | 3 | **Worth doing this month** | Answer at most two Yes/No questions, × anything unwanted, Add. Or Not now. | Two or three rows. Nothing is saved until Add. |
 | 4 | **Home** | | Her tasks under This week, then "Get the exact schedule · Snap a label". |
 
@@ -59,6 +59,10 @@ below (a flagged subset of `shared/care/library.ts` plus five new home-level ent
    "If not done yet."
 4. **Order.** The window that closes soonest first, then Essential before Recommended,
    then rows with no question before rows with one, then fewer minutes.
+   The alarm test leads the FIRST list in every month (owner, 2026-12-23: "only if
+   there is an essential task available to put at the top"). Outside its window it is
+   extra to the two rows a short list is filled to, and names no season. A home that
+   said it has no smoke alarms never sees it; the monthly card keeps the window.
 5. **Size.** At most three rows, and at most two with a question. If fewer than two rows
    are timely, fill to two with "any month" entries. If nothing qualifies, say so
    ("Nothing pressing this month") and go to Home.
@@ -67,7 +71,14 @@ below (a flagged subset of `shared/care/library.ts` plus five new home-level ent
 7. **Pre-checked** only when the row has no open question. A Yes checks the row; a No
    removes it and records the fact; Not sure leaves it unchecked and the fact unknown.
 8. **"Not on your list"** names at most two things a *derived* default removed from this
-   month's list (freeze-free → winterizing; condo → roof and gutters), each with Change.
+   month's list (freeze-free → winterizing; condo → roof and gutters), each with a button
+   that says what it does: "It does freeze" / "It’s my job" (was "Change"). Tapping it
+   ADDS what the default left off at the end of the list, tinted briefly, and never
+   moves or drops a row already there (the two-question cap is for what Homehub
+   proposes, not for what she asks for). The gold line becomes one line ("Added gutters
+   to your list." / "Got it: pipes can freeze here.") with Undo. SUPERSEDES "Change",
+   which rebuilt the list and dropped a row she had answered. — Sonia's usability test
+   2026-12-14 (B3); mock `gutters-change/` approved by the owner 2026-12-18.
    It lists nothing that would not have been timely anyway.
 
 ### Starter entries
@@ -97,7 +108,7 @@ deliberately left for later: their sources were not verified (see the research p
 |---|---|---|---|
 | Condo, 94110 (San Francisco) | Nov | Alarms ✓ · Air filter (asks) · Quake straps (asks) | Winterizing; roof and gutters |
 | House, 55406 (Minneapolis) | Nov | Alarms ✓ · Outdoor taps "if not done yet" (asks) · Air filter (asks) | — |
-| Condo, 33139 (Miami Beach) | May | Hurricane season ✓ · Air filter (asks) | — |
+| Condo, 33139 (Miami Beach) | May | Alarms ✓ · Air filter (asks) · Hurricane season ✓ | — |
 | No zip | Nov | Alarms ✓ · Air filter (asks) | — (a dashed "Add your zip" row instead) |
 
 The county hazard ratings in these examples are expected values, not yet read from the

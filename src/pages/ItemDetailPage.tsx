@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from "react"
 import { ReviewItemTasksButton, type ReviewItemTasksHandle } from "@/components/manuals/ReviewItemTasksButton"
 import { ParsePickupCard } from "@/components/manuals/ParsePickupCard"
-import { itemManualState } from "@/lib/manualReviewState"
+import { itemManualState, type ManualFound } from "@/lib/manualReviewState"
 import { useItemManuals } from "@/hooks/useItemManuals"
 import { useNotificationsBlocked } from "@/hooks/useNotificationsBlocked"
 import { useParams, useNavigate, useSearchParams } from "react-router-dom"
@@ -105,6 +105,8 @@ export default function ItemDetailPage() {
    *  load's state — a stall message in this slot is what sat over a page that
    *  had loaded fine (HH-160). */
   const [actionError, setActionError] = useState<string | null>(null)
+  /** What a finished read found, from the hand-off card's own count. */
+  const [manualFound, setManualFound] = useState<ManualFound | null>(null)
   // HH-157: a row's Edit opens the same review the Review tasks button does.
   const reviewRef = useRef<ReviewItemTasksHandle>(null)
   const [allHomeTags, setAllHomeTags] = useState<string[]>([])
@@ -198,6 +200,20 @@ export default function ItemDetailPage() {
     setChunks,
     setTasks,
   })
+
+  // "Save and find the manual" on the brand-and-model screen lands here as
+  // /items/:id?addManual=1: open the add-manual dialog once the item is shown,
+  // then drop the param so Back or a re-render doesn't open it again.
+  const wantsAddManual = searchParams.get("addManual") === "1"
+  if (useDepsChanged([wantsAddManual, !!item], { onMount: true }) && wantsAddManual && item) {
+    manualMgmt.setAddManualOpen(true)
+  }
+  useEffect(() => {
+    if (!searchParams.get("addManual") || !item) return
+    const next = new URLSearchParams(searchParams)
+    next.delete("addManual")
+    setSearchParams(next, { replace: true })
+  }, [item, searchParams, setSearchParams])
 
   // The page's reads live in useItemDetailLoad. What is no longer here is a
   // scan started on load: the page re-enqueued a preview parse for every manual
@@ -311,7 +327,7 @@ export default function ItemDetailPage() {
       <PageContainer>
         <div className="py-16 text-center">
           <p className="text-[0.9375rem] font-semibold text-foreground">Could not load this item.</p>
-          <p className="mt-1 text-[0.8125rem] text-muted-foreground">{load.loadError}</p>
+          <p className="mt-1 text-[0.8125rem] text-muted-foreground">Check your connection and try again.</p>
           <button
             type="button"
             onClick={load.reload}
@@ -340,7 +356,7 @@ export default function ItemDetailPage() {
   // own stage has not reached the live list yet (see startedReadPending).
   const startingRead =
     manualMgmt.parsePhase || manualMgmt.parsingManualId !== null || manualMgmt.startedReadPending(manuals)
-  const manualState = itemManualState(manuals, startingRead)
+  const manualState = { ...itemManualState(manuals, startingRead), found: manualFound }
   const hasParsedManual = manualState.hasManual
 
   // The hand-off (HH-161): a finished read, delivered to its review — rendered
@@ -356,6 +372,7 @@ export default function ItemDetailPage() {
       manuals={manuals}
       watched={live.watched}
       onReviewSaved={refreshAfterReview}
+      onFound={setManualFound}
     />
   ) : null
 

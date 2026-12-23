@@ -26,6 +26,64 @@ export const PINCH_SPOTS: { key: PinchKey; label: string; idea: string; empty: s
 export type PinchRow = { key: PinchKey; label: string; idea: string; empty: string; value: string | null }
 
 /**
+ * What a shutoff's step asks when it is the one in focus (design/home-next.md,
+ * "In a pinch, one step at a time", Sonia's test 2026-12-14). The tips name
+ * places to LOOK, hedged, never a claim about this home; the gas step gives no
+ * do-it-yourself shutoff advice.
+ */
+export type PinchStepCopy = { question: string; tips: string[]; worth: string; example: string }
+
+export const PINCH_STEP: Record<PinchKey, PinchStepCopy> = {
+  water: {
+    question: "Where is your main water valve?",
+    tips: [
+      "Where the water line comes in: a basement or crawl space wall, the garage, or near the water heater.",
+      "In a unit: under the kitchen sink, in a utility closet, or ask your building. It may control it for you.",
+    ],
+    worth: "Worth adding: which way closes it, and whether it needs a tool.",
+    example: "For example: garage, left wall behind the shelves. Red handle.",
+  },
+  gas: {
+    question: "Where can you turn off the gas?",
+    tips: [
+      "Often on the pipe by the gas meter, outside or in the garage.",
+      "In a unit: the building may handle it. Ask management where it is.",
+    ],
+    worth: "Worth adding: whether it needs a wrench, and your gas company's number.",
+    example: "For example: side of the house by the meter. Wrench in the garage.",
+  },
+  power: {
+    question: "Where is your breaker panel?",
+    tips: [
+      "Often in the garage, a basement, a hallway or a utility closet.",
+      "In a unit: usually inside, near the entry or in a closet.",
+    ],
+    worth: "Worth adding: which breakers run what, if they're labeled.",
+    example: "For example: hall closet, behind the coats. Kitchen is 12.",
+  },
+}
+
+export type PinchSteps = { done: PinchRow[]; current: PinchRow | null; upcoming: PinchRow[] }
+
+/**
+ * The shutoffs as steps: the noted ones are done, and the rest take turns one
+ * at a time. A skipped step goes to the back of the line, so it comes back
+ * once the others are done; skipping never hides one.
+ */
+export function pinchSteps(rows: PinchRow[], skipped: PinchKey[]): PinchSteps {
+  const done = rows.filter((r) => r.value)
+  const open = rows.filter((r) => !r.value)
+  const rank = (r: PinchRow) => { const i = skipped.indexOf(r.key); return i < 0 ? -1 : i }
+  const order = [...open].sort((a, b) => rank(a) - rank(b))
+  return { done, current: order[0] ?? null, upcoming: order.slice(1) }
+}
+
+/** Skip `key`: it moves to the back of the line. */
+export function skipPinch(skipped: PinchKey[], key: PinchKey): PinchKey[] {
+  return [...skipped.filter((k) => k !== key), key]
+}
+
+/**
  * Each shutoff, filled from the house note whose heading names it. House-scope
  * notes only: a room's "Breaker" note is that room's breaker, not the panel.
  * Two notes with the same heading: the most recently updated wins.
@@ -107,6 +165,13 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
 
 export type ComingRow = { id: string; title: string; item: string; month: string; day: string | null; href: string; /** "In July" / "By July 20", read out before the title. */ when: string }
 
+/** The year, once a month's name alone would be misread: "DEC" said in December
+ *  2026 for a yearly task's December 2027 (pre-launch check B7). */
+function farYear(date: string, today: string): string | null {
+  const months = (ymd: string) => Number(ymd.slice(0, 4)) * 12 + Number(ymd.slice(5, 7))
+  return months(date) - months(today) >= 12 ? date.slice(0, 4) : null
+}
+
 /**
  * Up to three tasks after this week, soonest first. The tile shows the month;
  * the day only for a real deadline. A window has no day, and printing one
@@ -123,25 +188,32 @@ export function comingUpRows(
     .filter((t) => !!t.next_due_date && t.next_due_date > weekEnd && !sameTask(t))
     .sort((a, b) => (a.next_due_date! < b.next_due_date! ? -1 : a.next_due_date! > b.next_due_date! ? 1 : 0))
     .slice(0, limit)
-    .map((t) => ({
-      id: t.id,
-      title: t.title,
-      item: t.itemName ?? "Whole home",
-      month: MONTHS[Number(t.next_due_date!.slice(5, 7)) - 1] ?? "",
-      day: t.dueKind === "deadline" ? String(Number(t.next_due_date!.slice(8, 10))) : null,
-      href: `/tasks/${t.id}`,
-      when: t.dueKind === "deadline"
-        ? `By ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]} ${Number(t.next_due_date!.slice(8, 10))}`
-        : `In ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]}`,
-    }))
+    .map((t) => {
+      const year = farYear(t.next_due_date!, today)
+      return {
+        id: t.id,
+        title: t.title,
+        item: `${t.itemName ?? "Whole home"}${year ? ` · ${year}` : ""}`,
+        month: MONTHS[Number(t.next_due_date!.slice(5, 7)) - 1] ?? "",
+        day: t.dueKind === "deadline" ? String(Number(t.next_due_date!.slice(8, 10))) : null,
+        href: `/tasks/${t.id}`,
+        when: t.dueKind === "deadline"
+          ? `By ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]} ${Number(t.next_due_date!.slice(8, 10))}`
+          : `In ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]}`,
+      }
+    })
   if (rows.length > 0 || !forecast) return rows
+  // The forecast names tasks by title only. One already in this week is the
+  // card above it, said twice (pre-launch check B7).
+  const fresh = forecast.titles.filter((title) => !thisWeek.some((w) => w.title === title))
   // A new home has nothing on the calendar after this week yet, only each
   // task's next round (stats.comingUp, the old one-line "Coming up in May").
   // Show that forecast so the first day still looks ahead. Month only.
-  return forecast.titles.slice(0, limit).map((title) => ({
+  const year = farYear(forecast.date, today)
+  return fresh.slice(0, limit).map((title) => ({
     id: `forecast:${title}`,
     title,
-    item: forecast.again ? "Its next round" : "Whole home",
+    item: `${forecast.again ? "Its next round" : "Whole home"}${year ? ` · ${year}` : ""}`,
     month: MONTHS[Number(forecast.date.slice(5, 7)) - 1] ?? "",
     day: null,
     href: "/maintenance",

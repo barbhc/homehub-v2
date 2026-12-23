@@ -30,12 +30,11 @@ vi.mock("@/modules/home", () => ({
   // An onboarding home has not answered the old profile questions — the banner must still not show.
   useHomeProfile: () => ({ profile: { completed_at: null, preferred_mode: null }, error: undefined }),
 }))
-vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null } }))
+vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null }, callable: () => async () => ({ data: null }) }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentials", derivedLevel: "essentials" }) }))
-vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
+vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => <div data-testid="push-nudge" /> }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
 // The card's own states are WhatsInYourHomeCard.test.tsx's; here, only whether Home places it and honours its pin.
 vi.mock("@/components/home/WhatsInYourHomeCard", () => ({

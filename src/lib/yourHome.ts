@@ -9,6 +9,7 @@ import type { CareNote } from "@/integrations/types"
 import type { HomeProfile } from "@/modules/home"
 import type { PinchKey } from "@/lib/homeSections"
 import { roomNoteCounts } from "@/lib/notes"
+import { HOME_TYPE_WORDS } from "@/modules/home/components/onboardingOptions"
 
 /** The route. Settings, Home's banner and old links all point here. */
 export const YOUR_HOME_PATH = "/your-home"
@@ -17,9 +18,7 @@ export const yourHomePart = (part: string) => `${YOUR_HOME_PATH}?part=${part}`
 
 export const PINCH_ICON: Record<PinchKey, LucideIcon> = { water: DropletIcon, gas: FlameIcon, power: ZapIcon }
 
-const HOME_TYPE: Record<NonNullable<HomeProfile["home_type"]>, string> = {
-  house: "House", condo: "Condo", townhouse: "Townhouse", apartment: "Apartment", other: "Other",
-}
+const HOME_TYPE = HOME_TYPE_WORDS
 const OWNERSHIP: Record<NonNullable<HomeProfile["ownership"]>, string> = { own: "Own", rent: "Rent" }
 const CLIMATE: Record<NonNullable<HomeProfile["climate"]>, string> = {
   mild: "Mild", moderate: "Moderate", cold: "Cold winters", hot: "Hot",

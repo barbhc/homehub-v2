@@ -145,9 +145,16 @@ export function TaskEditSheet({
   const dirty = titleChanged || dateChanged || stepsChanged || cadenceChanged
   // A new rhythm saves only once its date is known — never "Saved" for a
   // schedule whose consequence nobody saw (and a seasonal one asks first).
-  const cadenceReady = !cadenceChanged || plan?.kind === "scheduled" || plan?.kind === "unscheduled"
-  const pick = (scheduleType: ScheduleType) =>
+  // The same goes for a Custom number that can't be saved (empty, 0): Save waits
+  // for one of 1 or more, rather than saving the last good number unsaid.
+  const [customUsable, setCustomUsable] = useState(true)
+  const customBad = cadence?.scheduleType === CUSTOM && !customUsable
+  const cadenceReady = !customBad && (!cadenceChanged || plan?.kind === "scheduled" || plan?.kind === "unscheduled")
+  const pick = (scheduleType: ScheduleType) => {
+    // Coming back to Custom remounts the box with its last good number.
+    if (scheduleType !== CUSTOM) setCustomUsable(true)
     setCadence({ scheduleType, intervalDays: scheduleType === CUSTOM ? customDays : null })
+  }
   const setCustom = (days: number) => {
     setCustomDays(days)
     setCadence({ scheduleType: CUSTOM, intervalDays: days })
@@ -304,6 +311,7 @@ export function TaskEditSheet({
                 <RepeatEveryInput
                   days={customDays}
                   onChange={setCustom}
+                  onUsableChange={setCustomUsable}
                   inputProps={{
                     "aria-label": "How many",
                     className: "w-16 rounded-[10px] px-2.5 py-2 text-[0.84375rem] font-semibold",
@@ -315,6 +323,11 @@ export function TaskEditSheet({
                   }}
                 />
               </div>
+            )}
+            {customBad && (
+              <p role="alert" className="mt-1.5 text-[0.75rem] font-semibold" style={{ color: "var(--hh-clay)" }}>
+                Enter a whole number, 1 or more.
+              </p>
             )}
             {plan?.kind === "needs-season" && (
               <SeasonAsk value={season} onChange={setSeason} className="mt-2.5" />

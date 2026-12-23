@@ -65,7 +65,7 @@ type, own or rent, zip, with the county and climate in one line under them),
 **What it has** (the yes/no questions behind whole-home care,
 `design/care-library.md`), **Suggested for your home** once an answer could
 have unlocked something, **In a pinch** (water shutoff, gas shutoff, breaker
-panel), **Notes**, **Rules**. A row opens the editor that already existed, and
+panel: Home's own step card, `PinchStepsCard`, since 2026-12-23), **Notes**, **Rules**. A row opens the editor that already existed, and
 which editor is open rides in the URL (`?part=basics`, `?part=rules`,
 `?part=<category>`), so Back closes it and other screens link straight to one.
 
@@ -99,7 +99,7 @@ unsupported ("This browser can't show Homehub notifications."), and the
   choice (localStorage `homehub:interface-level`, prefs `interface_level`) is
   read by nothing, so someone who had picked Simple or Advanced is on the
   derived level too. `InterfaceLevelSection` is on the retired list.
-- **The "Feature tour" restart card.** The tour itself is untouched.
+- **The "Feature tour" restart card.** The tour itself is untouched. (The tour was later replaced by one tip on Home, 2026-12-22: `design/home-next.md`.)
 
 ## What is parked
 

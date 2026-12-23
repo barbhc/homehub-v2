@@ -276,11 +276,12 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await expect(card).not.toContainText(name)
       await expect(card.getByRole("button", { name: "Review 6 upkeep tasks" })).toBeVisible()
       // …between the name block and Upkeep: below the name, above the upkeep
-      // it will fill (the phone's "Upkeep" heading; desktop's Tasks tab).
+      // it will fill (the phone's Upkeep / Start here heading; desktop's Tasks tab).
       const cardY = (await card.boundingBox())!.y
       expect(cardY).toBeGreaterThan((await page.getByRole("heading", { name, exact: true }).boundingBox())!.y)
       const upkeepStart = label === "390px"
-        ? page.getByText("Upkeep", { exact: true })
+        // Layout A (owner, 2026-12-22): the heading reads "Start here" until the item has a task.
+        ? page.getByText(/^(Upkeep|Start here)$/)
         : page.getByRole("button", { name: /^Tasks\b/ }).first()
       expect(cardY).toBeLessThan((await upkeepStart.boundingBox())!.y)
       // S2.2 — no reading line or rail anywhere.
@@ -288,8 +289,8 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await expect(page.getByText("Reading the manual")).toHaveCount(0)
       // S2.4 — this page did not watch it finish: the card waits.
       await expect(page.getByRole("dialog")).toHaveCount(0)
-      // S2.5 — Upkeep holds the space, with no button of its own.
-      await expect(page.getByText("Upkeep lands here once you save what we found.")).toBeVisible()
+      // S2.5 — Upkeep says what to do, with no button of its own.
+      await expect(page.getByText(/^Review the \d+ tasks? we found, and upkeep shows here\.$/)).toBeVisible()
       await expect(page.getByText("No upkeep yet")).toHaveCount(0)
       await expect(page.getByTestId("no-upkeep-card")).toHaveCount(0)
       // S2.3 — the Items tab counts it, here too.
@@ -377,8 +378,8 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       // S3.2 — no other card, and round 14's sentence nowhere.
       await expect(page.getByText(/No maintenance in this manual/)).toHaveCount(0)
       await expect(page.getByText(/nothing will remind you/)).toHaveCount(0)
-      // S3.4 — nothing saved yet: Upkeep holds the space, no rows.
-      await expect(page.getByText("Upkeep lands here once you save what we found.")).toBeVisible()
+      // S3.4 — nothing saved yet: Upkeep says what to do, no rows.
+      await expect(page.getByText("Review the 6 tips & steps we found, and they show here.")).toBeVisible()
       await expect(page.getByTestId("care-row")).toHaveCount(0)
       // S3.5 — the Items tab count.
       await expect.poll(() => readyCount(page), { timeout: 15_000 }).toBe(baseline + 1)

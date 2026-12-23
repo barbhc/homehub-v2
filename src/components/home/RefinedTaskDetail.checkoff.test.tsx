@@ -125,6 +125,24 @@ describe("task page — Mark done", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
+  it("once done, the page stops describing the round that was due (B5)", async () => {
+    getTaskDetail.mockResolvedValue({ data: { ...DETAIL, dueDate: "2026-06-01" }, error: null })
+    markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
+    await openSheet()
+    expect(screen.getByTestId("task-status")).toHaveTextContent("Been a while")
+    expect(screen.getAllByTestId("schedule-strip")[0]).toHaveTextContent(/Window: May/)
+    fireEvent.click(screen.getByRole("button", { name: /^confirm$/i }))
+
+    await screen.findAllByText(/Done · next due Oct 29/)
+    expect(screen.getByTestId("task-status")).toHaveTextContent("Done today")
+    // Not in the DOM, in either lane.
+    expect(screen.queryByText(/Been a while/)).toBeNull()
+    for (const s of screen.getAllByTestId("schedule-strip")) {
+      expect(s).toHaveTextContent(/Window: Oct/)
+      expect(s).not.toHaveTextContent(/May|Jun/)
+    }
+  })
+
   it("'A few days ago' sends five local days back, marked backdated", async () => {
     markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
     await openSheet()

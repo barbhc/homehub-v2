@@ -72,6 +72,14 @@ export function thinkingParamsFor(model: string): { thinking?: { type: "disabled
   return /^claude-(sonnet-5|haiku-5-5)(?![-.]?\d)/.test(model) ? { thinking: { type: "disabled" } } : {}
 }
 
+/** Claude declined the request. Its message is written for the person asking. */
+export class RefusedError extends Error {
+  constructor() {
+    super("The AI declined to answer this request. Try rephrasing it, or try again later.")
+    this.name = "RefusedError"
+  }
+}
+
 /**
  * Throw a readable error when Claude declined the request. A refusal arrives
  * as HTTP 200 with `stop_reason: "refusal"`; reading its content as if it were
@@ -79,6 +87,6 @@ export function thinkingParamsFor(model: string): { thinking?: { type: "disabled
  */
 export function assertNotRefused(res: { stop_reason?: string | null }): void {
   if (res.stop_reason === "refusal") {
-    throw new Error("The AI declined to answer this request. Try rephrasing it, or try again later.")
+    throw new RefusedError()
   }
 }
