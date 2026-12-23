@@ -3,16 +3,14 @@ import { itemMinutesLine, type WhenTone } from "@/lib/taskCard"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { dueKindOf, dueWindow, safetyPhrase, shortDate, windowPhrase } from "@/lib/dueWindow"
 import { Link } from "react-router-dom"
-import { createPortal } from "react-dom"
-import { RemoveScroll } from "react-remove-scroll"
 import {
   ChevronLeftIcon, ChevronRightIcon, ChevronDownIcon, ChevronUpIcon, CheckIcon, CheckCircle2Icon,
-  RepeatIcon, InfoIcon, PackageIcon, MinusIcon, PlusIcon,
+  RepeatIcon, InfoIcon, PackageIcon,
   BookOpenIcon, ArrowUpRightIcon, SlidersHorizontalIcon, PencilIcon, BellRingIcon, UserIcon, PhoneIcon,
 } from "lucide-react"
 import { everyNDaysLabel } from "../../../shared/tasks/cadenceLabel"
 import {
-  getTaskDetail, markTaskInstanceDone, assignTaskInstance, computeNextDueDate, setTaskReminder, unsnoozeTaskInstance,
+  getTaskDetail, assignTaskInstance, computeNextDueDate, setTaskReminder, unsnoozeTaskInstance,
   type TaskDetail,
 } from "@/modules/care"
 import { getHomeMembers, type HomeMember } from "@/modules/home"
@@ -38,12 +36,13 @@ import { usePageBar } from "@/hooks/usePageBar"
 import { useSWRConfig } from "swr"
 import { weekAgendaKey } from "@/hooks/useWeekAgenda"
 import { InlineError, LoadErrorState } from "@/components/layout/LoadStates"
-import { doneFailedMessage, onTaskWritten } from "./tasks/shared"
+import { onTaskWritten } from "./tasks/shared"
+import { useHeldDone } from "./tasks/useHeldDone"
 import { dens, dueLabel, priorityTier } from "@/lib/redesign/tokens"
 import type { ScheduleType } from "@/integrations/types"
 import { usePushMode } from "@/hooks/usePushMode"
 import { reminderSwitch } from "@/lib/reminderSwitch"
-import { addDays, diffDays, localToday } from "../../../shared/dates/calendar"
+import { diffDays, localToday } from "../../../shared/dates/calendar"
 import { asListedToday, isSnoozedAway } from "../../../shared/tasks/snooze"
 import { useGuide } from "@/modules/guides"
 import { GuideEntryCard } from "@/components/guides/GuideEntryCard"
@@ -56,18 +55,6 @@ function fmt(dateStr: string | null): string {
   // A yearly task's next date is next year: "Dec 9" alone read as today.
   const year = d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
-}
-/** "in N days" for the Mark done sheet's next window. Counts from the DEVICE's
- *  day, like the completedOn the sheet sends; from the UTC date, a weekly task
- *  checked off at 7 pm Pacific would read "in 6 days". */
-function rel(dateStr: string | null): string {
-  if (!dateStr) return ""
-  const days = diffDays(localToday(), dateStr)
-  if (days <= 0) return "today"
-  if (days < 14) return `in ${days} days`
-  if (days < 56) return `in ${Math.round(days / 7)} weeks`
-  if (days < 365) return `in ${Math.round(days / 30)} months`
-  return "in a year"
 }
 const RECUR_LABEL: Record<ScheduleType, string> = {
   weekly: "weekly", monthly: "monthly", quarterly: "every 3 months", semiannual: "every 6 months",
@@ -116,9 +103,9 @@ export function RefinedTaskDetail({
   const [members, setMembers] = useState<HomeMember[]>([])
   const [loading, setLoading] = useState(true)
   const [assignOpen, setAssignOpen] = useState(false)
-  const [sheetOpen, setSheetOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [done, setDone] = useState<{ nextDue: string | null; completedOn: string; details: CompletionDetails } | null>(null)
+  /** What "Add details" has saved on the Done made here. */
+  const [doneDetails, setDoneDetails] = useState<CompletionDetails>(EMPTY_COMPLETION_DETAILS)
   /** "About this visit": the completion it edits — the one just marked done
    *  (the Done bar's "Add details"), or the last one (the "Last time" card). */
   const [visit, setVisit] = useState<{ taskInstanceId: string; completedOn: string | null; details: CompletionDetails } | null>(null)
@@ -131,6 +118,17 @@ export function RefinedTaskDetail({
   const [unsnoozing, setUnsnoozing] = useState(false)
   const [unsnoozeError, setUnsnoozeError] = useState<string | null>(null)
   const { mutate: mutateKey } = useSWRConfig()
+  /** Home and Tasks, read again: a write here changed what they list. */
+  const refreshLists = useCallback(() => {
+    if (!homeId) return
+    void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
+  }, [homeId, mutateKey])
+  const { done, markDone, adjust, undo, commit, resume } = useHeldDone(homeId, taskInstanceId, {
+    label: detail?.title ?? null,
+    editing: visit?.taskInstanceId === taskInstanceId,
+    onWritten: refreshLists,
+    onRefused: setDoneError,
+  })
   /** An assignment the server refused — rolled back and said beside the control. */
   const [assignError, setAssignError] = useState<string | null>(null)
   /** Who the server last confirmed (load, or a landed assignment). */
@@ -154,6 +152,7 @@ export function RefinedTaskDetail({
       confirmedAssignee.current = dRes.data?.assignedTo ?? null
       setMembers(mRes.data ?? [])
       setLoading(false)
+      if (dRes.data) resume()
     }).catch((e: unknown) => {
       // Stop loading and say the read failed — never a spinner the user cannot
       // dismiss, and never "Task not found" for a task we could not read.
@@ -163,7 +162,7 @@ export function RefinedTaskDetail({
       setLoading(false)
     })
     return () => { cancelled = true }
-  }, [homeId, taskInstanceId, loadAttempt])
+  }, [homeId, taskInstanceId, loadAttempt, resume])
   // The same task written from a list beside this page (the open Duo's Home
   // on the left): read it again, without the loading state.
   useEffect(() => onTaskWritten((id) => { if (id === taskInstanceId) setLoadAttempt((n) => n + 1) }), [taskInstanceId])
@@ -309,8 +308,8 @@ export function RefinedTaskDetail({
     setDetail((x) => (x ? { ...x, status: "scheduled", snoozedUntil: null } : x))
     // Back on Home and Tasks: re-read their lists, as Home's own Undo does
     // (useTaskActions → onUnsnoozed → refresh), rather than wait for a revalidate.
-    void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
-  }, [homeId, detail, unsnoozing, mutateKey])
+    refreshLists()
+  }, [homeId, detail, unsnoozing, refreshLists])
 
   // The task's step-by-step guide: ready, or offered, or being prepared.
   const guideFacts = useMemo(() => (detail ? { ...detail, actor: classifyTaskDetail(detail) } : null), [detail])
@@ -348,6 +347,20 @@ export function RefinedTaskDetail({
   // sheet's safety pushback, so the two can never disagree.
   const actor = classifyTaskDetail(detail)
 
+  /** The date the schedule gives after a day it was done; null when it doesn't come back. */
+  const nextAfter = (completedOn: string) => recurring && detail.schedule
+    ? computeNextDueDate(detail.schedule.scheduleType, completedOn, {
+        intervalDays: detail.schedule.intervalDays ?? undefined,
+        season: (detail.schedule.season as "spring" | "summer" | "fall" | "winter" | null) ?? undefined,
+      })
+    : null
+  /** Edit task and Tune change the schedule a waiting Done was counted from, so
+   *  it is written first. A refused one says so and opens nothing. */
+  const settled = (open: () => void) => {
+    if (!done) { open(); return }
+    void commit().then((refused) => { if (!refused) open() })
+  }
+
   // Shared assignment control (button + dropdown). Rendered inline on mobile
   // and inside the sticky rail on desktop — identical markup, no duplication.
   /**
@@ -383,7 +396,7 @@ export function RefinedTaskDetail({
   const scheduleStrip = detail ? (
     <button
       type="button"
-      onClick={() => { setEditFocus("repeats"); setEditOpen(true) }}
+      onClick={() => settled(() => { setEditFocus("repeats"); setEditOpen(true) })}
       data-testid="schedule-strip"
       className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--hh-line2)] px-3.5 py-3 text-left"
       style={{ background: "var(--hh-surface)" }}
@@ -435,15 +448,15 @@ export function RefinedTaskDetail({
   // beside it at the same size, outlined (mock m1). Both lanes render this.
   const actionButtons = (big: boolean) => {
     const pad = big ? "py-4 text-[1rem]" : "py-3.5 text-[0.9375rem]"
-    const markDone = (
-      <button onClick={() => setSheetOpen(true)} className={`flex w-full items-center justify-center gap-2 rounded-[14px] font-bold text-white ${pad}`} style={{ background: "var(--hh-teal-fill)" }}>
+    const markDoneButton = (
+      <button onClick={() => { setDoneError(null); setUnsnoozeError(null); markDone(nextAfter(today)) }} className={`flex w-full items-center justify-center gap-2 rounded-[14px] font-bold text-white ${pad}`} style={{ background: "var(--hh-teal-fill)" }}>
         <CheckIcon className="size-[18px]" strokeWidth={2.6} /> Mark done
       </button>
     )
-    if (!snoozedUntil) return markDone
+    if (!snoozedUntil) return markDoneButton
     return (
       <div className="grid grid-cols-2 gap-2.5">
-        {markDone}
+        {markDoneButton}
         <button
           type="button"
           onClick={() => void unsnooze()}
@@ -458,18 +471,36 @@ export function RefinedTaskDetail({
     )
   }
 
-  // Version C of the "who did it" mock (Barb, 2026-12-09): Mark done stays as
-  // it was; the Done bar then offers this. Replaces the bar's Back, which the
-  // page's own Back (top left) already covers.
-  const addDetailsButton = done ? (
-    <button
-      type="button"
-      onClick={() => setVisit({ taskInstanceId: detail.taskInstanceId, completedOn: done.completedOn, details: done.details })}
-      className="flex min-h-11 shrink-0 items-center rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold"
-      style={{ borderColor: TEAL, background: "var(--hh-surface)", color: TEAL }}
-    >
-      {hasCompletionDetails(done.details) ? "Edit details" : "Add details"}
-    </button>
+  // U6 (Barb, 2026-12-23): Mark done is the whole action. The bar says what
+  // happened and when it comes back, with Undo while nothing is written and
+  // Add details (version C of the "who did it" mock, 2026-12-09), which also
+  // holds Adjust. The rail is narrow, so there the buttons go under the words.
+  const doneContent = (stacked: boolean) => done ? (
+    <div className={`flex items-center gap-x-2.5 gap-y-3 ${stacked ? "flex-wrap" : ""}`}>
+      <CheckCircle2Icon className="size-5 shrink-0" style={{ color: TEAL }} />
+      <div role="status" className={`min-w-0 ${stacked ? "basis-[calc(100%-30px)]" : "flex-1"}`} style={{ color: TEALD }}>
+        <div className="text-[0.875rem] font-bold leading-tight">Done</div>
+        {done.nextDue && <div className="mt-0.5 text-[0.8125rem] leading-tight">Next due {fmt(done.nextDue)}</div>}
+      </div>
+      {!done.written && (
+        <button
+          type="button"
+          onClick={undo}
+          className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center px-1.5 text-[0.875rem] font-bold underline underline-offset-4 ${stacked ? "ml-auto" : ""}`}
+          style={{ color: TEALD }}
+        >
+          Undo
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setVisit({ taskInstanceId: detail.taskInstanceId, completedOn: done.completedOn, details: doneDetails })}
+        className={`flex min-h-11 shrink-0 items-center rounded-[11px] border-[1.5px] px-3.5 text-[0.84375rem] font-bold ${stacked && done.written ? "ml-auto" : ""}`}
+        style={{ borderColor: TEAL, background: "var(--hh-surface)", color: TEAL }}
+      >
+        {hasCompletionDetails(doneDetails) ? "Edit details" : "Add details"}
+      </button>
+    </div>
   ) : null
 
   // "Last time": the latest completion's who / cost / note, so next year the
@@ -584,7 +615,7 @@ export function RefinedTaskDetail({
               {/* The parser wrote this task; the owner gets to correct it. */}
               <button
                 type="button"
-                onClick={() => { setEditFocus(undefined); setEditOpen(true) }}
+                onClick={() => settled(() => { setEditFocus(undefined); setEditOpen(true) })}
                 aria-label="Edit task"
                 className="hit-44 shrink-0 self-start rounded-full border p-2"
                 style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)" }}
@@ -694,7 +725,7 @@ export function RefinedTaskDetail({
           {/* Feedback — "this task isn't right for my home". Opens the tune sheet
               (archive / re-tier / re-cadence / re-season + confirm-first sweep). */}
           <button
-            onClick={() => setFeedbackOpen(true)}
+            onClick={() => settled(() => setFeedbackOpen(true))}
             className="hit-44 inline-flex items-center gap-2 self-start rounded-xl border px-3.5 py-2.5 text-[0.8125rem] font-bold"
             style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: SUB }}
           >
@@ -706,12 +737,8 @@ export function RefinedTaskDetail({
         <div className="hidden lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-4">
           {/* Mark done / done state */}
           {done ? (
-            <div className="flex items-center gap-2.5 rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ borderColor: "rgba(27,107,90,0.2)", background: "var(--hh-teal-wash)" }}>
-              <CheckCircle2Icon className="size-5 shrink-0" style={{ color: TEAL }} />
-              <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
-                {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
-              </span>
-              {addDetailsButton}
+            <div className="rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ borderColor: "rgba(27,107,90,0.2)", background: "var(--hh-teal-wash)" }}>
+              {doneContent(true)}
             </div>
           ) : (
             <div className="rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
@@ -760,39 +787,8 @@ export function RefinedTaskDetail({
       {/* Done bar (below lg) — same footing as Mark done, which it replaces. */}
       {done && (
         <div ref={pageBarRef} data-testid="task-action-bar" data-duo-span="" data-duo-bar="" className="fixed inset-x-0 bottom-[var(--hh-tabbar-clear)] z-40 border-t pb-3 pt-3 md:pb-[calc(12px+env(safe-area-inset-bottom))] lg:hidden" style={{ background: "var(--hh-teal-wash)", borderColor: "rgba(27,107,90,0.2)" }}>
-          <div className="mx-auto flex w-full max-w-[460px] items-center gap-2.5" style={{ paddingInline: d.pad }}>
-            <CheckCircle2Icon className="size-5 shrink-0" style={{ color: TEAL }} />
-            <span className="flex-1 text-[0.84375rem] font-bold" style={{ color: TEALD }}>
-              {done.nextDue ? `Done · next due ${fmt(done.nextDue)}` : "Done"}
-            </span>
-            {addDetailsButton}
-          </div>
+          <div className="mx-auto w-full max-w-[460px]" style={{ paddingInline: d.pad }}>{doneContent(false)}</div>
         </div>
-      )}
-
-      {sheetOpen && (
-        <ConfirmDoneSheet
-          d={d}
-          recurring={recurring}
-          scheduleType={detail.schedule?.scheduleType ?? null}
-          intervalDays={detail.schedule?.intervalDays ?? null}
-          season={detail.schedule?.season ?? null}
-          onClose={() => setSheetOpen(false)}
-          onConfirm={async ({ completedOn, backdated, nextDue }) => {
-            if (!homeId) return
-            setSheetOpen(false)
-            setDoneError(null)
-            const res = await markTaskInstanceDone(homeId, detail.taskInstanceId, null, { completedOn, backdated, nextDueOverride: nextDue })
-            if (!res.success) {
-              console.warn(`[task] could not mark ${detail.taskInstanceId} done (home ${homeId}):`, res.error)
-              // The server's date refusals say what to check, so they are
-              // shown as sent; anything else reads as it does on Home and Tasks.
-              setDoneError(doneFailedMessage(res.error))
-              return
-            }
-            setDone({ nextDue, completedOn, details: EMPTY_COMPLETION_DETAILS })
-          }}
-        />
       )}
 
       {homeId && visit && (
@@ -803,11 +799,20 @@ export function RefinedTaskDetail({
           taskTitle={detail.title}
           completedOn={visit.completedOn}
           initial={visit.details}
+          dates={done && !done.written && visit.taskInstanceId === detail.taskInstanceId ? {
+            completedOn: done.completedOn,
+            nextDue: done.nextDue,
+            nextAfter,
+            onSave: (dates, write) => {
+              adjust(dates)
+              return write ? commit(true) : Promise.resolve(null)
+            },
+          } : undefined}
           onClose={() => setVisit(null)}
-          onSaved={(details) => {
-            const { taskInstanceId: savedId, completedOn: savedOn } = visit
+          onSaved={(details, savedOn) => {
+            const { taskInstanceId: savedId } = visit
             setVisit(null)
-            setDone((x) => (x && savedId === detail.taskInstanceId ? { ...x, details } : x))
+            if (savedId === detail.taskInstanceId) setDoneDetails(details)
             // The visit just saved is now the last one: "Last time" shows it.
             setDetail((x) => {
               if (!x) return x
@@ -847,7 +852,7 @@ export function RefinedTaskDetail({
               // left. Go where the task still lives (its item, or Your own tasks
               // for a whole-home one) with "Taken off your schedule · Undo", and
               // re-read Home and Tasks, which no longer list it.
-              void Promise.all([`dashboard:core:${homeId}`, `dashboard:extras:${homeId}`, weekAgendaKey(homeId)].map((k) => mutateKey(k)))
+              refreshLists()
               const state: UnscheduledState = {
                 unscheduled: { homeId, taskTemplateId: detail.taskTemplateId, title: detail.title, previous: outcome.unscheduled.previous },
               }
@@ -880,109 +885,5 @@ export function RefinedTaskDetail({
         />
       )}
     </div>
-  )
-}
-
-// ── Confirm-next-date sheet (Phase 1) ─────────────────────────────────────────
-function ConfirmDoneSheet({
-  d, recurring, scheduleType, intervalDays, season, onClose, onConfirm,
-}: {
-  d: ReturnType<typeof dens>
-  recurring: boolean
-  scheduleType: ScheduleType | null
-  intervalDays: number | null
-  season: string | null
-  onClose: () => void
-  onConfirm: (v: { completedOn: string; backdated: boolean; nextDue: string | null }) => void
-}) {
-  const [whenDone, setWhenDone] = useState<"today" | "earlier">("today")
-  const [bump, setBump] = useState(0)
-  /** Adjust is the exception path: hidden until asked for. */
-  const [adjusting, setAdjusting] = useState(false)
-
-  // The DEVICE's calendar, not the UTC date: after ~5 pm Pacific the UTC date
-  // is tomorrow. "A few days ago" is five local days back, and says so
-  // (`backdated`) — the server only accepts a date that old when told.
-  const today = localToday()
-  const completedOn = whenDone === "today" ? today : addDays(today, -5)
-  const nextDue = useMemo(() => {
-    if (!recurring || !scheduleType) return null
-    const base = computeNextDueDate(scheduleType, completedOn, {
-      intervalDays: intervalDays ?? undefined,
-      season: (season as "spring" | "summer" | "fall" | "winter" | null) ?? undefined,
-    })
-    return base ? addDays(base, bump * 7) : null
-  }, [recurring, scheduleType, completedOn, intervalDays, season, bump])
-
-  // RemoveScroll, as the Radix sheets do: the page behind stays put while
-  // this is open (audit 2026-10-15).
-  //
-  // Portalled and FIXED, as TaskEditSheet is. It was `absolute` to the page
-  // wrapper, so on a long task scrolled down the sheet sat at the wrapper's
-  // bottom (off-screen) and its scrim covered the wrapper, not the screen, and
-  // the tab bar (z-50) painted over it. The panel keeps the page column's width.
-  return createPortal(
-    <RemoveScroll allowPinchZoom>
-      <div onClick={onClose} className="fixed inset-0 z-[60]" style={{ background: "rgba(8,12,11,0.4)" }} />
-      <div data-duo-span="" className="fixed inset-x-0 bottom-0 z-[70] mx-auto w-full max-w-[460px] rounded-t-[20px] px-5 pb-[calc(18px+env(safe-area-inset-bottom))] pt-4 shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:max-w-[960px]" style={{ paddingInline: d.pad, background: "var(--hh-surface)" }}>
-        <div className="mx-auto mb-4 h-1 w-9 rounded-full" style={{ background: "var(--hh-grab)" }} />
-        {/* One decision, already made. The sheet used to open with six things
-            to press — two when-buttons, two bump-buttons, Confirm, dismiss —
-            to answer a question the app can assume: you did it today, and the
-            next window follows from the cadence. Owner review, 2026-08-20:
-            "too many options to press."
-
-            So the outcome is STATED, and everything that changes it hides
-            behind Adjust. Nothing is written until Confirm, which is why this
-            keeps a confirm tap rather than writing on Mark-done and offering an
-            Undo: completion runs through a server callable that mints the next
-            instance, and reversing it would mean unpicking completion history
-            (non-negotiable #3). Reversible-by-not-yet-written beats
-            undo-by-deletion. */}
-        <div className="mb-1 flex items-center gap-2.5">
-          <span className="flex size-[30px] items-center justify-center rounded-full" style={{ background: "var(--hh-teal-fill)" }}><CheckIcon className="size-[17px] text-white" strokeWidth={3} /></span>
-          <div className="text-[1.375rem] font-extrabold tracking-[-0.4px]" style={{ color: INK }}>Nice work</div>
-        </div>
-        <div className="mb-4 text-[0.84375rem]" style={{ color: SUB }}>
-          {recurring && nextDue
-            ? <>Next window <span className="font-bold" style={{ color: INK }}>around {fmt(nextDue)}</span> · {rel(nextDue)}</>
-            : "Marked done today."}
-        </div>
-
-        {!adjusting ? (
-          <button
-            onClick={() => setAdjusting(true)}
-            className="hit-44 mb-4 text-[0.84375rem] font-bold"
-            style={{ color: TEAL }}
-          >
-            Adjust
-          </button>
-        ) : (
-          <>
-            <div className="mb-2 text-[0.84375rem]" style={{ color: SUB }}>When did you do it?</div>
-            <div className="mb-4 flex gap-2.5">
-              {([["today", "Today"], ["earlier", "A few days ago"]] as ["today" | "earlier", string][]).map(([k, l]) => (
-                <button key={k} onClick={() => setWhenDone(k)} className="flex-1 rounded-xl border-[1.5px] py-3 text-[0.84375rem] font-bold"
-                  style={whenDone === k ? { borderColor: TEAL, background: "var(--hh-teal-wash)", color: TEAL } : { borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: INK }}>{l}</button>
-              ))}
-            </div>
-            {recurring && nextDue && (
-              <div className="mb-4 flex items-center justify-between rounded-2xl px-4 py-3.5" style={{ background: "var(--hh-surface2)" }}>
-                <div className="min-w-0">
-                  <div className="text-[0.6875rem] font-bold uppercase tracking-[0.4px]" style={{ color: SUB }}>Next window</div>
-                  <div className="mt-0.5 text-[1.125rem] font-extrabold tracking-[-0.4px]" style={{ color: TEAL }}>around {fmt(nextDue)} · {rel(nextDue)}</div>
-                </div>
-                <div className="flex gap-2">
-                  <button onClick={() => setBump((b) => b - 1)} aria-label="Earlier" className="hit-44 flex size-10 items-center justify-center rounded-[10px] border border-[var(--hh-line2)]" style={{ background: "var(--hh-surface)" }}><MinusIcon className="size-4" /></button>
-                  <button onClick={() => setBump((b) => b + 1)} aria-label="Later" className="hit-44 flex size-10 items-center justify-center rounded-[10px] border border-[var(--hh-line2)]" style={{ background: "var(--hh-surface)" }}><PlusIcon className="size-4" /></button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        <button onClick={() => onConfirm({ completedOn, backdated: whenDone === "earlier", nextDue })} className="w-full rounded-[14px] py-4 text-[1rem] font-bold text-white" style={{ background: "var(--hh-teal-fill)" }}>Confirm</button>
-      </div>
-    </RemoveScroll>,
-    document.body,
   )
 }

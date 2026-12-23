@@ -65,6 +65,7 @@ vi.mock("@/components/home/tasks/shared", async (orig) => ({
 }))
 
 const { default: Home } = await import("./Home")
+const { resetDoneQueueForTests } = await import("@/components/home/tasks/doneQueue")
 
 const TITLE = "Replace the furnace filter"
 
@@ -78,6 +79,8 @@ const acceptDone = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
+  resetDoneQueueForTests()
   care.markTaskInstanceDone.mockResolvedValue({ success: true, data: {} })
   care.snoozeTaskInstance.mockResolvedValue({ success: true, data: {} })
   care.unsnoozeTaskInstance.mockResolvedValue({ success: true, data: {} })

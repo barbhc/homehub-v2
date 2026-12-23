@@ -11,7 +11,7 @@ import {
   type SnoozePrior, type TaskDetail, type WeekAgendaItem,
 } from "@/modules/care"
 import {
-  failedDones, forgetDone, queueDone, setQueuedNextDue, subscribeDoneQueue, writeDone, writeUnheldDones,
+  donesOffLists, failedDones, forgetDone, queueDone, setQueuedNextDue, subscribeDoneQueue, writeDone, writeUnheldDones,
   type QueuedDone,
 } from "./doneQueue"
 import type { Tier } from "@/lib/redesign/tokens"
@@ -235,8 +235,8 @@ function lostDoneMessage(d: QueuedDone): string {
  * screen has gone is said on the next screen ("Couldn't mark X done", Try
  * again) until it lands or is dismissed.
  *
- * The task page keeps its own confirm sheet: it is a deliberate full-page
- * action with a date to adjust, not a tap in a list.
+ * The task page has the same bar and the same free Undo (useHeldDone.ts), held
+ * for as long as the page is open rather than for DONE_UNDO_MS.
  */
 export function useTaskActions(homeId: string | null, options: TaskActionsOptions) {
   const opts = useRef(options)
@@ -246,7 +246,13 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   const mounted = useRef(true)
 
   /** Rows taken off the list: a Done waiting to be written (or catching up), or a snooze. */
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
+  const [ownHidden, setHidden] = useState<ReadonlySet<string>>(() => new Set())
+  /** …and the ones another screen marked done (the task page this list was reached from). */
+  const offLists = useSyncExternalStore(subscribeDoneQueue, donesOffLists)
+  const hidden = useMemo<ReadonlySet<string>>(() => {
+    const others = offLists.filter((d) => d.homeId === homeId && !ownHidden.has(d.id))
+    return others.length === 0 ? ownHidden : new Set([...ownHidden, ...others.map((d) => d.id)])
+  }, [ownHidden, offLists, homeId])
   /** The row whose snooze write is in flight. */
   const [busyId, setBusyId] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null)

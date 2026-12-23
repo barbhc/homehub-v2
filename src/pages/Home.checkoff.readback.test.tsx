@@ -102,13 +102,9 @@ describe("Home — a completion that landed reads as done, even if its read-back
     expect(screen.queryByRole("alert")).toBeNull()
     expect(fb.complete).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(refresh).toHaveBeenCalled())
-    // Not stuck on "completing": this static dashboard still lists the task
-    // after the (mocked) refetch, and its Mark done is live again — where the
-    // old rejection left it disabled for good.
-    await waitFor(() => {
-      const buttons = screen.getAllByRole("button", { name: "Mark done" })
-      expect(buttons.length).toBeGreaterThan(0)
-      for (const b of buttons) expect(b).toBeEnabled()
-    })
+    // Not stuck on "completing", and not offered again: this static dashboard
+    // still lists the task after the (mocked) refetch, but the write landed.
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+    expect(screen.queryByText(TITLE)).toBeNull()
   })
 })

@@ -174,6 +174,8 @@ per *suggest-never-assume*.
   sheet overwhelming: six tappable things to answer a question the app could
   assume. Confirm-next-date's intent survives — the next window is always SEEN
   before leaving — with five fewer buttons on the happy path.
+  (Built 2026-12-23 as U6: the bar reads "Done / Next due {date}" with Undo and
+  Add details, and Adjust is inside Add details. See `design/README.md` §6.)
 
 ## Done means
 

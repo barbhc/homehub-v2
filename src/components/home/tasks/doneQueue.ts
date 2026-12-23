@@ -64,6 +64,10 @@ const inFlight = new Map<string, Promise<DoneWrite>>()
 const listeners = new Set<() => void>()
 let loaded = false
 let failedSnapshot: QueuedDone[] = []
+/** Dones written since the app started. Done is final, so these stay off the
+ *  lists until the lists' own reads catch up. */
+const landed = new Map<string, { homeId: string; id: string }>()
+let offListsSnapshot: { homeId: string; id: string }[] = []
 /** Whose snapshot that is: one taken for another account is never handed out. */
 let snapshotUid = ""
 
@@ -145,6 +149,10 @@ function refreshSnapshot() {
   const uid = currentUid()
   snapshotUid = uid
   failedSnapshot = [...entries.values()].filter((e) => e.state === "failed" && e.uid === uid)
+  offListsSnapshot = [
+    ...[...entries.values()].filter((e) => e.state === "pending" && e.uid === uid),
+    ...[...landed].filter(([key]) => key.startsWith(`${uid}/`)).map(([, d]) => d),
+  ].map(({ homeId, id }) => ({ homeId, id }))
 }
 
 function changed() {
@@ -168,11 +176,36 @@ export function failedDones(): QueuedDone[] {
   return failedSnapshot
 }
 
+/**
+ * Tasks no list should offer: a Done tapped on another screen and still being
+ * written, or written before the list's read could know. Leaving the task page
+ * writes its Done, and the list it returns to had not heard of it yet. A stable
+ * array between changes.
+ */
+export function donesOffLists(): { homeId: string; id: string }[] {
+  load()
+  if (snapshotUid !== currentUid()) refreshSnapshot()
+  return offListsSnapshot
+}
+
+/**
+ * Take over a Done nobody is holding or writing: the task page, reloaded before
+ * its Done was written. Null when there is none.
+ */
+export function adoptDone(homeId: string, id: string): QueuedDone | null {
+  load()
+  const key = keyOf(homeId, id)
+  const e = entries.get(key)
+  if (!e || e.state !== "pending" || owned.has(key) || inFlight.has(key)) return null
+  owned.add(key)
+  return e
+}
+
 /** A Done was tapped: on disk now, held by the tapping screen's Undo window. */
-export function queueDone(d: { homeId: string; id: string; label: string | null; completedOn: string }) {
+export function queueDone(d: { homeId: string; id: string; label: string | null; completedOn: string; nextDue?: string | null }) {
   load()
   const key = keyOf(d.homeId, d.id)
-  entries.set(key, { ...d, uid: currentUid(), nextDue: null, state: "pending", error: null })
+  entries.set(key, { ...d, uid: currentUid(), nextDue: d.nextDue ?? null, state: "pending", error: null })
   owned.add(key)
   changed()
 }
@@ -220,6 +253,7 @@ export function writeDone(homeId: string, id: string): Promise<DoneWrite> {
     }
     if (res.success) {
       entries.delete(key)
+      landed.set(key, { homeId: e.homeId, id: e.id })
     } else if (currentUid() !== e.uid) {
       // The account signed out while this was on its way. Whatever it was
       // refused with may be the sign-out's own doing ("permission-denied" for
@@ -316,6 +350,8 @@ export function resetDoneQueueForTests() {
   inFlight.clear()
   listeners.clear()
   loaded = false
+  landed.clear()
   failedSnapshot = []
+  offListsSnapshot = []
   snapshotUid = ""
 }

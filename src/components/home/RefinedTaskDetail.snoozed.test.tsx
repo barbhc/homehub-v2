@@ -172,15 +172,21 @@ describe("a snoozed task's page", () => {
     expect(screen.getAllByRole("button", { name: "Unsnooze" })).toHaveLength(2)
   })
 
-  it("4: Mark done still opens its sheet on a snoozed task", async () => {
+  it("4: Mark done still works on a snoozed task, and Undo leaves it snoozed", async () => {
     getTaskDetail.mockResolvedValue({ data: SNOOZED, error: null })
-    renderPage()
-    const bar = await screen.findByTestId("task-action-bar")
-    fireEvent.click(within(bar).getByRole("button", { name: /Mark done/ }))
     markTaskInstanceDone.mockResolvedValue({ success: true })
-    fireEvent.click(await screen.findByRole("button", { name: /^confirm$/i }))
+    const page = renderPage()
+    const bar = () => within(screen.getByTestId("task-action-bar"))
+    await screen.findByTestId("task-action-bar")
+    fireEvent.click(bar().getByRole("button", { name: /Mark done/ }))
+    expect(screen.queryByText(/Snoozed until/)).toBeNull()
+    fireEvent.click(bar().getByRole("button", { name: "Undo" }))
+    expect(screen.getAllByText(/Snoozed until/).length).toBeGreaterThan(0)
+    expect(bar().getByRole("button", { name: "Unsnooze" })).toBeInTheDocument()
+    fireEvent.click(bar().getByRole("button", { name: /Mark done/ }))
+    expect(screen.getAllByText(/^Done/)).not.toHaveLength(0)
+    page.unmount()
     await waitFor(() => expect(markTaskInstanceDone).toHaveBeenCalledWith("home-1", "ti-1", null, expect.anything()))
-    expect(await screen.findAllByText(/^Done/)).not.toHaveLength(0)
   })
 
   it("5: once the snooze date has passed, the page reads as an open task and Unsnooze is gone", async () => {
