@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch, Timestamp, type DocumentData } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import type { ServiceProvider } from "@/integrations/types"
+import { LOAD_TIMEOUT_MS, withTimeout } from "@/lib/withTimeout"
 import { useDepsChanged } from "./useDepsChanged"
 import { useIsCurrent } from "./useIsCurrent"
 
@@ -88,7 +89,11 @@ type ProvidersRead = { list: ServiceProvider[] } | { error: unknown }
 /** One read of the home's providers: the sorted list, or the error. */
 async function readProviders(homeId: string): Promise<ProvidersRead> {
   try {
-    const snap = await getDocs(query(collection(db, `homes/${homeId}/serviceProviders`), where("deletedAt", "==", null)))
+    const snap = await withTimeout(
+      getDocs(query(collection(db, `homes/${homeId}/serviceProviders`), where("deletedAt", "==", null))),
+      LOAD_TIMEOUT_MS,
+      "The pros list took too long to load.",
+    )
     return { list: sortProviders(snap.docs.map((d) => toProvider(homeId, d.id, d.data()))) }
   } catch (error) {
     // Not swallowed: handed back for the hook to log and say (applyRead).

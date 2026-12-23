@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
+import { LOAD_TIMEOUT_MS } from "@/lib/withTimeout"
 
 const m = vi.hoisted(() => ({
   getRooms: vi.fn(),
@@ -207,5 +208,22 @@ describe("Rooms — failures are said", () => {
     expect(await screen.findByText("Kitchen")).toBeInTheDocument()
     expect(screen.queryByText("Couldn't load your rooms.")).toBeNull()
     expect(m.getRooms).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("Rooms — a read that never answers", () => {
+  it("stops loading and offers Try again (it was an endless Loading...)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.useFakeTimers()
+    try {
+      m.getRooms.mockReturnValue(new Promise(() => {}))
+      renderRooms()
+      expect(screen.getByText("Loading...")).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS))
+      expect(screen.queryByText("Loading...")).toBeNull()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
