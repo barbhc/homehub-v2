@@ -2,7 +2,7 @@
  * Should we ask for notification permission, and is it worth asking yet?
  *
  * Round 18. The permission ask lived on Home as a soft nudge card
- * (PushOptInNudge), which is a fine acquisition surface and a poor teaching
+ * (PushOptInNudge, removed 2026-12-22 after Sonia's test), which is a fine acquisition surface and a poor teaching
  * one: it appears when someone happens to look at Home, describing a benefit in
  * the abstract. iOS shows its permission dialog EXACTLY ONCE per install — a
  * "no" there is permanent until the user finds it in Settings — so an abstract

@@ -99,7 +99,7 @@ unsupported ("This browser can't show Homehub notifications."), and the
   choice (localStorage `homehub:interface-level`, prefs `interface_level`) is
   read by nothing, so someone who had picked Simple or Advanced is on the
   derived level too. `InterfaceLevelSection` is on the retired list.
-- **The "Feature tour" restart card.** The tour itself is untouched.
+- **The "Feature tour" restart card.** The tour itself is untouched. (The tour was later replaced by one tip on Home, 2026-12-22: `design/home-next.md`.)
 
 ## What is parked
 

@@ -633,7 +633,7 @@ Each line says what verified it. Nothing here is a claim from a status doc.
 | Logo legibility at small sizes | `design/app-icon/` holds the 1024 master, every device size and the Xcode `Contents.json`. |
 | `getInviteByToken` collectionGroup read rule | Invitees read through the `getInviteDetails` Admin-SDK callable; no client read rule needed. |
 | "Your reminders" plan (weekly digest, curated pushes, supplies) | All shipped: `sendPushSweep` replaced `sendPushDaily` (confirmed by `functions:list`), `previewDigest` + `proposeReminders` callables, `/week` and Your reminders pages, `push_mode`, `updateTaskSupply`, buy-ahead supply UI. |
-| Feature tour fires over non-dashboard pages (audit P0) | `useFeatureTour` refuses any pathname but `/home`. |
+| Feature tour fires over non-dashboard pages (audit P0) | `useFeatureTour` refused any pathname but `/home`; the tour is gone (2026-12-22) and its one tip (`lib/navTip.ts`) keeps the refusal. |
 | "What's new" shown to accounts newer than the feature (audit P1) | `whatsNew.ts` compares the auth account's creation time to the feature's ship date. |
 | On-page "reading the manual…" state on the item page (audit P1) | `ParsePickupCard` renders on `ItemDetailPage`. |
 | The review WRITE is covered nowhere | Fixed 2026-08-29: `task-review.spec.ts` waits for the dialog to close, reloads, reads both edits back. |

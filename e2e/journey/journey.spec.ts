@@ -192,7 +192,7 @@ test.describe("journey walks", () => {
     await expect(page.getByTestId("in-a-pinch").filter(visible).first()).toContainText("Water shutoff")
     // B4 (D5): the card's footer is Add My Exact Models now, not "Snap a label instead".
     await expect(nextCard.getByText(/Snap a label instead/)).toHaveCount(0)
-    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch asking one step at a time (water first, gas up next) — no set-up hero, no tour yet",
+    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch asking one step at a time (water first, gas up next) — no set-up hero, no tour",
       nextCard)
     await nextCard.getByRole("button", { name: "Add My Exact Models" }).click()
     // Nothing selected, nothing made: the add screen's appliance lane.
@@ -230,24 +230,15 @@ test.describe("journey walks", () => {
     // Home now knows the item exists but has no upkeep — the nudge names the
     // next step (add a manual) instead of celebrating an empty schedule.
     await page.goto("/home")
-    // A first visit brings the product tour (useFeatureTour: on /home, nothing
-    // else open, ~600 ms after the preference read); capture it, then close it
-    // (Esc — allowClose) so the page underneath can be asserted.
-    //
-    // This used to wait for "Welcome to Homehub!" with isVisible(), which never
-    // waits — and the title has been "Welcome" since the tour stopped naming
-    // the product (tourOrder.test.ts). The capture was silently skipped on
-    // every run. It is required now: a first visit without the tour is a
-    // broken J1, not an optional screenshot.
-    const tour = page.locator(".homehub-tour-popover")
-    await expect(tour).toBeVisible({ timeout: 15_000 })
-    await expect(tour.locator(".driver-popover-title")).toHaveText("Welcome")
-    await expect(tour.locator(".driver-popover-description")).toHaveText(
-      "Home is what your house needs from you: what's due now, what's coming up, and a place to ask questions.")
-    await snap(page, "J1", "product-tour", "First-run tour popover, step 1 of 5, titled “Welcome” and pointing at Home in the nav — says Home is what's due now, what's coming up, and a place to ask questions (owner's words, 2026-11-24)",
-      tour, { viewportOnly: true })
-    await page.keyboard.press("Escape")
-    await expect(tour).toHaveCount(0)
+    // No tour on a first visit (Sonia's usability test; owner, 2026-12-22):
+    // the five-step walkthrough that navigated away from Home is gone. Its one
+    // tip anchors to the phone tab bar, which this desktop walk has none of, and
+    // Home asks nothing about notifications. Not rendered, past the old ~600 ms
+    // start.
+    await page.waitForTimeout(1_500)
+    await expect(page.locator(".driver-popover")).toHaveCount(0)
+    await expect(page.getByTestId("nav-tip")).toHaveCount(0)
+    await expect(page.getByText("Turn on notifications")).toHaveCount(0)
     // With an item and the first minute's tasks, Home is a working home: its
     // week, no "No upkeep yet", no label card, and no profile nag (the zip and
     // home type answered what the old five questions were for).
@@ -321,10 +312,10 @@ test.describe("journey walks", () => {
     await expect(page.getByText("Coming up", { exact: true })).toHaveCount(0)
     await expect(page.getByText(/All quiet/)).toHaveCount(0)
     await expect(page.getByText("Finish your home profile")).toHaveCount(0)
-    // The tour still waits: the row halts it (data-tour-halt), well past its ~600 ms start.
+    // Nothing first-visit opens over the row (data-tour-halt holds the tip too).
     await page.waitForTimeout(2_500)
-    await expect(page.locator(".homehub-tour-popover")).toHaveCount(0)
-    await snap(page, "J1", "empty-home-collapsed", "Not now: the greeting and date, Ask with two starter chips, then the row 'Tell us what's in your home' ('You can add a model or manual anytime in Items.', chevron) where Next up goes, then In a pinch; no Next up, Coming up, All quiet or profile banner; no tour")
+    await expect(page.getByTestId("nav-tip")).toHaveCount(0)
+    await snap(page, "J1", "empty-home-collapsed", "Not now: the greeting and date, Ask with two starter chips, then the row 'Tell us what's in your home' ('You can add a model or manual anytime in Items.', chevron) where Next up goes, then In a pinch; no Next up, Coming up, All quiet or profile banner; no tip")
     await page.reload()
     await expect(page.getByTestId("empty-home-collapsed").filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByTestId("empty-home-collapsed").filter(visible).first().getByRole("button").click()
@@ -364,10 +355,10 @@ test.describe("journey walks", () => {
     await expect(page.getByTestId("empty-home-care")).toHaveCount(0)
     await expect(page.getByTestId("empty-home-card")).toHaveCount(0)
     await expect(page.getByTestId("appliances-card")).toHaveCount(0)
-    // D10: the tour waits for the next visit to Home; it does not start in this one.
+    // D10: nothing first-visit starts in this visit.
     await page.waitForTimeout(1_500)
-    await expect(page.locator(".homehub-tour-popover")).toHaveCount(0)
-    await snap(page, "J1", "empty-home-done", "After Done: the normal Home — 'Test the smoke alarms' as Next up; no set-up card, no appliances card; the tour has not started in this visit (D10)",
+    await expect(page.getByTestId("nav-tip")).toHaveCount(0)
+    await snap(page, "J1", "empty-home-done", "After Done: the normal Home — 'Test the smoke alarms' as Next up; no set-up card, no appliances card; no tip in this visit (D10)",
       page.getByTestId("next-up-title").filter(visible).first())
   })
 

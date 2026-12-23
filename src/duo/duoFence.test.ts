@@ -87,11 +87,6 @@ describe("Duo fence — the gate's state list", () => {
     for (const n of names) expect(gate, `PAGE_READY has no entry for "${n}"`).toContain(`${/^[a-z]+$/.test(n) ? n : JSON.stringify(n)}: (p) =>`)
   })
 
-  it("walks every step of the feature tour and counts them", () => {
-    expect(gate).toMatch(/for \(let i = 0; i < tourSteps\.length; i\+\+\)/)
-    expect(gate).toMatch(/expect\(judged, "every tour step was judged"\)\.toBe\(tourSteps\.length\)/)
-  })
-
   it("judges all six setups and the side swap", () => {
     for (const s of ["closed", "splitR", "splitL", "closedIsland", "open", "upright"]) expect(gate).toContain(`name: "${s}",`)
     expect(gate).toContain('"splitSwap: right → left after the settle, left → right at once"')
@@ -143,10 +138,10 @@ describe("Duo fence — no Duo style can reach another device", () => {
  */
 describe("Duo fence — width queries are classified for the open phone", () => {
   const src = walk(join(ROOT, "src")).filter((p) => /\.(tsx?|css)$/.test(p) && !/\.test\.tsx?$/.test(p))
-  /** Every matchMedia call with a width condition. The open phone answers
-   *  "phone" for the first (useFeatureTour reads the pose); the second is
-   *  64rem, never matched in the open pose's width range (≤ 1000). */
-  const CLASSIFIED = ["src/hooks/useFeatureTour.ts", "src/hooks/useIsDesktop.ts"]
+  /** Every matchMedia call with a width condition. useIsDesktop's is 64rem,
+   *  never matched in the open pose's width range (≤ 1000). (The feature tour's
+   *  phone query went with the tour, 2026-12-22.) */
+  const CLASSIFIED = ["src/hooks/useIsDesktop.ts"]
 
   it("every width matchMedia call is on the named list", () => {
     const callers = src
