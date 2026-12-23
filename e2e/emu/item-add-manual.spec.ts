@@ -114,7 +114,10 @@ function describeAt(label: string, viewport: { width: number; height: number }) 
       const name = `Upkeep Door ${label} ${Date.now()}`
       await addNameOnlyItem(page, name)
 
-      await page.getByRole("button", { name: "Add the Manual", exact: true }).click()
+      // Layout A (owner, 2026-12-22): on the phone the door is the setup
+      // checklist's "Add the manual" row; desktop keeps Upkeep's button.
+      if (label === "390px") await page.getByTestId("setup-manual").click()
+      else await page.getByRole("button", { name: "Add the Manual", exact: true }).click()
       await scanAPdfFromTheOpenDialog(page)
       await page.waitForTimeout(1_500)
       expect(enqueue.count()).toBe(1)
