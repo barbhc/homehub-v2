@@ -207,6 +207,22 @@ describe("groupTasks — Essentials first inside every group (HH-165)", () => {
   })
 })
 
+describe("groupTasks — work whose season has passed (U7)", () => {
+  const row = (id: string, over: object) => task({ taskInstanceId: id, dueKind: "window", dueDate: "2026-06-01", windowState: "open", ...over } as Partial<WeekAgendaItem>)
+  const rows = [row("ac", { waitsForSeason: true }), row("filter", {}), row("later", { windowState: "upcoming", dueDate: "2027-02-01" })]
+
+  it("waits under its own heading, between Good to do now and Coming up, and is never dropped", () => {
+    const groups = groupTasks(rows, "urgency")
+    expect(groups.map((g) => g.label).slice(0, 2)).toEqual(["Good to do now", "Waiting for its season"])
+    expect(groups.find((g) => g.label === "Waiting for its season")!.items.map((t) => t.taskInstanceId)).toEqual(["ac"])
+    expect(groups.find((g) => g.label === "Good to do now")!.items.map((t) => t.taskInstanceId)).toEqual(["filter"])
+    expect(groups.flatMap((g) => g.items)).toHaveLength(3)
+  })
+  it("no heading when nothing waits", () => {
+    expect(groupTasks(rows.slice(1), "urgency").map((g) => g.label)).not.toContain("Waiting for its season")
+  })
+})
+
 describe("phraseUnderGroup — a row never repeats its group's name (HH-165)", () => {
   it("drops 'Good to do now' under the 'Good to do now' header", () => {
     expect(phraseUnderGroup("Good to do now", "Good to do now")).toBeNull()

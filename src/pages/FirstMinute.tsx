@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { useSWRConfig } from "swr"
-import { CheckIcon, XIcon } from "lucide-react"
+import { CheckIcon, ChevronLeftIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
@@ -356,9 +356,9 @@ export function ZipForHome() {
 
   let body: React.ReactNode
   if (stage === "zip") {
-    body = <ZipStep skipLabel="Not now" onDone={(p) => (p ? toArea(p) : navigate("/home"))} />
+    body = <ZipStep skipLabel="Not now" initialZip={patch.zip ?? ""} onDone={(p) => (p ? toArea(p) : navigate("/home"))} />
   } else if (stage === "area") {
-    body = <AreaStep profile={profile} askType={!loaded.profile.home_type} onSaved={(p) => { setPatch((x) => ({ ...x, ...p })); setStage("list") }} />
+    body = <AreaStep profile={profile} askType={!loaded.profile.home_type} onChangeZip={() => setStage("zip")} onSaved={(p) => { setPatch((x) => ({ ...x, ...p })); setStage("list") }} />
   } else {
     body = (
       <ListStep profile={profile} draftProfile={patch} saved={list} onChange={setList}
@@ -384,12 +384,23 @@ function Shell({ children, footer }: { children: React.ReactNode; footer?: React
     <div className="min-h-screen bg-background">
       <div className={cn("mx-auto w-full max-w-md px-6 pt-10", footer ? "pb-48" : "pb-10")}>{children}</div>
       {footer && (
-        <div data-duo-span="" className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
+        <div data-duo-span="" data-testid="step-footer" className="fixed inset-x-0 bottom-0 border-t bg-background" style={{ borderColor: "var(--hh-line)" }}>
           <div className="mx-auto w-full max-w-md px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">{footer}</div>
         </div>
       )}
     </div>
   )
+}
+
+/** The draft without what its zip said, for when the zip is entered again. */
+function withoutZip(p: DraftProfile): DraftProfile {
+  const next = { ...p }
+  delete next.zip
+  delete next.climate
+  delete next.freeze_risk
+  delete next.climate_source
+  delete next.area
+  return next
 }
 
 type FlowProps = {
@@ -409,9 +420,14 @@ function Flow({ draft, update, onRequest }: FlowProps) {
   const go = (next: Step, patch: DraftProfile = {}) =>
     update((d) => ({ ...d, step: next, profile: { ...d.profile, ...patch } }))
 
-  if (step === "zip") return <ZipStep onDone={(patch) => go(patch ? "area" : "list", patch ?? {})} />
+  // Back on step 1 from step 2 (Change zip): the new answer REPLACES the old
+  // zip's facts, so a zip we don't have, or Skip, never keeps the last one's area.
+  if (step === "zip") return (
+    <ZipStep initialZip={draft.profile.zip ?? ""}
+      onDone={(patch) => update((d) => ({ ...d, step: patch ? "area" : "list", profile: { ...withoutZip(d.profile), ...(patch ?? {}) } }))} />
+  )
   if (step === "addzip") return <AddZip onBack={() => go("list")} onSaved={(patch) => go("area", patch)} />
-  if (step === "area") return <AreaStep profile={profile} onSaved={(patch) => go("list", patch)} />
+  if (step === "area") return <AreaStep profile={profile} onChangeZip={(type) => go("zip", type ? { home_type: type } : {})} onSaved={(patch) => go("list", patch)} />
   return (
     <ListStep profile={profile} draftProfile={draft.profile} saved={draft.list}
       onChange={(list) => update((d) => ({ ...d, list }))}
@@ -426,8 +442,13 @@ function Flow({ draft, update, onRequest }: FlowProps) {
  * location (must-be-true 1) — and it is looked up in a table on the device (2).
  * `onDone(null)` is Skip.
  */
-function ZipStep({ onDone, skipLabel = "Skip for now" }: { onDone: (patch: DraftProfile | null) => void; skipLabel?: string }) {
-  const [zip, setZip] = useState("")
+function ZipStep({ onDone, skipLabel = "Skip for now", initialZip = "" }: {
+  onDone: (patch: DraftProfile | null) => void
+  skipLabel?: string
+  /** The zip entered before, when step 2's Change zip came back here. */
+  initialZip?: string
+}) {
+  const [zip, setZip] = useState(initialZip)
   const [lookup, setLookup] = useState<ZipLookup | null>(null)
   const [climate, setClimate] = useState<Climate | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -553,7 +574,13 @@ function areaFacts(profile: HomeProfile) {
 }
 
 /** `askType` false: the home already has a type (an existing home's zip), so only the area is shown. */
-function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; onSaved: (patch: DraftProfile) => void; askType?: boolean }) {
+function AreaStep({ profile, onSaved, onChangeZip, askType = true }: {
+  profile: HomeProfile
+  onSaved: (patch: DraftProfile) => void
+  /** Back to step 1, with the home type picked so far (U10: a mistyped zip had no way back). */
+  onChangeZip: (homeType: HomeType | null) => void
+  askType?: boolean
+}) {
   const area = profile.area
   const [homeType, setHomeType] = useState<HomeType | null>(profile.home_type)
   // Both optional, both saved only when tapped (home-type-question mock,
@@ -586,8 +613,12 @@ function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; 
   }
 
   return (
-    <Shell>
-      <OnboardingSteps step={2} />
+    <Shell footer={<Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>}>
+      <OnboardingSteps step={2} action={
+        <button type="button" onClick={() => onChangeZip(homeType)} className="hit-44 inline-flex items-center gap-0.5 text-sm font-semibold" style={{ color: "var(--hh-teal)" }}>
+          <ChevronLeftIcon className="size-4" aria-hidden /> Change zip
+        </button>
+      } />
       {area && (
         <>
           <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
@@ -649,7 +680,6 @@ function AreaStep({ profile, onSaved, askType = true }: { profile: HomeProfile; 
           )}
         </>
       )}
-      <Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>
     </Shell>
   )
 }
@@ -1007,6 +1037,7 @@ function ListRow({ row, checked, answer, fresh = false, onToggle, onAnswer, onRe
               ))}
             </div>
             {answer === "no" && <p className="mt-2 text-sm text-muted-foreground">Got it. We won&apos;t suggest this.</p>}
+            {answer === "unsure" && !checked && <p role="status" className="mt-2 text-sm text-muted-foreground">No problem. It stays off your list. You can add it later from Tasks.</p>}
           </div>
         )}
       </div>

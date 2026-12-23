@@ -58,10 +58,11 @@ describe("the mock's worked examples", () => {
     expect(l.rows.map((r) => r.reason)).toEqual(["The clocks changed this month. Test them together.", "Heating season is under way here.", "If not done yet. Hard freezes start here in November."])
     expect(l.rows.map((r) => r.question?.text ?? null)).toEqual([null, "Does the furnace take a filter?", "Any outdoor taps or hose bibs?"])
   })
-  it("condo, 33139, May: air filter (asks) · hurricane season ✓", () => {
+  // U3 (owner, 2026-12-23): the alarm test leads the first list in ANY month.
+  it("condo, 33139, May: alarms ✓ · air filter (asks) · hurricane season ✓", () => {
     const l = firstList(fromZip("33139", "condo", 5))
-    expect(keys(l)).toEqual(["home.air_filter", "home.hurricane_prep"])
-    expect(asks(l)).toEqual([true, false])
+    expect(keys(l)).toEqual(["home.alarm_test", "home.air_filter", "home.hurricane_prep"])
+    expect(asks(l)).toEqual([false, true, false])
   })
   it("no zip, November: alarms ✓ · air filter (asks), nothing left off", () => {
     const l = firstList({ month: 11, climate: null, freezeRisk: null, homeType: null, hazards: [], facts: {}, derived: { freezeRisk: false, buildingHandlesExterior: false }, hasArea: false, observesDst: null })
@@ -141,10 +142,31 @@ describe("the rules", () => {
   it("names only what would have been timely anyway: no winterizing in May", () => {
     expect(firstList(fromZip("94110", "condo", 5)).leftOff.map((x) => x.reason)).not.toContain("freeze_free")
   })
-  it("fills a short list to two with any-month work", () => {
+  it("fills a short list to two with any-month work, under the alarm test", () => {
     // July, Minneapolis house: nothing seasonal is timely.
     const l = firstList(fromZip("55406", "house", 7))
-    expect(l.rows.length).toBe(2)
+    expect(keys(l)[0]).toBe("home.alarm_test")
+    expect(l.rows.length).toBe(3)
+  })
+  it("U3: the alarm test is first in every month and place, unless the home has none", () => {
+    for (const zip of ["94110", "55406", "33139", "85004"]) {
+      for (const type of ["house", "condo", "townhouse", "apartment"] as HomeType[]) {
+        for (let m = 1; m <= 12; m++) {
+          const i = fromZip(zip, type, m)
+          expect(keys(firstList(i))[0]).toBe("home.alarm_test")
+          expect(keys(firstList({ ...i, facts: { ...i.facts, has_smoke_alarms: false } }))).not.toContain("home.alarm_test")
+        }
+      }
+    }
+  })
+  it("U3: out of season its reason names no season", () => {
+    expect(firstList(fromZip("55406", "house", 12)).rows[0].reason).toBeNull()
+    expect(firstList(fromZip("55406", "house", 7)).rows[0].reason).toBeNull()
+  })
+  it("U14: a row whose window opens next month says so; one open now does not", () => {
+    const by = (m: number) => firstList(fromZip("55406", "house", m)).rows.find((r) => r.entry.key === "home.alarm_test")!
+    expect(by(2).opensNextMonth).toBe(true)
+    expect(by(3).opensNextMonth).toBe(false)
   })
   it("a task the home already has, or a dismissed one, is never offered", () => {
     const base = fromZip("94110", "condo", 11)
@@ -175,6 +197,9 @@ describe("seasonal starters on the monthly card (owner approved 2026-11-20)", ()
   }
   const row = (l: ReturnType<typeof firstList>, key: string) => l.rows.find((r) => r.entry.key === key)
 
+  it("U3 leads the FIRST list only: the monthly card keeps the alarm test to its window", () => {
+    expect(row(monthly("55401", "house", 12), "home.alarm_test")).toBeUndefined()
+  })
   it("never in onboarding's first list", () => {
     expect(keys(firstList(fromZip("75201", "house", 4)))).not.toContain("home.termite")
   })

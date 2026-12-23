@@ -17,6 +17,7 @@
  */
 
 import { localToday } from "../dates/calendar.js"
+import { seasonalFamily } from "../tasks/houseRules.js"
 
 export type Season = "spring" | "summer" | "fall" | "winter"
 export type Climate = "mild" | "moderate" | "cold" | "hot"
@@ -105,4 +106,33 @@ export function seasonForTitle(title: string, family: string | null): Season | n
   if (/\bsummer\b/.test(t)) return "summer"
   if (/\bwinter\b/.test(t)) return "winter"
   return null
+}
+
+/**
+ * The month a MISSED seasonal task comes back in, or null when it does not
+ * wait (U7, owner 2026-12-23: December offered to service the AC "usually
+ * summer" as good to do now).
+ *
+ * It waits only when its date has gone by and its season is closed. Then:
+ *   · "… before summer" is spring's last month of work, so its season opens a
+ *     month early ("Back in May").
+ *   · An Essential keeps one month after its season, as the first list does:
+ *     a first freeze that came late is still worth beating.
+ * The task is never hidden: Tasks lists it under "Waiting for its season".
+ */
+export function seasonReturns(
+  task: { title: string; dueDate: string; essential: boolean },
+  climate: Climate | null,
+  opts?: { today?: string },
+): string | null {
+  const today = opts?.today ?? localToday()
+  if (task.dueDate >= today) return null
+  const season = seasonForTitle(task.title, seasonalFamily(task.title))
+  if (!season) return null
+  let [from, to] = seasonalWindow(season, climate, { today }).months
+  const before = /\bbefore (?:the )?(spring|summer|fall|autumn|winter)\b/i.exec(task.title)?.[1].toLowerCase()
+  if (before && (before === "autumn" ? "fall" : before) === season) from = from === 1 ? 12 : from - 1
+  const opens = MONTH_NAME[from - 1]
+  if (task.essential) to = to === 12 ? 1 : to + 1
+  return monthInRange(monthOf(today), [from, to]) ? null : opens
 }

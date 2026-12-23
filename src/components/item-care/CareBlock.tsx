@@ -23,6 +23,7 @@ import type { ItemUnit, KnowledgeChunk, Json } from "@/integrations/types"
 import { getTaskInstances, type TaskInstanceWithDetails, type TaskSupplyEmbed, type TaskTemplateWithSchedule } from "@/modules/care"
 import { addLibraryTask, dismissLibrarySuggestion, applyLibraryBackstop, archiveTaskTemplate, libraryKeyOf } from "@/modules/care"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { UnscheduledUndo } from "@/components/tasks/UnscheduledUndo"
 import { InlineError } from "@/components/layout/LoadStates"
 import { useTaskActions } from "@/components/home/tasks/shared"
@@ -46,7 +47,7 @@ import { updateItemUnit } from "@/modules/items/services/itemService"
 import { hasPlaceholderName, nameForKnownKind } from "@/modules/inventory/services/postCreateLookup"
 import { WHAT_IS_IT_CHIPS, KIND_CATEGORY } from "@/components/smart-add/identifyData"
 import { ScanningLine } from "@/components/manuals/ScanningLine"
-import type { ManualReading } from "@/lib/manualReviewState"
+import { awaitingReviewLine, type ManualFound, type ManualReading } from "@/lib/manualReviewState"
 import { SupplyRows } from "./SupplyRows"
 import { RowGroup, RowButton } from "./RowGroup"
 import { TemplateGuideCard } from "@/components/guides/TemplateGuideCard"
@@ -236,7 +237,7 @@ function Card({ children }: { children: React.ReactNode }) {
  *  thing that moves while a manual is read. */
 function Placeholders() {
   return (
-    <div className="mt-3.5 flex flex-col gap-2" aria-hidden="true">
+    <div className="mt-3.5 flex flex-col gap-2" aria-hidden="true" data-testid="upkeep-placeholders">
       {[0, 1, 2].map((i) => (
         <div key={i} className="h-[46px] rounded-[16px]" style={{ background: "var(--hh-surface2)", opacity: 1 - i * 0.25 }} />
       ))}
@@ -751,6 +752,8 @@ export interface CareBlockProps {
    *  "has a manual" nor "being read", and without it the page offered to add the
    *  manual ParsePickupCard was reporting on. See lib/manualReviewState. */
   manualAwaitingReview?: boolean
+  /** What that read found, from the hand-off card; null until known. */
+  manualFound?: ManualFound | null
   /** This device refused notifications (lib/notifyGate): no row draws a bell.
    *  Required — every door answers it, the way the review's doors do. */
   notificationsBlocked: boolean
@@ -781,7 +784,7 @@ export interface CareBlockProps {
   manualDoorElsewhere?: boolean
 }
 
-export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask, manualDoorElsewhere = false }: CareBlockProps) {
+export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, manualFound = null, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask, manualDoorElsewhere = false }: CareBlockProps) {
   // One partition, by the same rule the review wizard uses — and since round 18
   // that rule is the KIND of work, not its importance. The bands below are the
   // same four words the review shows, in the same order, because a task filed
@@ -870,7 +873,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   })
   const completeInstance = async (instanceId: string): Promise<{ error: string | null; undone?: boolean }> => {
     const label = tasks.find((t) => dueByTemplate.get(t.task_template_id)?.instanceId === instanceId)?.title ?? null
-    const out = await actions.done(instanceId, label)
+    const out = await actions.done(instanceId, label, item.item_unit_id)
     if (out.status === "failed") return { error: out.message }
     return { error: null, undone: out.status === "undone" }
   }
@@ -1039,8 +1042,9 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   }
 
   // HH-141 (S2, S3): read, but nothing saved yet. The findings are one tap
-  // away on the hand-off card above, so this holds the space they will fill
-  // and says where they come from. It deliberately carries NO button: a second
+  // away on the hand-off card above, so this says where they come from — in
+  // words alone: three grey bars under it read as a page still loading (U15,
+  // owner 2026-12-23). It deliberately carries NO button: a second
   // primary next to the card's own would be two doors to one decision, which is
   // the pattern the review consolidation removed. Nothing is saved before Save
   // (HH-134), so no rows render yet either.
@@ -1049,9 +1053,8 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
       <Card>
         <div className="p-4" aria-live="polite">
           <p className="text-[0.84375rem]" style={{ color: SUB }}>
-            Upkeep lands here once you save the review.
+            {awaitingReviewLine(manualFound)}
           </p>
-          <Placeholders />
         </div>
       </Card>
     )
@@ -1290,6 +1293,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         </Band>
       )}
 
+      <TaskActionSheets {...actions.sheets} />
       {actions.bar ? <UndoBar {...actions.bar} /> : (
         // Arrived from Edit task's "When needed" (mock unschedule/, screen 3).
         <UnscheduledUndo homeId={homeId} onRestored={() => { refetchInstances(); onTaskAdded?.() }} />

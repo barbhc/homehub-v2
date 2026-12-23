@@ -289,8 +289,8 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await expect(page.getByText("Reading the manual")).toHaveCount(0)
       // S2.4 — this page did not watch it finish: the card waits.
       await expect(page.getByRole("dialog")).toHaveCount(0)
-      // S2.5 — Upkeep holds the space, with no button of its own.
-      await expect(page.getByText("Upkeep lands here once you save the review.")).toBeVisible()
+      // S2.5 — Upkeep says what to do, with no button of its own.
+      await expect(page.getByText(/^Review the \d+ tasks? we found, and upkeep shows here\.$/)).toBeVisible()
       await expect(page.getByText("No upkeep yet")).toHaveCount(0)
       await expect(page.getByTestId("no-upkeep-card")).toHaveCount(0)
       // S2.3 — the Items tab counts it, here too.
@@ -374,8 +374,8 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       // S3.2 — no other card, and round 14's sentence nowhere.
       await expect(page.getByText(/No maintenance in this manual/)).toHaveCount(0)
       await expect(page.getByText(/nothing will remind you/)).toHaveCount(0)
-      // S3.4 — nothing saved yet: Upkeep holds the space, no rows.
-      await expect(page.getByText("Upkeep lands here once you save the review.")).toBeVisible()
+      // S3.4 — nothing saved yet: Upkeep says what to do, no rows.
+      await expect(page.getByText("Review the 6 tips & steps we found, and they show here.")).toBeVisible()
       await expect(page.getByTestId("care-row")).toHaveCount(0)
       // S3.5 — the Items tab count.
       await expect.poll(() => readyCount(page), { timeout: 15_000 }).toBe(baseline + 1)

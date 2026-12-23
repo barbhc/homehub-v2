@@ -10,6 +10,7 @@ import type { DashboardTask } from "@/lib/dashboard"
 import { useDashboard } from "@/lib/useDashboard"
 import { shouldShowHomeSkeleton, SKELETON_PATIENCE_MS } from "@/lib/homeLoadingGate"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { useTaskActions } from "@/components/home/tasks/shared"
 import { NavTip } from "@/components/home/NavTip"
 import { useAuth } from "@/modules/auth"
@@ -193,8 +194,8 @@ export default function Home() {
       const label = dash?.name ?? ahead?.title ?? null
       const essential = (dash?.priority ?? ahead?.priority) === "critical"
       const itemName = dash?.itemName ?? ahead?.itemName ?? null
-      void markDone(taskId, label).then((outcome) => {
-        if (outcome.status === "saved" && label) void offerReminders({ title: label, essential, itemName, nextDue: outcome.nextDue })
+      void markDone(taskId, label, dash?.itemId ?? ahead?.item_id ?? null).then((outcome) => {
+        if (outcome.status === "saved" && !outcome.addingDetails && label) void offerReminders({ title: label, essential, itemName, nextDue: outcome.nextDue })
       })
     },
     [markDone, dashTasks, upcoming, offerReminders],
@@ -305,6 +306,7 @@ export default function Home() {
   return (
     <div className="flex flex-col pb-8">
       {actions.bar && <UndoBar {...actions.bar} />}
+      <TaskActionSheets {...actions.sheets} />
       {reminderAsk.sheet}
       {/* The one first-visit tip (it replaced the five-step tour): above the
           phone tab bar, once per account, never dims or navigates. */}
@@ -438,6 +440,7 @@ export default function Home() {
               tasks={homeTasks}
               upcoming={visibleUpcoming}
             nextUp={stats?.nextUp ?? null}
+            goodNow={stats?.goodNowCount ?? 0}
             comingUp={stats?.comingUp ?? null}
             askStarters={starters}
               warranties={expiringWarranties}
@@ -467,6 +470,7 @@ export default function Home() {
             onRetryExtras={() => void refresh()}
             upcoming={visibleUpcoming}
             nextUp={stats?.nextUp ?? null}
+            goodNow={stats?.goodNowCount ?? 0}
             comingUp={stats?.comingUp ?? null}
             askStarters={starters}
             cleaningGuides={cleaningGuides}

@@ -59,6 +59,10 @@ below (a flagged subset of `shared/care/library.ts` plus five new home-level ent
    "If not done yet."
 4. **Order.** The window that closes soonest first, then Essential before Recommended,
    then rows with no question before rows with one, then fewer minutes.
+   The alarm test leads the FIRST list in every month (owner, 2026-12-23: "only if
+   there is an essential task available to put at the top"). Outside its window it is
+   extra to the two rows a short list is filled to, and names no season. A home that
+   said it has no smoke alarms never sees it; the monthly card keeps the window.
 5. **Size.** At most three rows, and at most two with a question. If fewer than two rows
    are timely, fill to two with "any month" entries. If nothing qualifies, say so
    ("Nothing pressing this month") and go to Home.
@@ -104,7 +108,7 @@ deliberately left for later: their sources were not verified (see the research p
 |---|---|---|---|
 | Condo, 94110 (San Francisco) | Nov | Alarms ✓ · Air filter (asks) · Quake straps (asks) | Winterizing; roof and gutters |
 | House, 55406 (Minneapolis) | Nov | Alarms ✓ · Outdoor taps "if not done yet" (asks) · Air filter (asks) | — |
-| Condo, 33139 (Miami Beach) | May | Hurricane season ✓ · Air filter (asks) | — |
+| Condo, 33139 (Miami Beach) | May | Alarms ✓ · Air filter (asks) · Hurricane season ✓ | — |
 | No zip | Nov | Alarms ✓ · Air filter (asks) | — (a dashed "Add your zip" row instead) |
 
 The county hazard ratings in these examples are expected values, not yet read from the

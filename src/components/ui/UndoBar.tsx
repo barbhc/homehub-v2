@@ -16,6 +16,7 @@ export function UndoBar({
   message,
   onUndo,
   actionLabel,
+  extra,
   onDismiss,
   ms = 7000,
 }: {
@@ -25,6 +26,9 @@ export function UndoBar({
   /** The button's word when it is not Undo ("Try again"). Such an action does
    *  not close the bar itself — the caller decides what the bar says next. */
   actionLabel?: string
+  /** A second thing to do about it, before Undo ("Add details", "Change"). The
+   *  caller decides what the bar says next, so it does not close the bar. */
+  extra?: { label: string; onPress: () => void }
   onDismiss: () => void
   /** 0: the bar stays until it is acted on or dismissed (a failure is not furniture to time out). */
   ms?: number
@@ -54,6 +58,17 @@ export function UndoBar({
         style={{ background: "var(--hh-ink)", color: "var(--hh-bg)" }}
       >
         <span className="min-w-0 flex-1 text-[0.84375rem] font-medium">{message}</span>
+        {extra && (
+          <button
+            type="button"
+            onClick={extra.onPress}
+            // 24px clear of Undo, so the two 44pt taps never meet.
+            className="hit-44 mr-3 shrink-0 text-[0.84375rem] font-bold underline underline-offset-2"
+            style={{ color: "var(--hh-accent-on-ink)" }}
+          >
+            {extra.label}
+          </button>
+        )}
         {onUndo && (
           <button
             type="button"

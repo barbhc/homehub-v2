@@ -25,7 +25,7 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { firstDueDates, firstList, type FirstListRow } from "../../../shared/care/firstList"
 import type { CareFacts } from "../../../shared/care/library"
-import { localToday } from "../../../shared/dates/calendar"
+import { addMonths, localToday } from "../../../shared/dates/calendar"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)"
 type Answer = "yes" | "no" | "unsure"
@@ -91,6 +91,10 @@ function Card({ homeId, profile, month, rows: allRows, onAnswered }: {
   }
   const picked = rows.filter(isChecked)
   const monthKey = localToday().slice(0, 7)
+  // Nothing here belongs to this month yet: the card names next month instead
+  // of calling January's work "worth doing now" in December (U14).
+  const ahead = allRows.every((r) => r.opensNextMonth)
+  const someAhead = allRows.some((r) => r.opensNextMonth)
 
   /** Her answers, and the month marked answered — one write, last. */
   const finish = async (): Promise<boolean> => {
@@ -123,11 +127,15 @@ function Card({ homeId, profile, month, rows: allRows, onAnswered }: {
     }
     setSaving(true)
     setError(null)
-    const dueDates = firstDueDates(localToday(), picked.length)
+    // Next month's work is due on ITS first weekend: a card that says "next
+    // month" must not put the task on this weekend's list (U14).
+    const today = localToday()
+    const dueDates = firstDueDates(today, picked.length)
+    const nextMonthDue = firstDueDates(addMonths(`${monthKey}-01`, 1), picked.length)
     const ok: string[] = []
     const failed: FirstListRow[] = []
     for (const [i, r] of picked.entries()) {
-      const res = await addLibraryTask(homeId, null, r.entry, { firstDue: dueDates[i] })
+      const res = await addLibraryTask(homeId, null, r.entry, { firstDue: (r.opensNextMonth ? nextMonthDue : dueDates)[i] })
       if (res.error) {
         console.warn(`[monthly refresh] could not add ${r.entry.key} (home ${homeId}):`, res.error.message)
         failed.push(r)
@@ -164,11 +172,11 @@ function Card({ homeId, profile, month, rows: allRows, onAnswered }: {
 
   return (
     <section aria-labelledby="monthly-refresh-title" data-testid="monthly-refresh" className="rounded-2xl px-5 py-5" style={{ background: "var(--hh-teal-wash)" }}>
-      <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.6px]" style={{ color: SUB }}>{MONTH_NAMES[month - 1]}</p>
+      <p className="mb-1.5 text-xs font-bold uppercase tracking-[0.6px]" style={{ color: SUB }}>{MONTH_NAMES[ahead ? month % 12 : month - 1]}</p>
       <h2 id="monthly-refresh-title" className="text-[1.0625rem] font-extrabold tracking-[-0.015em]" style={{ color: INK }}>
-        This month at your home
+        {ahead ? "Next month at your home" : "This month at your home"}
       </h2>
-      <p className="mt-1.5 text-[0.875rem] leading-snug" style={{ color: SUB }}>Worth doing now. Nothing is added until you tap Add.</p>
+      <p className="mt-1.5 text-[0.875rem] leading-snug" style={{ color: SUB }}>{ahead ? "Worth planning for." : someAhead ? "Worth doing now, or planning for next month." : "Worth doing now."} Nothing is added until you tap Add.</p>
 
       <ul className="mt-4 divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border" style={{ background: "var(--hh-surface)", borderColor: "var(--hh-line)" }}>
         {rows.map((r) => {

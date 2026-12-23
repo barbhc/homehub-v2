@@ -39,7 +39,7 @@ vi.mock("@/modules/home", () => ({
   useCurrentHome: () => ({ home: { home_id: "home-1", name: "My home", created_by: "uid-1" }, homes: [], setCurrentHome: () => {}, refresh: async () => {} }),
   useHomeProfile: () => ({ profile: prof.profile, error: undefined, refresh: async () => {} }),
 }))
-vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null } }))
+vi.mock("@/integrations/firebase", () => ({ auth: { currentUser: null }, callable: () => async () => ({ data: null }) }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "essentials", derivedLevel: "essentials" }) }))
 vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))

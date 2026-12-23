@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react"
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom"
 import {
+  ChevronLeftIcon,
   GlobeIcon,
   Loader2Icon,
   MailIcon,
@@ -28,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { useIsDesktop } from "@/hooks/useIsDesktop"
 import type { ServiceProvider } from "@/integrations/types"
 import {
   EMPTY_PROVIDER_FORM,
@@ -215,6 +218,24 @@ export default function ProvidersPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
+  // Beside the list there is room to open the first pro. On a phone the page
+  // is the list alone, and a tap opens that pro in its place (U8): under the
+  // list, the panel read as a stray card. ?pro= so Back returns to the list.
+  const isDesktop = useIsDesktop()
+  const [params, setParams] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const openPro = isDesktop ? null : providers.find((p) => p.provider_id === params.get("pro")) ?? null
+  const closePro = () => {
+    if ((location.state as { inPage?: boolean } | null)?.inPage) navigate(-1)
+    else setParams((p) => { const n = new URLSearchParams(p); n.delete("pro"); return n }, { replace: true })
+  }
+  const choose = (id: string) => {
+    if (isDesktop) { setSelectedId(id); return }
+    setParams((p) => { const n = new URLSearchParams(p); n.set("pro", id); return n }, { state: { inPage: true } })
+    window.scrollTo(0, 0)
+  }
+
   // Default selection to the first provider; keep it valid as the list changes.
   // Corrected in the render that sees the change (it settles in one pass),
   // rather than by an effect a render later.
@@ -317,6 +338,18 @@ export default function ProvidersPage() {
         ) : loadFailed ? (
           // A list never read is not "No pros yet".
           <LoadErrorState title="Couldn't load your pros" message="Check your connection and try again." onRetry={reload} />
+        ) : openPro ? (
+          <>
+            <button type="button" onClick={closePro} className="-mt-3 mb-2 flex min-h-11 items-center gap-1 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
+              <ChevronLeftIcon className="size-4" aria-hidden /> All pros
+            </button>
+            <ProviderDetail
+              provider={openPro}
+              onEdit={() => openEdit(openPro)}
+              onDelete={() => remove(openPro.provider_id)}
+              deleting={deletingId === openPro.provider_id}
+            />
+          </>
         ) : providers.length === 0 ? (
           // ── Empty state (the user genuinely has zero providers) ──
           <div className="flex flex-col items-center justify-center rounded-2xl bg-[var(--hh-surface)] px-6 py-16 text-center shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
@@ -346,17 +379,17 @@ export default function ProvidersPage() {
                   </div>
                   <div className="overflow-hidden rounded-2xl bg-[var(--hh-surface)] shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
                     {list.map((p, i) => {
-                      const active = p.provider_id === selectedId
+                      const active = isDesktop && p.provider_id === selectedId
                       return (
                         <button
                           key={p.provider_id}
-                          onClick={() => setSelectedId(p.provider_id)}
+                          onClick={() => choose(p.provider_id)}
                           className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors"
                           style={{
                             borderTop: i ? "1px solid var(--hh-line)" : "none",
                             background: active ? "var(--hh-teal-wash)" : "transparent",
                           }}
-                          aria-current={active}
+                          aria-current={isDesktop ? active : undefined}
                         >
                           <span
                             className="flex size-9 shrink-0 items-center justify-center rounded-[10px] text-[0.8125rem] font-bold"
@@ -379,7 +412,7 @@ export default function ProvidersPage() {
             </div>
 
             {/* Right detail pane */}
-            {selected && (
+            {isDesktop && selected && (
               <ProviderDetail
                 provider={selected}
                 onEdit={() => openEdit(selected)}

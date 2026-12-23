@@ -175,14 +175,17 @@ describe("Your home — one page for the house", () => {
     expect(screen.queryByTestId("home-suggestions")).toBeNull()
   })
 
-  it("a shutoff that is noted shows where it is; one that isn't offers Add with that idea", async () => {
+  it("In a pinch is Home's own step card (U9): a noted shutoff shows its note, the next one asks", async () => {
     getHomeNotes.mockResolvedValue({ data: [note("Water shutoff", "Garage, left of the water heater")], error: null })
     renderPage()
-    const rows = await screen.findAllByTestId("home-pinch-row")
-    expect(rows[0]).toHaveTextContent("Water shutoffGarage, left of the water heater")
-    expect(rows[0]).toHaveAttribute("href", "/inventory/notes")
-    expect(rows[1]).toHaveTextContent("Gas shutoffNot noted yetAdd")
-    expect(rows[1]).toHaveAttribute("href", "/inventory/notes?idea=Gas%20shutoff")
+    const done = await screen.findByTestId("pinch-done")
+    expect(done).toHaveTextContent("Water shutoffGarage, left of the water heater")
+    expect(done).toHaveAttribute("href", "/inventory/notes")
+    expect(screen.getByTestId("pinch-current")).toHaveTextContent("Gas shutoff · 2 of 3")
+    expect(screen.getAllByRole("button", { name: "Add a note" })).toHaveLength(1)
+    // The three "Not noted yet · Add" rows are not rendered.
+    expect(screen.queryByText("Not noted yet")).toBeNull()
+    expect(screen.queryByTestId("home-pinch-row")).toBeNull()
   })
 
   it("notes that couldn't be read say so and offer Try again: never Add over a note that may exist", async () => {
@@ -190,9 +193,9 @@ describe("Your home — one page for the house", () => {
     renderPage()
     const pinch = await screen.findByTestId("home-pinch")
     await waitFor(() => expect(pinch).toHaveTextContent("Couldn't load these."))
-    expect(screen.queryByTestId("home-pinch-row")).toBeNull()
+    expect(screen.queryByTestId("pinch-steps")).toBeNull()
     fireEvent.click(screen.getAllByRole("button", { name: "Try again" })[0])
-    expect(await screen.findAllByTestId("home-pinch-row")).toHaveLength(3)
+    expect(await screen.findByTestId("pinch-steps")).toBeInTheDocument()
   })
 
   it("counts house notes and names the rooms that have notes", async () => {

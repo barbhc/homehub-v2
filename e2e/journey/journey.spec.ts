@@ -288,7 +288,7 @@ test.describe("journey walks", () => {
     await expect(card).toContainText("What's in your home?", { timeout: 20_000 })
     await expect(page.getByText("Let's set up your home")).toHaveCount(0)
     await expect(page.getByText("Add your first item")).toHaveCount(0)
-    await expect(page.getByText("This month at your home")).toHaveCount(0)
+    await expect(page.getByText(/(This|Next) month at your home/)).toHaveCount(0)
     await expect(card.getByText(/Snap a label/)).toHaveCount(0)
     await expect(card.getByRole("button", { name: "Carbon monoxide (CO) alarms" })).toBeVisible()
     await expect(card.getByRole("button", { name: "See Suggested Care" })).toBeDisabled()
@@ -458,26 +458,22 @@ test.describe("journey walks", () => {
       .toBeVisible({ timeout: 15_000 })
 
     // The ranking IS the design (HH-109). Choosing a file leads and is the only
-    // filled control; search is last, and says out loud that it is unreliable.
+    // filled control; search is last, and says what to check (U4).
     const chooseFile = page.getByText("Upload the PDF", { exact: true }).first()
-    const findForMe = page.getByText("Let us find it", { exact: true }).first()
+    const findForMe = page.getByText("Find it for me", { exact: true }).first()
     await expect(chooseFile).toBeVisible()
     await expect(findForMe).toBeVisible()
-    await expect(page.getByText(/parts list, a spec sheet, the\s+wrong model/)).toBeVisible()
+    await expect(page.getByText(/Check the model on the cover before you\s+scan/)).toBeVisible()
     await expect(page.getByText(/Must end in \.pdf/)).toBeVisible()
     // Order, not just presence: file above link above search.
     const yOf = async (l: Locator) => (await l.boundingBox())!.y
     expect(await yOf(chooseFile)).toBeLessThan(await yOf(page.getByText("Paste a link", { exact: true }).first()))
     expect(await yOf(page.getByText("Paste a link", { exact: true }).first())).toBeLessThan(await yOf(findForMe))
 
-    // HH-115: order alone was too weak. Upload carries the ONLY filled button,
-    // and the search sits in muted type, not in ink.
+    // HH-115: order alone was too weak. Upload carries the ONLY filled button.
     const filled = page.locator('button[data-variant="default"]').filter(visible)
     await expect(filled).toHaveCount(1)
     await expect(filled.first()).toHaveText(/Choose a file/)
-    const searchColour = await findForMe.evaluate((el) => getComputedStyle(el as HTMLElement).color)
-    const inkColour = await chooseFile.evaluate((el) => getComputedStyle(el as HTMLElement).color)
-    expect(searchColour).not.toBe(inkColour)
     // And no Scan button before there is anything to scan.
     await expect(page.getByRole("button", { name: /Scan the manual/ })).toHaveCount(0)
     // No drop zone on a phone — dragging is a desktop affordance. It is

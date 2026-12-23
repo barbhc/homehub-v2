@@ -48,6 +48,8 @@ test.describe("emulator e2e — Home: Next up and what Tasks can't show", () => 
     // check B7). Not rendered, rather than hidden.
     await expect(page.getByTestId("heads-up").filter(visible)).toBeVisible()
     await expect(page.getByTestId("coming-up")).toHaveCount(0)
+    // In a pinch waits for its own reads (notes and pros); the order is read once.
+    await expect(page.getByTestId("in-a-pinch").filter(visible)).toBeVisible({ timeout: 20_000 })
     expect(await sectionsInOrder(page)).toEqual(["next-up", "heads-up", "in-a-pinch"])
 
     // Heads up: the seeded microwave manual waits for review.
@@ -64,7 +66,10 @@ test.describe("emulator e2e — Home: Next up and what Tasks can't show", () => 
     const sheet = page.getByRole("dialog")
     await expect(sheet.getByText("Where to look")).toBeVisible()
     await expect(sheet.getByRole("button", { name: "Save · next: Gas shutoff" })).toBeVisible()
+    // Skip goes on to the next step in the same sheet, as Save does (U11).
     await sheet.getByRole("button", { name: "I'm not sure yet, skip for now" }).click()
+    await expect(sheet.getByText("Where can you turn off the gas?")).toBeVisible()
+    await page.keyboard.press("Escape")
     await expect(sheet).toBeHidden()
     await expect(pinch.getByTestId("pinch-current")).toContainText("Where can you turn off the gas?")
 
@@ -83,6 +88,8 @@ test.describe("emulator e2e — Home: Next up and what Tasks can't show", () => 
     const coming = page.getByTestId("coming-up").filter(visible)
     await expect(coming).toContainText("Vacuum refrigerator coils", { timeout: 20_000 })
     await expect(page.getByTestId("heads-up").filter(visible)).toBeVisible()
+    // In a pinch waits for its own reads (notes and pros); the order is read once.
+    await expect(page.getByTestId("in-a-pinch").filter(visible)).toBeVisible({ timeout: 20_000 })
     expect(await sectionsInOrder(page)).toEqual(["next-up", "heads-up", "coming-up", "in-a-pinch"])
     // It never repeats the task card above it.
     await expect(coming).not.toContainText("Replace HVAC furnace filter")

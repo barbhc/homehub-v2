@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from "react"
 import { ReviewItemTasksButton, type ReviewItemTasksHandle } from "@/components/manuals/ReviewItemTasksButton"
 import { ParsePickupCard } from "@/components/manuals/ParsePickupCard"
-import { itemManualState } from "@/lib/manualReviewState"
+import { itemManualState, type ManualFound } from "@/lib/manualReviewState"
 import { useItemManuals } from "@/hooks/useItemManuals"
 import { useNotificationsBlocked } from "@/hooks/useNotificationsBlocked"
 import { useParams, useNavigate, useSearchParams } from "react-router-dom"
@@ -105,6 +105,8 @@ export default function ItemDetailPage() {
    *  load's state — a stall message in this slot is what sat over a page that
    *  had loaded fine (HH-160). */
   const [actionError, setActionError] = useState<string | null>(null)
+  /** What a finished read found, from the hand-off card's own count. */
+  const [manualFound, setManualFound] = useState<ManualFound | null>(null)
   // HH-157: a row's Edit opens the same review the Review tasks button does.
   const reviewRef = useRef<ReviewItemTasksHandle>(null)
   const [allHomeTags, setAllHomeTags] = useState<string[]>([])
@@ -354,7 +356,7 @@ export default function ItemDetailPage() {
   // own stage has not reached the live list yet (see startedReadPending).
   const startingRead =
     manualMgmt.parsePhase || manualMgmt.parsingManualId !== null || manualMgmt.startedReadPending(manuals)
-  const manualState = itemManualState(manuals, startingRead)
+  const manualState = { ...itemManualState(manuals, startingRead), found: manualFound }
   const hasParsedManual = manualState.hasManual
 
   // The hand-off (HH-161): a finished read, delivered to its review — rendered
@@ -370,6 +372,7 @@ export default function ItemDetailPage() {
       manuals={manuals}
       watched={live.watched}
       onReviewSaved={refreshAfterReview}
+      onFound={setManualFound}
     />
   ) : null
 

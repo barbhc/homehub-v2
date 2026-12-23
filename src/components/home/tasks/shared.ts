@@ -112,7 +112,7 @@ const PREVIEW_WAIT_MS = 700
 
 export type DoneOutcome =
   /** `nextDue`: the date the receipt named, when it arrived in time (the reminder ask uses it). */
-  | { status: "saved"; nextDue: string | null }
+  | { status: "saved"; nextDue: string | null; /** Add details was tapped, so its sheet is opening: ask nothing else now. */ addingDetails?: boolean }
   | { status: "undone" }
   | { status: "failed"; message: string }
 
@@ -139,9 +139,24 @@ export interface TaskActionBar {
   onUndo?: () => void
   /** The bar's button, when it is not "Undo" ("Try again"). */
   actionLabel?: string
+  /** "Add details" on a Done, "Change" on a snooze: the button before Undo. */
+  extra?: { label: string; onPress: () => void }
   onDismiss: () => void
   /** 0: stays until acted on (a failure is not furniture to time out). */
   ms: number
+}
+
+/** The sheet a bar's extra button opened. Rendered by <TaskActionSheets>. */
+export type TaskActionSheet =
+  | { kind: "details"; homeId: string; id: string; title: string; itemUnitId: string | null; completedOn: string }
+  | { kind: "snooze"; until: string }
+
+/** What <TaskActionSheets> takes: spread it in beside the bar. */
+export interface TaskActionSheetsProps {
+  sheet: TaskActionSheet | null
+  onClose: () => void
+  onDetailsSaved: () => void
+  onPickSnooze: (until: string) => void
 }
 
 type PendingDone = {
@@ -168,7 +183,10 @@ function taskWritten(id: string) {
   for (const fn of written) fn(id)
 }
 
-type BarState = { message: string; onUndo?: () => void; doneId?: string; ms: number }
+type BarState = { message: string; onUndo?: () => void; extra?: { label: string; onPress: () => void }; doneId?: string; ms: number }
+type SheetState =
+  | Extract<TaskActionSheet, { kind: "details" }>
+  | { kind: "snooze"; homeId: string; id: string; until: string; prior: SnoozePrior | null }
 
 /** Run a surface's catch-up after a write that already landed: a failure only
  *  means the list is stale until its next read, so it is logged, not surfaced. */
@@ -233,6 +251,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   const [busyId, setBusyId] = useState<string | null>(null)
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null)
   const [bar, setBar] = useState<BarState | null>(null)
+  const [sheet, setSheet] = useState<SheetState | null>(null)
   const pending = useRef(new Map<string, PendingDone>())
   /** Dones refused after their screen had gone — said here until they land or are dismissed. */
   const lost = useSyncExternalStore(subscribeDoneQueue, failedDones)
@@ -247,7 +266,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   }), [])
 
   /** Write one waiting Done now. Idempotent: a second call for the same id does nothing. */
-  const commit = useCallback(async (id: string) => {
+  const commit = useCallback(async (id: string, onWritten?: () => void) => {
     const p = pending.current.get(id)
     if (!p) return
     pending.current.delete(id)
@@ -269,6 +288,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
       p.settle({ status: "failed", message })
       return
     }
+    if (mounted.current) onWritten?.()
     try {
       await opts.current.onDoneSaved?.(id)
     } catch (e) {
@@ -277,7 +297,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     }
     unhide(id)
     taskWritten(id)
-    p.settle({ status: "saved", nextDue: p.nextDue })
+    p.settle({ status: "saved", nextDue: p.nextDue, ...(onWritten ? { addingDetails: true } : {}) })
   }, [unhide])
 
   /** Write every waiting Done now. */
@@ -304,7 +324,22 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     }
   }, [flush])
 
-  const done = useCallback((id: string, label: string | null = null): Promise<DoneOutcome> => {
+  /**
+   * Add details (U5): a visit's details go on the completion, so the Done is
+   * written now instead of at the end of its Undo window, and the sheet opens
+   * once it has landed. A refused Done says so on its row and opens nothing.
+   */
+  const addDetails = useCallback((open: Extract<SheetState, { kind: "details" }>) => {
+    const saving: BarState = { message: "Marking it done…", ms: 0 }
+    const saved = commit(open.id, () => {
+      setBar((b) => (b === saving ? null : b))
+      setSheet(open)
+    })
+    setBar(saving)
+    void saved.finally(() => { if (mounted.current) setBar((b) => (b === saving ? null : b)) })
+  }, [commit])
+
+  const done = useCallback((id: string, label: string | null = null, itemUnitId: string | null = null): Promise<DoneOutcome> => {
     if (!homeId || pending.current.has(id)) return Promise.resolve({ status: "undone" })
     // One bar at a time: an earlier Done the new bar replaces is written now.
     flush()
@@ -339,6 +374,10 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
         setBar({
           message: nextDue ? `Done · next due ${receiptDate(nextDue)}` : "Done",
           onUndo: undo,
+          extra: {
+            label: "Add details",
+            onPress: () => addDetails({ kind: "details", homeId, id, title: label ?? "This task", itemUnitId, completedOn }),
+          },
           doneId: id,
           ms: DONE_UNDO_MS,
         })
@@ -362,7 +401,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
           },
         )
     })
-  }, [homeId, flush, hide, unhide, commit])
+  }, [homeId, flush, hide, unhide, commit, addDetails])
 
   const undoSnooze = useCallback((home: string, id: string, prior: SnoozePrior | null) => {
     function attempt() {
@@ -389,6 +428,36 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     }
     attempt()
   }, [unhide])
+
+  /** "Snoozed until Jan 6 · Change · Undo". `prior` is what the FIRST snooze
+   *  replaced, so Undo still puts that back after the length was changed. */
+  const sayUntil = useCallback((home: string, id: string, until: string, prior: SnoozePrior | null, message?: string) => {
+    setBar({
+      message: message ?? `Snoozed until ${receiptDate(until)}`,
+      onUndo: () => undoSnooze(home, id, prior),
+      extra: { label: "Change", onPress: () => { setBar(null); setSheet({ kind: "snooze", homeId: home, id, until, prior }) } },
+      ms: 7000,
+    })
+  }, [undoSnooze])
+
+  /** A length picked in the Change sheet (U12): the same snooze, to another day. */
+  const changeSnooze = useCallback((s: Extract<SheetState, { kind: "snooze" }>, until: string) => {
+    setSheet(null)
+    if (until === s.until) { sayUntil(s.homeId, s.id, s.until, s.prior); return }
+    void snoozeTaskInstance(s.homeId, s.id, until)
+      .catch((e: unknown) => ({ success: false as const, error: e instanceof Error ? e.message : String(e), reason: undefined }))
+      .then((res) => {
+        if (res.success) {
+          taskWritten(s.id)
+          follow(opts.current.where, s.id, () => opts.current.onSnoozed?.(s.id))
+          sayUntil(s.homeId, s.id, until, s.prior)
+          return
+        }
+        if (res.reason) { setBar({ message: res.error, ms: 7000 }); return }
+        console.warn(`[${opts.current.where}] could not change the snooze of task ${s.id} (home ${s.homeId}):`, res.error)
+        sayUntil(s.homeId, s.id, s.until, s.prior, `Couldn't change it. Still snoozed until ${receiptDate(s.until)}.`)
+      })
+  }, [sayUntil])
 
   const snooze = useCallback(async (id: string): Promise<{ error: string | null }> => {
     if (!homeId) return { error: SNOOZE_FAILED }
@@ -424,11 +493,9 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     follow(opts.current.where, id, () => opts.current.onSnoozed?.(id))
     // Say what happened and offer the way back. Without this the row simply
     // disappeared, which a tester read as having deleted the task.
-    const home = homeId
-    const prior = res.prior ?? null
-    setBar({ message: `Snoozed until ${receiptDate(until)}`, onUndo: () => undoSnooze(home, id, prior), ms: 7000 })
+    sayUntil(homeId, id, until, res.prior ?? null)
     return { error: null }
-  }, [homeId, flush, hide, undoSnooze])
+  }, [homeId, flush, hide, sayUntil])
 
   // Closing a Done's bar accepts it: write it now rather than at the timer.
   // The bar's own Done is handed in by the bar that was drawn (barProps). It
@@ -460,12 +527,23 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   }, [firstLost])
 
   const barProps: TaskActionBar | null = useMemo(() => {
-    if (bar) return { message: bar.message, onUndo: bar.onUndo, onDismiss: () => dismiss(bar.doneId), ms: bar.ms }
+    if (bar) return { message: bar.message, onUndo: bar.onUndo, extra: bar.extra, onDismiss: () => dismiss(bar.doneId), ms: bar.ms }
     if (firstLost && retrying !== firstLost.id) {
       return { message: lostDoneMessage(firstLost), onUndo: retryLost, actionLabel: "Try again", onDismiss: dismissLost, ms: 0 }
     }
     return null
   }, [bar, dismiss, firstLost, retrying, retryLost, dismissLost])
+
+  const sheets: TaskActionSheetsProps = useMemo(() => ({
+    sheet,
+    onClose: () => {
+      setSheet(null)
+      // Closed without choosing: the snooze stands, and its Undo comes back.
+      if (sheet?.kind === "snooze") sayUntil(sheet.homeId, sheet.id, sheet.until, sheet.prior)
+    },
+    onDetailsSaved: () => { setSheet(null); setBar({ message: "Details saved", ms: 4000 }) },
+    onPickSnooze: (until) => { if (sheet?.kind === "snooze") changeSnooze(sheet, until) },
+  }), [sheet, sayUntil, changeSnooze])
 
   return {
     /** Rows to leave off the list right now. */
@@ -478,6 +556,8 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
     snooze,
     /** Props for the surface's <UndoBar>, or null. */
     bar: barProps,
+    /** Props for the surface's <TaskActionSheets>: what the bar's extra button opens. */
+    sheets,
   }
 }
 
@@ -517,7 +597,8 @@ export function useAgendaRowActions(
   const onDone = useCallback(
     async (id: string) => {
       setOpenId(null)
-      await done(id, data?.items.find((t) => t.taskInstanceId === id)?.title ?? null)
+      const row = data?.items.find((t) => t.taskInstanceId === id)
+      await done(id, row?.title ?? null, row?.itemUnitId ?? null)
     },
     [done, data],
   )
@@ -548,6 +629,7 @@ export function useAgendaRowActions(
     hidden: actions.hidden,
     /** Props for the page's <UndoBar>, or null. */
     bar: actions.bar,
+    sheets: actions.sheets,
   }
 }
 
@@ -632,12 +714,14 @@ export function groupTasks(tasks: WeekAgendaItem[], lens: Lens): TaskGroup[] {
     // (design/due-windows.md). "Deadlines" is the only bucket that keeps clay,
     // and it is usually empty — which is the point: red means something again.
     const isDeadline = (t: WeekAgendaItem) => t.dueKind === "deadline"
+    const isComing = (t: WeekAgendaItem) => !isDeadline(t) && t.windowState === "upcoming"
+    const isWaiting = (t: WeekAgendaItem) => !isDeadline(t) && !isComing(t) && t.waitsForSeason === true
     const buckets: { key: string; label: string; tone: string; items: WeekAgendaItem[] }[] = [
       { key: "deadlines", label: "Deadlines", tone: CLAY, items: tasks.filter(isDeadline) },
       // Window hasn't opened yet — genuinely not yet, no pressure implied.
       {
         key: "coming", label: "Coming up", tone: SLATE,
-        items: tasks.filter((t) => !isDeadline(t) && t.windowState === "upcoming"),
+        items: tasks.filter(isComing),
       },
       // CATCH-ALL, deliberately last and defined by exclusion: in-window,
       // lapsed, or carrying no window state at all. Filtering this bucket by
@@ -645,10 +729,13 @@ export function groupTasks(tasks: WeekAgendaItem[], lens: Lens): TaskGroup[] {
       // bucket does not render — it silently disappears from the user's list.
       {
         key: "now", label: "Good to do now", tone: TEAL,
-        items: tasks.filter((t) => !isDeadline(t) && t.windowState !== "upcoming"),
+        items: tasks.filter((t) => !isDeadline(t) && !isComing(t) && !isWaiting(t)),
       },
+      // Missed, and the season is over: nothing to do about it until the month
+      // each row names (U7). Teal like the group above it, as mocked.
+      { key: "season", label: "Waiting for its season", tone: TEAL, items: tasks.filter(isWaiting) },
     ]
-    const ordered = [buckets[0], buckets[2], buckets[1]]
+    const ordered = [buckets[0], buckets[2], buckets[3], buckets[1]]
     return ordered
       .filter((g) => g.items.length > 0)
       .map((g) => ({ ...g, items: sortRows(g.items) }))

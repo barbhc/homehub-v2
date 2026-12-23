@@ -10,7 +10,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 
 vi.mock("@/modules/items", () => ({ updateItemUnit: vi.fn(), getItemUnits: vi.fn(async () => ({ data: [], error: null })) }))
-vi.mock("@/lib/lateSuggestions", () => ({ lateRoomSuggestion: () => null, lateNameSuggestion: () => null }))
+vi.mock("@/lib/lateSuggestions", () => ({ lateRoomSuggestion: (_i: unknown, rooms: unknown[]) => rooms[0] ?? null, lateNameSuggestion: () => null }))
 vi.mock("@/components/item-care/CareBlock", () => ({ CareBlock: () => <div data-testid="care" /> }))
 vi.mock("@/components/item-care/WarrantyPanel", () => ({ WarrantyPanel: () => <div data-testid="warranty" /> }))
 vi.mock("@/components/notes/NotesSection", () => ({ NotesSection: () => <div data-testid="notes-body" /> }))
@@ -48,6 +48,19 @@ describe("item page, layout A", () => {
     expect(screen.getByText("Add the manual")).toBeInTheDocument()
     expect(screen.getByText("Add a photo")).toBeInTheDocument()
     expect(screen.getByText("Ask about your dishwasher")).toBeInTheDocument()
+  })
+
+  it("a suggested room stands alone: Add room is not rendered beside it (U13)", () => {
+    const kitchen = { room_id: "r1", home_id: "h1", name: "Kitchen" }
+    const { unmount } = page({}, { rooms: [kitchen], onEditRoom: () => {} })
+    expect(screen.getByRole("button", { name: "Kitchen" })).toBeInTheDocument()
+    expect(screen.queryByText("Add room")).toBeNull()
+    unmount()
+    // Nothing to suggest: Add room is how a room gets set.
+    page({ category: null, sub_type: null, item_category: "other", display_name: "Thing" }, { onEditRoom: () => {} })
+    expect(screen.getByRole("button", { name: "Add room" })).toBeInTheDocument()
+    // And a thing of no known kind is "this item", not "your other".
+    expect(screen.getByText("Ask about this item")).toBeInTheDocument()
   })
 
   it("the old surfaces are not rendered", () => {

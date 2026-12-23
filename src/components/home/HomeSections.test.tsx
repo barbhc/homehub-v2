@@ -141,12 +141,17 @@ describe("In a pinch", () => {
     expect(onSaved).not.toHaveBeenCalled()
   })
 
-  it("skip in the sheet closes it and moves the card on", async () => {
+  it("skip in the sheet goes on to the next step, and closes only once every step was skipped (U11)", async () => {
     wrap(pinch())
     fireEvent.click(screen.getByRole("button", { name: "Add a note" }))
-    fireEvent.click(screen.getByRole("button", { name: "I'm not sure yet, skip for now" }))
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "I'm not sure yet, skip for now" }))
+    skip()
+    expect(within(screen.getByRole("dialog")).getByText("Gas shutoff · 2 of 3")).toBeInTheDocument()
+    expect(within(screen.getByRole("dialog")).getByText("Where can you turn off the gas?")).toBeInTheDocument()
+    skip()
+    expect(within(screen.getByRole("dialog")).getByText("Breaker panel · 3 of 3")).toBeInTheDocument()
+    skip()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(screen.getByTestId("pinch-current")).toHaveTextContent("Gas shutoff")
   })
 })
 
@@ -196,6 +201,19 @@ describe("while Home's supplementary data is loading, or failed (independent rev
   it("Next up says the week is quiet only once the schedule has loaded", () => {
     wrap(<NextUp homeId="h" tasks={[]} upcoming={[]} completingId={null} onComplete={noop} onSnooze={noop} />)
     expect(screen.getByTestId("next-up-quiet")).toHaveTextContent("Nothing due this week")
+  })
+
+  it("a quiet week says how many tasks are good to do when there is time, and links to them (U2)", () => {
+    const quiet = (goodNow: number) => <NextUp homeId="h" tasks={[]} upcoming={[]} goodNow={goodNow} completingId={null} onComplete={noop} onSnooze={noop} />
+    const { unmount } = wrap(quiet(4))
+    const card = screen.getByTestId("next-up-quiet")
+    expect(card).toHaveTextContent("Nothing urgent this week")
+    expect(card).toHaveTextContent("4 tasks are good to do when you have time.")
+    expect(card).not.toHaveTextContent("Nothing due this week")
+    expect(within(card).getByRole("link")).toHaveAttribute("href", "/maintenance")
+    unmount()
+    wrap(quiet(1))
+    expect(screen.getByTestId("next-up-quiet")).toHaveTextContent("1 task is good to do when you have time.")
   })
 
   it("Heads up holds recalls back until they are this home's, but shows a manual ready to review at once", () => {

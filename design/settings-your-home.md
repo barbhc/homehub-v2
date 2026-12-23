@@ -65,7 +65,7 @@ type, own or rent, zip, with the county and climate in one line under them),
 **What it has** (the yes/no questions behind whole-home care,
 `design/care-library.md`), **Suggested for your home** once an answer could
 have unlocked something, **In a pinch** (water shutoff, gas shutoff, breaker
-panel), **Notes**, **Rules**. A row opens the editor that already existed, and
+panel: Home's own step card, `PinchStepsCard`, since 2026-12-23), **Notes**, **Rules**. A row opens the editor that already existed, and
 which editor is open rides in the URL (`?part=basics`, `?part=rules`,
 `?part=<category>`), so Back closes it and other screens link straight to one.
 

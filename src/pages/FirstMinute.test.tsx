@@ -151,6 +151,21 @@ describe("step 2 — what your area means", () => {
     expect(screen.getByText("Pipes rarely freeze here")).toBeInTheDocument()
   })
 
+  it("U10: See this month is pinned in the footer, and Change zip goes back with the zip and the type kept", async () => {
+    atArea(SF)
+    expect(screen.getByRole("button", { name: "See this month" }).closest("[data-testid='step-footer']")).not.toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: /Condo/ }))
+    tap(/Change zip/)
+    expect(await screen.findByLabelText("Zip code")).toHaveValue("94110")
+    fireEvent.change(screen.getByLabelText("Zip code"), { target: { value: "55406" } })
+    tap("Continue")
+    expect(await screen.findByText(/55406 · Hennepin County/)).toBeInTheDocument()
+    // The old zip's facts are gone; the home type she picked is not.
+    expect(screen.queryByText("Earthquake risk is high")).toBeNull()
+    expect(screen.getByRole("radio", { name: /Condo/ })).toBeChecked()
+    expect(svc.commit).not.toHaveBeenCalled()
+  })
+
   it("6: shows only facts that change this month's list (Minneapolis: freeze matters, no hazard to show)", () => {
     atArea(MN)
     expect(screen.getByText("Pipes can freeze here")).toBeInTheDocument()
@@ -264,6 +279,14 @@ describe("step 3 — worth doing this month (condo, 94110, November)", () => {
     expect(within(filter).getByText("Got it. We won't suggest this.")).toBeInTheDocument()
     expect(within(filter).getByRole("checkbox")).toBeDisabled()
     expect(screen.getByRole("button", { name: "Add 2 tasks" })).toBeInTheDocument()
+  })
+
+  it("U11: Not sure answers back, and says where the task went", async () => {
+    await toList(/Condo/)
+    const said = "No problem. It stays off your list. You can add it later from Tasks."
+    expect(screen.queryByText(said)).toBeNull()
+    fireEvent.click(within(rows()[1]).getByRole("radio", { name: "Not sure" }))
+    expect(within(rows()[1]).getByText(said)).toBeInTheDocument()
   })
 
   it("10: no winterizing, and 'Not on your list' says why", async () => {
