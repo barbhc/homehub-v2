@@ -157,6 +157,7 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
         <label
           className={cn("flex min-h-14 cursor-pointer items-center gap-3 py-2.5", className)}
           data-testid="setup-photo"
+          aria-label={uploading ? "Uploading photo" : "Add a photo"}
         >
           <input type="file" accept="image/*" className="hidden" onChange={handlePhotoSelect} disabled={uploading} />
           <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
