@@ -61,10 +61,9 @@ vi.mock("@/modules/home", () => ({
   useHomeProfile: () => ({ profile: { completed_at: "2026-01-01", preferred_mode: null }, error: undefined }),
 }))
 vi.mock("@/hooks/useUserLevel", () => ({ useUserLevel: () => ({ level: "engaged", derivedLevel: "engaged" }) }))
-vi.mock("@/hooks/useFeatureTour", () => ({ useFeatureTour: () => ({ restartTour: () => {} }) }))
+vi.mock("@/components/home/NavTip", () => ({ NavTip: () => null }))
 vi.mock("@/hooks/useDisplayName", () => ({ useDisplayName: () => ({ firstName: null, fullName: null }) }))
 vi.mock("@/components/dashboard/WhatsNewBanner", () => ({ WhatsNewBanner: () => null }))
-vi.mock("@/components/dashboard/PushOptInNudge", () => ({ PushOptInNudge: () => null }))
 vi.mock("@/components/home/HomeSwitcherSheet", () => ({ HomeSwitcherSheet: () => null }))
 vi.mock("@/components/home/tasks/shared", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
