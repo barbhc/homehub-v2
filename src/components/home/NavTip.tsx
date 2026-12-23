@@ -32,10 +32,11 @@ export function NavTip() {
         if (!seen && !cancelled) tryShow()
       })
       .catch((e: unknown) => {
-        // Unreadable preference: offer the tip (shown twice beats a new user
-        // never seeing it), and log why.
-        console.warn(`[tip] could not read whether ${uid} has seen the tab tip; offering it:`, e instanceof Error ? e.message : e)
-        if (!cancelled) tryShow()
+        // Unreadable preference (offline, say): show nothing. Counting it as
+        // "not seen" would put the tip in front of someone who has used the
+        // app for months; the next Home visit with a connection reads it again,
+        // so a new user still gets it.
+        console.warn(`[tip] could not read whether ${uid} has seen the tab tip; not showing it this visit:`, e instanceof Error ? e.message : e)
       })
     return () => {
       cancelled = true

@@ -5,11 +5,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, act } from "@testing-library/react"
 
-const prefs = vi.hoisted(() => ({ seen: null as boolean | null, set: vi.fn(() => Promise.resolve()) }))
+const prefs = vi.hoisted(() => ({ seen: null as boolean | null, fail: false, set: vi.fn(() => Promise.resolve()) }))
 vi.mock("@/modules/auth", () => ({ useAuth: () => ({ user: { id: "u1" } }) }))
 vi.mock("@/lib/userPreferences", () => ({
   PREF_TOUR_COMPLETED: "tour_completed",
-  getPreference: () => Promise.resolve(prefs.seen),
+  getPreference: () => (prefs.fail ? Promise.reject(new Error("offline")) : Promise.resolve(prefs.seen)),
   setPreference: prefs.set,
 }))
 
@@ -33,6 +33,7 @@ async function settle() {
 beforeEach(() => {
   vi.useFakeTimers()
   prefs.seen = null
+  prefs.fail = false
   prefs.set.mockClear()
   window.history.pushState({}, "", "/home")
   document.body.innerHTML = ""
@@ -76,6 +77,17 @@ describe("NavTip", () => {
     render(<NavTip />)
     await settle()
     expect(screen.queryByTestId("nav-tip")).toBeNull()
+  })
+
+  it("is not rendered when the seen flag can't be read (offline), so a long-time user never gets it", async () => {
+    prefs.fail = true
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    mountTabBar()
+    render(<NavTip />)
+    await settle()
+    expect(screen.queryByTestId("nav-tip")).toBeNull()
+    expect(prefs.set).not.toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it("is not rendered without a phone tab bar (desktop)", async () => {
