@@ -31,7 +31,7 @@ import { useCurrentHome } from "@/modules/home"
 import type { HomeProfile, HomeType, Climate, Ownership } from "@/modules/home/services/homeProfileService"
 import { lookupZipArea, toHomeArea, type ZipLookup } from "@/modules/home/services/zipAreaService"
 import {
-  EMPTY_DRAFT, clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
+  clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
   type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Step, type WhyNot,
 } from "@/modules/home/services/firstMinuteDraft"
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
@@ -110,12 +110,18 @@ export default function FirstMinute() {
 
   const update = useCallback((fn: (d: FirstMinuteDraft) => FirstMinuteDraft) => setDraft(fn), [])
 
-  const finish = useCallback(async (homeId: string | null) => {
+  const finish = useCallback(async (homeId: string | null, title = "Opening your home…") => {
     done.current = true
     clearDraft()
-    setDraft(EMPTY_DRAFT)
-    setSheet(null)
+    // The list and this sheet stay up while the homes are read again: that read
+    // can take seconds on a new account. Emptying the draft before it put step
+    // 1, "Where's home?", back on screen as if the list were lost (pre-launch
+    // check B3). `running` holds until Home, so nothing here can save twice.
+    running.current = true
+    setSheet({ kind: "saving", title })
+    const slow = window.setTimeout(() => setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v)), SLOW_MS)
     await refresh(homeId ?? undefined)
+    window.clearTimeout(slow)
     navigate("/home", { replace: true })
   }, [refresh, navigate])
 
@@ -148,7 +154,7 @@ export default function FirstMinute() {
     running.current = false
     if (r.kind === "saved") {
       if (pending.kind === "add") track("first_list_added", { count: r.addedKeys.length, keys: r.addedKeys.join(",") })
-      await finish(r.homeId)
+      await finish(r.homeId, savingTitle(pending))
       return
     }
     if (r.kind === "existing") {

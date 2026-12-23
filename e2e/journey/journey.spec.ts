@@ -179,8 +179,9 @@ test.describe("journey walks", () => {
     // and the camera opens only on tap.
     await page.waitForURL(/\/home/, { timeout: 20_000 })
     // Home, next (design/home-next.md): the first task as Next up, the other one
-    // tap away in Tasks ("1 more this week"), each task's next round under
-    // Coming up, In a pinch asking for the basics.
+    // tap away in Tasks ("1 more this week"), In a pinch asking
+    // for the basics. No Coming up yet: all it could say is these same tasks'
+    // next rounds, a year out (pre-launch check B7). NOT RENDERED.
     await expect(page.getByTestId("next-up-title").filter(visible).first()).toHaveText("Test the smoke alarms", { timeout: 20_000 })
     await expect(page.getByRole("link", { name: /1 more this week/ }).filter(visible)).toBeVisible()
     await expect(page.getByText("Let's set up your home")).toHaveCount(0)
@@ -188,11 +189,11 @@ test.describe("journey walks", () => {
     await expect(page.getByTestId("empty-home-card")).toHaveCount(0)
     const nextCard = page.getByTestId("appliances-card").filter(visible).first()
     await expect(nextCard).toContainText("What's in your home?")
-    await expect(page.getByTestId("coming-up").filter(visible).first()).toBeVisible()
+    await expect(page.getByTestId("coming-up")).toHaveCount(0)
     await expect(page.getByTestId("in-a-pinch").filter(visible).first()).toContainText("Water shutoff")
     // B4 (D5): the card's footer is Add My Exact Models now, not "Snap a label instead".
     await expect(nextCard.getByText(/Snap a label instead/)).toHaveCount(0)
-    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; Coming up with its next round; 'What's in your home?' chips with Add My Exact Models under them; In a pinch asking one step at a time (water first, gas up next) — no set-up hero, no tour yet",
+    await snap(page, "J1", "home-first-tasks", "Home after the first minute: 'Test the smoke alarms' as Next up with Mark done + Snooze, '1 more this week'; no Coming up repeating them; 'What's in your home?' chips with Add My Exact Models under them; In a pinch asking one step at a time (water first, gas up next) — no set-up hero, no tour yet",
       nextCard)
     await nextCard.getByRole("button", { name: "Add My Exact Models" }).click()
     // Nothing selected, nothing made: the add screen's appliance lane.

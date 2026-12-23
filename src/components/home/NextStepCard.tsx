@@ -13,7 +13,7 @@
  * dismisses it, so adding the first appliance does not swap the card out from
  * under their thumb. The parent keys this by home id.
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import useSWR from "swr"
 import { CameraIcon, CheckIcon, Loader2Icon } from "lucide-react"
@@ -256,6 +256,15 @@ function AppliancePanel({ homeId, appliance, rows, facts, onCancel, onItemCreate
   const [itemId, setItemId] = useState<string | null>(null)
   const [done, setDone] = useState<Set<string>>(() => new Set())
 
+  // The chips sit low on Home, so the panel opened under the tab bar and the tap
+  // seemed to do nothing (pre-launch check U1). Bring it into view: just enough
+  // to clear the tab bar, and no move at all when it already fits.
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    panelRef.current?.scrollIntoView?.({ block: "nearest", behavior: calm ? "auto" : "smooth" })
+  }, [])
+
   const pending = rows.filter((r) => checked.has(r.entry.key) && !done.has(r.entry.key)).map((r) => r.entry)
   const name = appliance.label.toLowerCase()
   const label = itemId
@@ -295,7 +304,12 @@ function AppliancePanel({ homeId, appliance, rows, facts, onCancel, onItemCreate
   }
 
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: "var(--hh-line)" }} data-testid="appliance-panel">
+    <div
+      ref={panelRef}
+      className="mt-4 scroll-mb-[calc(var(--hh-tabbar-clear)+12px)] scroll-mt-20 overflow-hidden rounded-2xl border"
+      style={{ background: SURFACE, borderColor: "var(--hh-line)" }}
+      data-testid="appliance-panel"
+    >
       <div className="flex items-center justify-between gap-2 pl-3.5 pr-1.5 pt-1.5">
         <p className="py-1.5 text-[0.875rem] font-semibold" style={{ color: INK }}>
           {rows.length ? `Typical care for a ${name}:` : `Its usual care is already on your list.`}

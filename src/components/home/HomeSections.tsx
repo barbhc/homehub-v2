@@ -19,7 +19,7 @@ import { IconTile, ListRow as Row, ListSection as Section } from "@/components/l
 import { NoteComposer } from "@/components/notes/NoteComposer"
 import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
 import { itemMinutesLine, whenTone } from "@/lib/taskCard"
-import { weekRows, nextUpRows, prepLine, prepPlace, fmtShortDate, type HomeWeekRow, type ComingUp as ComingUpForecast } from "@/lib/homeWeek"
+import { weekRows, nextUpRows, prepLine, prepPlace, fmtShortDate, lowerFirst, type HomeWeekRow, type ComingUp as ComingUpForecast } from "@/lib/homeWeek"
 import { comingUpRows, headsUpRows, pinchSpots, pinchSteps, pinnedNotes, prosSummary, skipPinch, PINCH_STEP, type HeadsUpRow, type PinchKey, type PinchRow } from "@/lib/homeSections"
 import { PINCH_ICON } from "@/lib/yourHome"
 import { splitNote } from "@/lib/notes"
@@ -102,7 +102,7 @@ export function NextUp({ homeId, tasks, upcoming, nextUp = null, extras = READY,
           <p className="mt-0.5 text-[0.9375rem] leading-[1.33]" style={{ color: SUB }}>
             {/* HH-92: never "nothing is scheduled" over scheduled work. */}
             {ahead?.dueDate
-              ? `Next up: ${ahead.title.toLowerCase()}, ${fmtShortDate(ahead.dueDate)}.`
+              ? `Next up: ${lowerFirst(ahead.title)}, ${fmtShortDate(ahead.dueDate)}.`
               : nextUp?.dueDate
                 ? `Nothing is late. The next task is ${fmtShortDate(nextUp.dueDate)}.`
                 : "Nothing is late, and nothing is scheduled yet."}
