@@ -69,3 +69,35 @@ export const WHAT_IS_IT_CHIPS = ["dishwasher", "washing-machine", "dryer", "refr
   if (!chip) throw new Error(`WHAT_IS_IT_CHIPS: ${subType} is not one of the add screen's KIND_CHIPS`)
   return chip
 })
+
+/**
+ * The "What is it?" chip a product lookup points at, or null (item 8, owner
+ * approved 2026-12-23; Sonia, 2026-12-14: "it doesn't know what it is").
+ *
+ * A label rarely prints what the appliance IS, so a scan that read GE
+ * JB645RKSS left the chips blank. The lookup that knows ("range") used to run
+ * only after the item was saved. Now one call, after a scan, pre-picks the
+ * matching chip and says so. Only a chip on this screen counts: a kind the
+ * chips can't show would file the item where she can't see or undo it here.
+ */
+export function kindFromLookup(
+  r: { safe: { category: string | null; subType: string | null }; identity: { rawCategory: string | null } | null } | null,
+  mapRaw: (raw: string | null) => { itemCategory: string | null; subType: string | null },
+): string | null {
+  if (!r) return null
+  const isChip = (s: string | null | undefined) => !!s && KIND_CHIPS.some((k) => k.subType === s)
+  if (r.safe.category === KIND_CATEGORY && isChip(r.safe.subType)) return r.safe.subType
+  const raw = r.identity?.rawCategory ?? r.safe.subType ?? null
+  if (!raw) return null
+  const m = mapRaw(raw)
+  return m.itemCategory === KIND_CATEGORY && isChip(m.subType) ? m.subType : null
+}
+
+/** "Looks like an oven or range, from its model number. Tap another if it isn't." */
+export function kindSuggestionLine(subType: string): string | null {
+  const chip = KIND_CHIPS.find((k) => k.subType === subType)
+  if (!chip) return null
+  const noun = chip.label.toLowerCase()
+  const article = /^[aeiou]/.test(noun) ? "an" : "a"
+  return `Looks like ${article} ${noun}, from its model number. Tap another if it isn't.`
+}

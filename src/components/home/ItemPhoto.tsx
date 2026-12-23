@@ -33,6 +33,9 @@ interface ItemPhotoProps {
    * a broken image rather than as something you're being asked to add.
    */
   emptyVariant?: "tile" | "cta" | "icon" | "row"
+  /** After a photo uploads, the file it came from (item 8: the checklist reads
+   *  it in case it is the label). Absent = nothing else happens. */
+  onPhotoAdded?: (file: File) => void
 }
 
 /**
@@ -48,7 +51,7 @@ interface ItemPhotoProps {
  * Controls are always visible rather than hover-revealed: the primary target is
  * touch, where there is no hover to reveal them.
  */
-export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphClassName, emptyVariant = "tile" }: ItemPhotoProps) {
+export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphClassName, emptyVariant = "tile", onPhotoAdded }: ItemPhotoProps) {
   const { user } = useAuth()
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -75,7 +78,10 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
       setError(res.error.message)
       return
     }
-    if (res.data) onItemUpdate?.({ ...item, photo_storage_ref: res.data.path })
+    if (res.data) {
+      onItemUpdate?.({ ...item, photo_storage_ref: res.data.path })
+      onPhotoAdded?.(file)
+    }
   }
 
   // Brand + model make the best product-image query; fall back to the name.
