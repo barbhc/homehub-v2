@@ -178,3 +178,14 @@ describe("ItemDetailPage — a re-read for the last item lands nowhere", () => {
     expect(screen.getByText("Clean the spray arms")).toBeInTheDocument()
   })
 })
+
+describe("ItemDetailPage — a load that failed", () => {
+  it("says to check the connection, never the database's own words (pre-launch check B8)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    svc.getItemUnit.mockResolvedValue({ data: null, error: { message: "Failed to get document because the client is offline." } })
+    renderPage()
+    expect(await screen.findByText("Could not load this item.")).toBeInTheDocument()
+    expect(screen.getByText("Check your connection and try again.")).toBeInTheDocument()
+    expect(screen.queryByText(/client is offline|document/)).toBeNull()
+  })
+})

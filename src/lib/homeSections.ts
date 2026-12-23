@@ -165,6 +165,13 @@ const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "
 
 export type ComingRow = { id: string; title: string; item: string; month: string; day: string | null; href: string; /** "In July" / "By July 20", read out before the title. */ when: string }
 
+/** The year, once a month's name alone would be misread: "DEC" said in December
+ *  2026 for a yearly task's December 2027 (pre-launch check B7). */
+function farYear(date: string, today: string): string | null {
+  const months = (ymd: string) => Number(ymd.slice(0, 4)) * 12 + Number(ymd.slice(5, 7))
+  return months(date) - months(today) >= 12 ? date.slice(0, 4) : null
+}
+
 /**
  * Up to three tasks after this week, soonest first. The tile shows the month;
  * the day only for a real deadline. A window has no day, and printing one
@@ -181,25 +188,32 @@ export function comingUpRows(
     .filter((t) => !!t.next_due_date && t.next_due_date > weekEnd && !sameTask(t))
     .sort((a, b) => (a.next_due_date! < b.next_due_date! ? -1 : a.next_due_date! > b.next_due_date! ? 1 : 0))
     .slice(0, limit)
-    .map((t) => ({
-      id: t.id,
-      title: t.title,
-      item: t.itemName ?? "Whole home",
-      month: MONTHS[Number(t.next_due_date!.slice(5, 7)) - 1] ?? "",
-      day: t.dueKind === "deadline" ? String(Number(t.next_due_date!.slice(8, 10))) : null,
-      href: `/tasks/${t.id}`,
-      when: t.dueKind === "deadline"
-        ? `By ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]} ${Number(t.next_due_date!.slice(8, 10))}`
-        : `In ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]}`,
-    }))
+    .map((t) => {
+      const year = farYear(t.next_due_date!, today)
+      return {
+        id: t.id,
+        title: t.title,
+        item: `${t.itemName ?? "Whole home"}${year ? ` · ${year}` : ""}`,
+        month: MONTHS[Number(t.next_due_date!.slice(5, 7)) - 1] ?? "",
+        day: t.dueKind === "deadline" ? String(Number(t.next_due_date!.slice(8, 10))) : null,
+        href: `/tasks/${t.id}`,
+        when: t.dueKind === "deadline"
+          ? `By ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]} ${Number(t.next_due_date!.slice(8, 10))}`
+          : `In ${MONTH_NAMES[Number(t.next_due_date!.slice(5, 7)) - 1]}`,
+      }
+    })
   if (rows.length > 0 || !forecast) return rows
+  // The forecast names tasks by title only. One already in this week is the
+  // card above it, said twice (pre-launch check B7).
+  const fresh = forecast.titles.filter((title) => !thisWeek.some((w) => w.title === title))
   // A new home has nothing on the calendar after this week yet, only each
   // task's next round (stats.comingUp, the old one-line "Coming up in May").
   // Show that forecast so the first day still looks ahead. Month only.
-  return forecast.titles.slice(0, limit).map((title) => ({
+  const year = farYear(forecast.date, today)
+  return fresh.slice(0, limit).map((title) => ({
     id: `forecast:${title}`,
     title,
-    item: forecast.again ? "Its next round" : "Whole home",
+    item: `${forecast.again ? "Its next round" : "Whole home"}${year ? ` · ${year}` : ""}`,
     month: MONTHS[Number(forecast.date.slice(5, 7)) - 1] ?? "",
     day: null,
     href: "/maintenance",

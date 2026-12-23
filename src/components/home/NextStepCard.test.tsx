@@ -86,6 +86,23 @@ describe("What's in your home?", () => {
     expect(addLibraryTask).not.toHaveBeenCalled()
   })
 
+  it("the opened care is scrolled into view, by the least it takes (U1)", async () => {
+    const scrolled: { el: Element; opts: unknown }[] = []
+    const before = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (opts) { scrolled.push({ el: this, opts }) }
+    try {
+      renderCard()
+      await screen.findByText("What's in your home?")
+      expect(scrolled).toEqual([])
+      tap("Furnace")
+      expect(scrolled).toHaveLength(1)
+      expect(scrolled[0].el).toBe(screen.getByTestId("appliance-panel"))
+      expect(scrolled[0].opts).toMatchObject({ block: "nearest" })
+    } finally {
+      Element.prototype.scrollIntoView = before
+    }
+  })
+
   it("Add makes the item in its usual room and the checked task, starting this week", async () => {
     renderCard()
     await screen.findByText("What's in your home?")

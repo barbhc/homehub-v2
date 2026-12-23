@@ -15,6 +15,7 @@ import {
   type QueuedDone,
 } from "./doneQueue"
 import type { Tier } from "@/lib/redesign/tokens"
+import { fmtShortDate } from "@/lib/homeWeek"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
 import { addDays, diffDays, localToday } from "../../../../shared/dates/calendar"
 import { SNOOZE_DAYS } from "../../../../shared/tasks/snooze"
@@ -98,9 +99,10 @@ export function doneFailedMessage(error: string | null | undefined): string {
   return typeof error === "string" && error.startsWith(DATE_REFUSAL) ? error : DONE_FAILED
 }
 
-/** "Oct 29" — the date style every task receipt uses (Snoozed until …, next due …). */
+/** "Oct 29", or "Oct 29, 2027" in another year: the date style every task
+ *  receipt uses (Snoozed until …, next due …), and the task page's. */
 export function receiptDate(ymd: string): string {
-  return new Date(`${ymd}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  return fmtShortDate(ymd)
 }
 
 /** How long a Done can be undone before it is written. */

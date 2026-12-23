@@ -325,7 +325,7 @@ export default function ItemDetailPage() {
       <PageContainer>
         <div className="py-16 text-center">
           <p className="text-[0.9375rem] font-semibold text-foreground">Could not load this item.</p>
-          <p className="mt-1 text-[0.8125rem] text-muted-foreground">{load.loadError}</p>
+          <p className="mt-1 text-[0.8125rem] text-muted-foreground">Check your connection and try again.</p>
           <button
             type="button"
             onClick={load.reload}

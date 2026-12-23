@@ -102,6 +102,19 @@ describe("Coming up", () => {
     expect(rows).toEqual([{ id: "forecast:Test smoke and CO alarms", title: "Test smoke and CO alarms", item: "Its next round", month: "DEC", day: null, href: "/maintenance", when: "In December" }])
   })
 
+  it("a next round of a task already in this week is not shown: the card above says it (B7)", () => {
+    const forecast = { date: "2027-06-23", titles: ["Check the quake straps", "Check the fire extinguisher"], again: true }
+    const week = [{ id: "a", title: "Check the quake straps", itemName: null }, { id: "b", title: "Check the fire extinguisher", itemName: null }]
+    expect(comingUpRows([], today, 3, forecast, week)).toEqual([])
+    expect(comingUpRows([], today, 3, forecast, [week[0]]).map((r) => r.title)).toEqual(["Check the fire extinguisher"])
+  })
+
+  it("a month a year or more away says its year; one before that doesn't (B7)", () => {
+    const rows = comingUpRows([task("a", "2027-05-20", { itemName: "Furnace" }), task("b", "2027-06-23", { itemName: "Furnace" })], today)
+    expect(rows.map((r) => [r.month, r.item])).toEqual([["MAY", "Furnace"], ["JUN", "Furnace · 2027"]])
+    expect(comingUpRows([], today, 3, { date: "2027-06-23", titles: ["Test alarms"], again: true })[0].item).toBe("Its next round · 2027")
+  })
+
   it("a window shows its month only; a real deadline shows the day too", () => {
     const rows = comingUpRows([task("w", "2026-07-15"), task("d", "2026-07-20", { dueKind: "deadline" })], today)
     expect(rows.map((r) => [r.month, r.day, r.when])).toEqual([["JUL", null, "In July"], ["JUL", "20", "By July 20"]])

@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { applyTierFilter, isFocusTask, computeInsight, groupTasks, phraseUnderGroup } from "./shared"
+import { describe, it, expect, vi } from "vitest"
+import { applyTierFilter, isFocusTask, computeInsight, groupTasks, phraseUnderGroup, receiptDate } from "./shared"
 import type { WeekAgendaItem } from "@/modules/care"
 
 /** Minimal WeekAgendaItem factory — only the fields the tier filter reads. */
@@ -220,5 +220,14 @@ describe("phraseUnderGroup — a row never repeats its group's name (HH-165)", (
   })
   it("outside a group (the calendar's day list) the phrase stays", () => {
     expect(phraseUnderGroup("Good to do now")).toBe("Good to do now")
+  })
+})
+
+describe("receiptDate", () => {
+  it("names the year when the next date is in another one (pre-launch check B2)", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 23, 10) })
+    expect(receiptDate("2027-12-23")).toBe("Dec 23, 2027")
+    expect(receiptDate("2026-12-30")).toBe("Dec 30")
+    vi.useRealTimers()
   })
 })
