@@ -208,8 +208,8 @@ describe("Add My Exact Models — where it goes", () => {
     expect(exactModelsTarget([], ["range_hood"])).toBe("/inventory/add?lane=appliance")
   })
 
-  it("an item made in this visit: its page; several: Items", () => {
-    expect(exactModelsTarget(["item-1"], ["dishwasher"])).toBe("/items/item-1")
+  it("an item made in this visit: its brand-and-model screen; several: Items", () => {
+    expect(exactModelsTarget(["item-1"], ["dishwasher"])).toBe("/items/item-1/model")
     expect(exactModelsTarget(["item-1", "item-2"], [])).toBe("/inventory")
   })
 

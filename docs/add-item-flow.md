@@ -104,11 +104,37 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   `KIND_CHIPS` (an allowlist; anything else is ignored). It sets exactly what
   tapping that chip sets. A saved session still prompts and wins; Start fresh
   still resets to the chooser. When an item was already made from those cards
-  in that visit, the button opens that item (`/items/:id`, or `/inventory` for
-  several) instead, so it never starts a second dishwasher. Those two cards are
+  in that visit, the button opens that item's brand-and-model screen
+  (`/items/:id/model`, below; or `/inventory` for several) instead, so it never
+  starts a second dishwasher. **Supersedes** "opens that item (`/items/:id`)"
+  (Sonia's test, 2026-12-14; owner chose "Build both parts", 2026-12-22): that
+  page had no way to enter a brand or model on a phone. Those two cards are
   the other way items are made: a ticked appliance becomes an item, named for
   the chip, when its first task is added (`createApplianceItem`,
   `src/components/home/dayOneData.ts`; D1).
+
+### Brand and model for an existing item (`/items/:id/model`)
+
+Owner, 2026-12-22 (mock: project files `exact-models/`). Sonia tapped Dishwasher
+on Home, then Add My Exact Models, and landed on a page where the camera only
+stored a photo: a phone had NO editor for an existing item's brand or model
+(only the desktop Edit dialog had one).
+
+- `ItemModelPage` is IdentifyStep's appliance lane with `existingItemName`:
+  eyebrow "Dishwasher · Kitchen", title "What's its exact model?", brand, model,
+  Scan the label, "If you can't scan the label" (Choose a photo only). No "What
+  is it?" chips (the kind is known), no Back, no "I don't have a model number".
+- It WRITES TO THAT ITEM and never creates one (`retiredDesigns.test.ts` still
+  pins the two creators). Save writes brand, model and serial (`modelWrite`) and
+  returns to `/items/:id`; **Save and find the manual** returns to
+  `/items/:id?addManual=1`, which opens the item page's one add-manual dialog
+  once and drops the param. A new brand or model clears the old lookup
+  suggestions and runs the product lookup; a label photo becomes the item's
+  photo only if it has none. A failed save keeps the screen, the text and the
+  error.
+- Two doors: Add My Exact Models (one item made in that visit) and the phone
+  item page's **+ Add the brand and model** under the title, shown only for
+  appliances, systems and electronics (`asksForModel`) while both are empty.
 
 ## Screen 2 — Identify it (appliance lane)
 

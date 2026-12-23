@@ -199,6 +199,20 @@ export default function ItemDetailPage() {
     setTasks,
   })
 
+  // "Save and find the manual" on the brand-and-model screen lands here as
+  // /items/:id?addManual=1: open the add-manual dialog once the item is shown,
+  // then drop the param so Back or a re-render doesn't open it again.
+  const wantsAddManual = searchParams.get("addManual") === "1"
+  if (useDepsChanged([wantsAddManual, !!item], { onMount: true }) && wantsAddManual && item) {
+    manualMgmt.setAddManualOpen(true)
+  }
+  useEffect(() => {
+    if (!searchParams.get("addManual") || !item) return
+    const next = new URLSearchParams(searchParams)
+    next.delete("addManual")
+    setSearchParams(next, { replace: true })
+  }, [item, searchParams, setSearchParams])
+
   // The page's reads live in useItemDetailLoad. What is no longer here is a
   // scan started on load: the page re-enqueued a preview parse for every manual
   // with no parsed_at created in the last ten minutes — which is every manual
