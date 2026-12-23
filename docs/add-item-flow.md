@@ -133,8 +133,10 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   photo only if it has none. A failed save keeps the screen, the text and the
   error.
 - Two doors: Add My Exact Models (one item made in that visit) and the phone
-  item page's **+ Add the brand and model** under the title, shown only for
-  appliances, systems and electronics (`asksForModel`) while both are empty.
+  item page's **Add the brand and model** row in its setup checklist (layout
+  A, below; it was a "+ Add the brand and model" link under the title until
+  2026-12-22), shown only for appliances, systems and electronics
+  (`asksForModel`) while both are empty.
 
 ## Screen 2 — Identify it (appliance lane)
 
@@ -381,6 +383,52 @@ page watches it.
   instead of reading it again. — HH-161 (the item page's half of Package C)
 
 ## The item page — where the value arrives
+
+### The phone page's layout — A (owner, 2026-12-22)
+
+Sonia (usability test, 2026-12-14) on the dishwasher page: "there's just a lot,
+lot going on". The owner asked for a layout that shows what to focus on, what
+makes Homehub more useful, and what is optional, picked **A** from three
+(mocks: project files `dishwasher-page/2-layouts-*.png`, built against
+`dishwasher-page/build/build-vs-mock-*.png`). `RefinedItemDetail`, phone only;
+desktop (`DesktopItemDetail`) is unchanged.
+
+- **Order:** name, room and kind chips; the hand-off card when a read waits;
+  **Start here** (Upkeep, labelled "Upkeep" once the item has a task); **Make
+  Homehub more useful · N of M**; **When you need it**; then the reference
+  half (`recordsSlot`: specs, knowledge, Manuals & References, history,
+  Delete) as before.
+- **Start here, no tasks, typical care known:** the typical care rows alone
+  (`CareBlock manualDoorElsewhere`, `SuggestedRow variant="lead"`): "Suggested ·
+  most {kind} need it", the title, cadence and minutes, a filled **Add to my
+  tasks** and a text **Don't add**. No "No upkeep yet" headline, no sentence,
+  no Add the Manual in the card. **Supersedes**, on the phone, before-friends
+  mock 2's "No upkeep yet" card with **Add the Manual** as its one filled
+  button (the desktop keeps it). Every other no-upkeep case keeps its card
+  but never a second manual door.
+- **Make Homehub more useful · N of M** (`ItemSetupChecklist`, `setupSteps`):
+  rows for what is left, each saying what it gets you: **Add the brand and
+  model** "So we can find its manual" (things with model numbers, while both
+  are empty; `/items/:id/model`); **Add the manual** "Gets this model's exact
+  upkeep" (opens the page's one add-manual dialog; gone once a manual is on
+  the item, being read or waiting for its review); **Add a photo** "Know it at
+  a glance" (the photo picker). N of M counts done of the ones that apply.
+  Nothing left: not rendered. This row is now the phone's ONE add-manual door
+  in Upkeep's place (HH-159's "one door" holds).
+- **The photo:** with none, no camera tile beside the name (Sonia: "I almost
+  don't recognize seeing the camera button"); the checklist row is the door. A
+  photo that exists stays beside the name, as HH-136 drew it. **Supersedes**
+  HH-136's empty 44px camera tile on the phone.
+- **When you need it:** **Ask about your {kind}** (Ask about this item when the
+  kind is unknown) opens `/chat?item=`; under it, `askHint` only once a manual
+  is on the page (reading, waiting for review, or read), never the no-manual
+  "Works best once the manual is added." **Supersedes** "Have a question or a
+  problem?" (Sonia read it as app support) on the phone. **Notes** and
+  **Details and warranty** open in place (`aria-expanded`), closed by default;
+  Details opens itself when a product-page lookup is waiting on her.
+- Pinned by `RefinedItemDetail.layoutA.test.tsx`, `CareBlock.noManual.test.tsx`
+  (manualDoorElsewhere) and `designContracts.test.ts` (one door, no
+  contradiction).
 
 ### What the background lookup may do here — round 18
 
@@ -771,6 +819,14 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
   from an offer is reported against what the MANUAL said.
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
+
+### Superseded by layout A (owner, 2026-12-22), phone only
+
+| Rule | Why it no longer applies |
+|---|---|
+| Before-friends mock 2: Add the Manual is the no-upkeep card's one filled button | The setup checklist's Add the manual row is the phone's one manual door; the card shows the typical care alone, with its Add filled. |
+| HH-136: the empty photo is a 44px camera tile beside the name | Sonia nearly missed it. Add a photo is a checklist row; a photo that exists still sits beside the name. |
+| HH-91 / round 9: "Have a question or a problem?" with its precondition line | Read as app support. "Ask about your {kind}" in When you need it; the precondition line shows only once a manual is on the page. |
 
 ### Superseded by before-friends mock 2 (owner, 2026-11-24)
 

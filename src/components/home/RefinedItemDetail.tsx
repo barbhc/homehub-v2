@@ -2,12 +2,11 @@ import { useMemo, useState } from "react"
 import { InlineError } from "@/components/layout/LoadStates"
 import { NotesSection } from "@/components/notes/NotesSection"
 import { itemSubtitle } from "@/lib/itemSubtitle"
-import { asksForModel, itemModelPath } from "@/lib/itemModel"
 import { Link } from "react-router-dom"
 import {
   ChevronLeftIcon, ChevronRightIcon, MapPinIcon, ShieldCheckIcon,
-  MegaphoneIcon, MessageCircleQuestionIcon, TagIcon,
-  WindIcon, RefrigeratorIcon, FlameIcon, WashingMachineIcon, UtensilsIcon, PackageIcon, PencilIcon, PlusIcon, SparklesIcon, type LucideIcon } from "lucide-react"
+  MegaphoneIcon, MessageCircleQuestionIcon, TagIcon, FileTextIcon, ListIcon,
+  WindIcon, RefrigeratorIcon, FlameIcon, WashingMachineIcon, UtensilsIcon, PackageIcon, PencilIcon, SparklesIcon, type LucideIcon } from "lucide-react"
 import type { ItemUnit, Room, KnowledgeChunk } from "@/integrations/types"
 import type { TaskTemplateWithSchedule } from "@/modules/care"
 import { dens } from "@/lib/redesign/tokens"
@@ -20,6 +19,7 @@ import { composeItemName } from "@/lib/itemName"
 import { fmtMoney } from "@/lib/itemMoney"
 import { WarrantyPanel } from "@/components/item-care/WarrantyPanel"
 import { ItemPhoto } from "./ItemPhoto"
+import { ItemSetupChecklist } from "./ItemSetupChecklist"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", BG = "var(--hh-bg)"
 
@@ -55,14 +55,44 @@ function Pill({ children, active }: { children: React.ReactNode; active?: boolea
  * thirteen cards with no hierarchy, so nothing told you where "what do I do" ended
  * and "what is this thing" began.
  */
-function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+function Eyebrow({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <span className="text-[1.0625rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>{children}</span>
-      <span className="h-px flex-1" style={{ background: "var(--hh-line)" }} />
+    <div className="flex min-h-6 items-center gap-2.5">
+      <h2 className="flex-1 text-[0.75rem] font-bold uppercase tracking-[0.6px]" style={{ color: TEAL }}>{children}</h2>
       {action}
     </div>
   )
+}
+
+function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: "var(--hh-teal-wash)", color: "var(--hh-slate)" }}>
+      <Icon className="size-[17px]" aria-hidden="true" />
+    </span>
+  )
+}
+
+/** A "When you need it" row that opens its section in place. */
+function Disclosure({ icon, title, testId, defaultOpen = false, children }: { icon: LucideIcon; title: string; testId: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const id = `${testId}-body`
+  return (
+    <div style={{ borderColor: "var(--hh-line)" }}>
+      <button type="button" aria-expanded={open} aria-controls={id} data-testid={testId} onClick={() => setOpen((o) => !o)}
+        className="flex min-h-14 w-full items-center gap-3 py-2.5 text-left">
+        <RowIcon icon={icon} />
+        <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold" style={{ color: INK }}>{title}</span>
+        <ChevronRightIcon className={`size-[18px] shrink-0 transition-transform ${open ? "rotate-90" : ""}`} style={{ color: SUB }} aria-hidden="true" />
+      </button>
+      {open && <div id={id} className="flex flex-col gap-3 pb-4">{children}</div>}
+    </div>
+  )
+}
+
+/** "Ask about your dishwasher": the kind, in lower case, when we know it. */
+function askTitle(item: ItemUnit): string {
+  const kind = categoryLabel(item)
+  return kind ? `Ask about your ${kind.toLowerCase()}` : "Ask about this item"
 }
 
 function KV({ k, v, mono, last }: { k: string; v: string; mono?: boolean; last?: boolean }) {
@@ -270,15 +300,20 @@ export function RefinedItemDetail({
                 <h1 className="text-[1.625rem] font-extrabold tracking-[-0.5px]" style={{ color: INK }}>{item.display_name}</h1>
               )}
             </div>
-            <ItemPhoto
-              item={item}
-              homeId={homeId}
-              Glyph={Glyph}
-              onItemUpdate={onItemUpdate}
-              emptyVariant="icon"
-              className="size-11 shrink-0 rounded-xl"
-              glyphClassName="size-5"
-            />
+            {/* Layout A (owner, 2026-12-22): with no photo, "Add a photo" is a
+                row in the setup checklist below; Sonia nearly missed the
+                dashed camera tile. A photo that exists stays here as content. */}
+            {item.photo_storage_ref && (
+              <ItemPhoto
+                item={item}
+                homeId={homeId}
+                Glyph={Glyph}
+                onItemUpdate={onItemUpdate}
+                emptyVariant="icon"
+                className="size-11 shrink-0 rounded-xl"
+                glyphClassName="size-5"
+              />
+            )}
           </div>
           {/* HH-86: only when it adds something — since #139 composes blank
               names as "Brand Model", the old unconditional line was the same
@@ -286,20 +321,8 @@ export function RefinedItemDetail({
           {itemSubtitle(item.display_name, item.brand, item.model) && (
             <div className="mt-1 text-[0.9375rem]" style={{ color: SUB }}>{itemSubtitle(item.display_name, item.brand, item.model)}</div>
           )}
-          {/* A phone had no way to give an existing item its brand and model
-              (Sonia, 2026-12-14). Only for things with model numbers, and
-              only until one is set — the subtitle above then shows it. */}
-          {asksForModel(item) && (
-            <Link
-              to={itemModelPath(item.item_unit_id)}
-              data-testid="add-brand-model"
-              className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[0.9375rem] font-semibold"
-              style={{ color: TEAL }}
-            >
-              <PlusIcon className="size-4" aria-hidden />
-              Add the brand and model
-            </Link>
-          )}
+          {/* Brand and model: the first row of the setup checklist below
+              (layout A), not a link under the name. */}
           {(roomSuggestion || nameSuggestion) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <span className="text-[0.75rem]" style={{ color: SUB }}>Suggested</span>
@@ -404,7 +427,7 @@ export function RefinedItemDetail({
             way a person phrases it. It used to be a link called "Fix a problem"
             at the very bottom, below every reference section, which is the last
             place someone with a broken appliance will look. */}
-        <SectionLabel action={reviewAction}>Upkeep</SectionLabel>
+        <Eyebrow action={reviewAction}>{tasks.length === 0 ? "Start here" : "Upkeep"}</Eyebrow>
         <CareBlock
           item={item}
           homeId={homeId}
@@ -422,90 +445,96 @@ export function RefinedItemDetail({
           m
         onTaskAdded={onTaskAdded}
               onEditTask={onEditTask}
+          manualDoorElsewhere
         />
 
-        {/* HH-91 / round-9 redesign: Ask sits BELOW the upkeep it answers
-            about. Its own subtitle admits the dependency; before a manual
-            exists it says so plainly instead of promising, and drops the teal
-            invitation styling. It is NOT faded: at 0.8 opacity its teal title
-            measured 4.12:1 (light) and 4.49:1 (dark) on the surface, under
-            the 4.5:1 floor (a11y scan of the no-manual card, before-friends PR C). */}
-        <Link
-          to={`/chat?item=${item.item_unit_id}`}
-          className="mt-4 flex items-center gap-3 rounded-2xl border px-3.5 py-3"
-          style={manualState.hasManual
-            ? { background: "var(--hh-teal-wash)", borderColor: "color-mix(in srgb, var(--hh-teal) 22%, transparent)" }
-            : { background: "var(--hh-surface)", borderColor: "var(--hh-line)" }}
-        >
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: "var(--hh-surface)" }}>
-            <MessageCircleQuestionIcon className="size-[18px]" style={{ color: TEAL }} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[0.875rem] font-bold tracking-[-0.2px]" style={{ color: TEAL }}>Have a question or a problem?</span>
-            <span className="block text-[0.75rem]" style={{ color: SUB }}>
-              {/* HH-141: the third state reaches here too. "Works best once the
-                manual is added" sat two cards under one saying we had finished
-                reading it — and, until HH-161, under a manual being read. Answers
-                come from the chunks the SAVE writes, so each state is honest
-                about what unlocks it. One wording, shared with desktop. */}
-              {askHint(manualState)}
-            </span>
-          </span>
-          <ChevronRightIcon className="size-[18px] shrink-0" style={{ color: TEAL, opacity: 0.6 }} />
-        </Link>
+        {/* "Make Homehub more useful · N of M" (layout A, owner 2026-12-22):
+            brand and model, the manual and a photo, each saying what it gets
+            you. Only what is left; gone once everything is done. */}
+        <ItemSetupChecklist
+          item={item}
+          homeId={homeId}
+          Glyph={Glyph}
+          onItemUpdate={onItemUpdate}
+          manualAdded={manualState.hasManual || !!manualState.reading || manualState.awaitingReview}
+          onAddManual={onAddManual}
+        />
 
+        {/* "When you need it": Ask, Notes, Details and warranty as quiet rows.
+            Sonia read "Have a question or a problem?" as app support, and the
+            four note prompts up front as "too much for me to do right now".
+            Notes and details open in place, so nothing moved off the page. */}
+        <section aria-labelledby="need-it-title" data-testid="item-need-it" className="flex flex-col">
+          <h2 id="need-it-title" className="text-[0.75rem] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--hh-slate)" }}>When you need it</h2>
+          <div className="mt-2.5 flex flex-col divide-y rounded-2xl px-4" style={{ background: "var(--hh-surface)", borderColor: "var(--hh-line)" }}>
+            <Link to={`/chat?item=${item.item_unit_id}`} className="flex min-h-14 items-center gap-3 py-2.5" style={{ borderColor: "var(--hh-line)" }}>
+              <RowIcon icon={MessageCircleQuestionIcon} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.9375rem] font-semibold" style={{ color: INK }}>{askTitle(item)}</span>
+                {/* HH-141 / HH-161: once a manual is on the page, its state is
+                    said here too, so Ask never contradicts Upkeep. With no
+                    manual, nothing: "Works best once the manual is added" read
+                    as a nag (Sonia, 2026-12-14), and Add the manual is a row of
+                    the checklist above. */}
+                {(manualState.hasManual || manualState.reading || manualState.awaitingReview) && (
+                  <span className="block text-[0.8125rem] leading-snug" style={{ color: SUB }}>{askHint(manualState)}</span>
+                )}
+              </span>
+              <ChevronRightIcon className="size-[18px] shrink-0" style={{ color: SUB }} aria-hidden="true" />
+            </Link>
+            <Disclosure icon={FileTextIcon} title="Notes" testId="need-it-notes">
+              <NotesSection homeId={homeId} item={item} onItemUpdate={onItemUpdate} />
+            </Disclosure>
+            {/* Open when a product-page lookup found something to accept or hide:
+                that is waiting on her, so it is not tucked away. */}
+            <Disclosure icon={ListIcon} title="Details and warranty" testId="need-it-details" defaultOpen={suggestions.length > 0}>
+              {onEditDetails && (
+                <div className="flex justify-end">
+                  <button type="button" onClick={onEditDetails}
+                    className="hit-44 shrink-0 rounded-full border px-3 py-1 text-[0.78125rem] font-bold"
+                    style={{ borderColor: "var(--hh-line2)", color: TEAL }}>
+                    {shownFields.length > 0 ? "Edit" : "Add"}
+                  </button>
+                </div>
+              )}
+              {shownFields.length > 0 || suggestions.length > 0 ? (
+                <div className="rounded-2xl px-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
+                  {shownFields.map(([k, v, mono], i) => (
+                    <KV key={k} k={k} v={v} mono={mono} last={suggestions.length === 0 && i === shownFields.length - 1} />
+                  ))}
+                  {suggestions.map((sug, i) => (
+                    <SuggestionKV key={sug.key} k={sug.label} v={String(sug.value)}
+                      onAdd={() => void acceptSuggestion(sug)} last={i === suggestions.length - 1} />
+                  ))}
+                </div>
+              ) : onEditDetails && (
+                // Empty used to render nothing at all — a heading with a void under
+                // it, and no hint that any of this could be filled in.
+                <button type="button" onClick={onEditDetails}
+                  className="rounded-2xl px-4 py-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
+                  style={{ background: "var(--hh-surface)" }}>
+                  <span className="block text-[0.84375rem] font-semibold" style={{ color: INK }}>Nothing recorded yet</span>
+                  <span className="block text-[0.75rem]" style={{ color: SUB }}>
+                    Serial, purchase date, price, warranty — add what you have.
+                  </span>
+                </button>
+              )}
 
+              {suggestions.length > 0 && (
+                <p className="px-1 text-[0.75rem] leading-relaxed" style={{ color: SUB }}>
+                  <SparklesIcon className="mr-1 inline size-3.5 align-[-2px]" style={{ color: TEAL }} aria-hidden />
+                  We found these on a product page, not in your manual.{" "}
+                  <button type="button" onClick={() => void hideSuggestions()} className="hit-44 underline underline-offset-2">
+                    Hide them
+                  </button>
+                </p>
+              )}
+              {lookupError && <InlineError className="px-1">{lookupError}</InlineError>}
 
-        {/* HH-96: one way in for the whole section, not an "Add" on every empty
-            row. A column of open fields for a serial number nobody means to
-            type reads as a page that is never finished — the owner's call. */}
-        {/* Notes — what you'd otherwise have to remember about this item
-            (design/spares-and-notes.md §2). Reference half of the page, first. */}
-        <NotesSection homeId={homeId} item={item} onItemUpdate={onItemUpdate} />
-
-        <SectionLabel action={onEditDetails ? (
-          <button type="button" onClick={onEditDetails}
-            className="hit-44 shrink-0 rounded-full border px-3 py-1 text-[0.78125rem] font-bold"
-            style={{ borderColor: "var(--hh-line2)", color: TEAL }}>
-            {shownFields.length > 0 ? "Edit" : "Add"}
-          </button>
-        ) : undefined}>Details &amp; records</SectionLabel>
-        {shownFields.length > 0 || suggestions.length > 0 ? (
-          <div className="rounded-2xl px-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]" style={{ background: "var(--hh-surface)" }}>
-            {shownFields.map(([k, v, mono], i) => (
-              <KV key={k} k={k} v={v} mono={mono} last={suggestions.length === 0 && i === shownFields.length - 1} />
-            ))}
-            {suggestions.map((sug, i) => (
-              <SuggestionKV key={sug.key} k={sug.label} v={String(sug.value)}
-                onAdd={() => void acceptSuggestion(sug)} last={i === suggestions.length - 1} />
-            ))}
+              <WarrantyPanel item={item} homeId={homeId} onEdit={onEditDetails} onItemUpdate={onItemUpdate} m />
+            </Disclosure>
           </div>
-        ) : onEditDetails && (
-          // Empty used to render nothing at all — a heading with a void under
-          // it, and no hint that any of this could be filled in.
-          <button type="button" onClick={onEditDetails}
-            className="rounded-2xl px-4 py-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
-            style={{ background: "var(--hh-surface)" }}>
-            <span className="block text-[0.84375rem] font-semibold" style={{ color: INK }}>Nothing recorded yet</span>
-            <span className="block text-[0.75rem]" style={{ color: SUB }}>
-              Serial, purchase date, price, warranty — add what you have.
-            </span>
-          </button>
-        )}
-
-        {suggestions.length > 0 && (
-          <p className="px-1 text-[0.75rem] leading-relaxed" style={{ color: SUB }}>
-            <SparklesIcon className="mr-1 inline size-3.5 align-[-2px]" style={{ color: TEAL }} aria-hidden />
-            We found these on a product page, not in your manual.{" "}
-            <button type="button" onClick={() => void hideSuggestions()} className="hit-44 underline underline-offset-2">
-              Hide them
-            </button>
-          </p>
-        )}
-        {lookupError && <InlineError className="px-1">{lookupError}</InlineError>}
-
-        {/* Warranty — status-first; self-hides when nothing is tracked */}
-        <WarrantyPanel item={item} homeId={homeId} onEdit={onEditDetails} onItemUpdate={onItemUpdate} m />
+        </section>
 
         {recordsSlot}
       </div>

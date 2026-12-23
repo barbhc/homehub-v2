@@ -8,6 +8,14 @@ import { test, expect } from "@playwright/test"
  */
 const visible = { visible: true } as const
 
+/** Layout A (owner, 2026-12-22): on the phone, an item's notes sit under
+ *  "When you need it" behind a closed Notes row; open it after every load. */
+async function openItemNotes(page: import("@playwright/test").Page) {
+  const row = page.getByTestId("need-it-notes").filter(visible).first()
+  await expect(row).toBeVisible({ timeout: 20_000 })
+  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click()
+}
+
 test.describe("emulator e2e — notes", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -63,6 +71,7 @@ test.describe("emulator e2e — notes", () => {
 
   test("an item note: added, edited and deleted on the item page, each surviving a reload", async ({ page }) => {
     await page.goto("/items/furnace")
+    await openItemNotes(page)
     const section = page.getByTestId("item-notes").filter(visible).first()
     await expect(section).toBeVisible({ timeout: 20_000 })
 
@@ -77,6 +86,7 @@ test.describe("emulator e2e — notes", () => {
 
     await page.waitForTimeout(1000)
     await page.reload()
+    await openItemNotes(page)
     const rowAgain = page.getByTestId("item-notes").filter(visible).first().getByTestId("note-row").filter({ hasText: "lifts straight off" })
     await expect(rowAgain).toBeVisible({ timeout: 15_000 })
 
@@ -94,6 +104,7 @@ test.describe("emulator e2e — notes", () => {
     await expect(page.getByTestId("item-notes").filter(visible).first().getByTestId("note-row").filter({ hasText: "no tools" })).toHaveCount(0)
     await page.waitForTimeout(1000)
     await page.reload()
+    await openItemNotes(page)
     await expect(page.getByTestId("item-notes").filter(visible).first()).toContainText("Nothing noted yet", { timeout: 15_000 })
   })
 })
