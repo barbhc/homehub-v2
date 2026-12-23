@@ -96,6 +96,29 @@ time that still shows what's coming. Mock: project files `in-a-pinch-wording/`
   house note headed with the step's label ("Water shutoff: …"), so it matches
   exactly as before. A failed save keeps the sheet, the text and the error.
 
+## No tour, one tip; no notifications card (owner, 2026-12-22)
+
+Supersedes the five-step feature tour (`useFeatureTour`, `tourSteps.ts`) and
+Home's "Turn on notifications" card (`PushOptInNudge`). Sonia (2026-12-14) lost
+her first item, came back to Home, and the tour started: each step moved her to
+another page and its last button left her on the add screen ("I'm back on items
+because I closed the onboarding"). Then Home asked about notifications before the
+app had done anything for her ("It's a really big screen. I'm gonna ignore it.").
+Mock: project files `tour-timing/` (`1-light.png`, `1-dark.png`, `requirements.md`).
+
+- One tip above the phone tab bar, pointing at Tasks: **"Tasks, Items and Ask are
+  down here."** "Everything on your list is in Tasks; what you own is in Items."
+  and **Got it** (`NavTip`, `lib/navTip.ts`). No dimming, no navigation, never the
+  add screen.
+- Once per account: Got it or any tab tap stores `tour_completed` (the old tour's
+  flag, so anyone who saw the tour is not shown the tip). It waits for the same
+  quiet moment the tour did: on `/home`, no dialog open, nothing marked
+  `data-tour-halt`. With no phone tab bar (desktop, iPhone Duo's side column) it
+  is not rendered; the labelled nav is already in view.
+- Home asks nothing about notifications. The one ask is `useReminderAsk`'s, right
+  after a Mark done, showing the real reminder and its date; Settings keeps the
+  switch.
+
 ## Done means
 
 - Mobile and desktop Home show the sections in this order, each hiding as above.
