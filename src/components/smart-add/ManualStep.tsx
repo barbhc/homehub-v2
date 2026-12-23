@@ -58,6 +58,9 @@ type ManualStepProps = {
   model?: string
   onConfirm: (choices: ManualSourceChoice[]) => void
   onSkip?: () => void
+  /** The skip button's words; "I'll add it later" unless a flow names what
+   *  comes next (the exact-models step-through: "Skip the manual · next: …"). */
+  skipLabel?: string
   /** HH-130: the manual step had no way back, so checking the model you just
    *  typed meant leaving and losing the step. */
   onBack?: () => void
@@ -125,6 +128,7 @@ function readableSize(bytes: number): string {
 export function ManualStep({
   onConfirm,
   onSkip,
+  skipLabel,
   onBack,
   isSaving,
   savingMessage,
@@ -645,7 +649,7 @@ export function ManualStep({
         )}
         {onSkip && (
           <Button variant="ghost" onClick={onSkip} disabled={isSaving} className="w-full">
-            I&apos;ll add it later
+            {skipLabel ?? "I'll add it later"}
           </Button>
         )}
         {onBack && (

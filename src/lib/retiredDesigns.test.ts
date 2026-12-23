@@ -310,7 +310,11 @@ describe("the manual step is one component, not two that drift", () => {
     // complete link was skipped or deferred. It now ends when the press does
     // ("a press that ends WITHOUT a click", ManualStep.test.tsx). Same layout,
     // same copy, the same one component behind both doors.
+    //
+    // 2026-12-23: a third door, the exact-models step-through (ItemModelsPage),
+    // renders the same component with only its skip button's words named.
     expect(doors).toEqual([
+      "src/pages/ItemModelsPage.tsx",
       "src/pages/SmartAddItem.tsx",
       "src/pages/item-detail/ManualSection.tsx",
     ])
