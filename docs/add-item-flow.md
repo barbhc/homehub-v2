@@ -210,7 +210,26 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   it finds waits on the item page. SUPERSEDES the per-keystroke lookup and both
   of its cards; HH-114's suggestions-never-auto-applied rule moves to the item
   page below, and HH-138's vocabulary rule retires with the card it governed.
-  — owner, 2026-08-27 (round 18)
+  — owner, 2026-08-27 (round 18). AMENDED 2026-12-23 (item 8, below): ONE
+  lookup may run after a label scan, for the kind only. Typing still never
+  triggers it, and it shows no card.
+- **A read says what it read** (item 8, owner approved 2026-12-23; Sonia,
+  2026-12-14: "It's extracted something. I haven't confirmed that this is it...
+  it doesn't know what it is"). A successful scan shows a tinted box with the
+  photo, **"We read your label"** / "Check the brand and model match it.",
+  Retake and From library. A part-read says "We read part of your label" and
+  names what is missing. Each field the scan filled says **"✓ From your
+  label"** until it is edited. SUPERSEDES the 12px "Got the brand and model from
+  your photo." line (and "Re-snap photo", now "Retake"). "Use this shot as the
+  item's photo" is unchanged. Mock: project files `label-reads-model/1-*.png`.
+- **The kind is suggested from the model** when the label doesn't name it.
+  After a scan that left "What is it?" blank, one `lookupProduct` on what was
+  read pre-picks the matching chip and says so: "Looks like an oven or range,
+  from its model number. Tap another if it isn't." Only a kind the chips show
+  (`kindFromLookup`); a miss, an answer after she changed brand or model, or a
+  kind she already picked changes nothing. Tapping any chip makes it hers. Not
+  on the existing-item screen (its kind is known). The lookup is cached per
+  brand and model, so the one after the item is created costs nothing more.
 
 - **"Save without a manual" saves the item and ends at its page.** A
   full-width outlined button under the Back / "Add the manual" row, with the
@@ -453,6 +472,25 @@ desktop (`DesktopItemDetail`) is unchanged.
 - Pinned by `RefinedItemDetail.layoutA.test.tsx`, `CareBlock.noManual.test.tsx`
   (manualDoorElsewhere) and `designContracts.test.ts` (one door, no
   contradiction).
+
+### A label photo on the item page (owner, 2026-12-23)
+
+- **A photo added to an item with no brand and no model is read**, in case it is
+  the label (Sonia, 2026-12-14: "I thought it was going to do something with
+  it. I guess it's just a record."). The photo saves first, as before. A read
+  with a brand AND a model (`labelOffer`; not a receipt) is **offered, never
+  applied** (HH-114): the checklist's brand-and-model row becomes "Your photo
+  is its label / ‹Brand Model› / Serial …" with **Save the model** and **It's
+  just a photo**, and "Either way, the photo stays on this page." A read that
+  finds nothing shows nothing. An item that already has a brand or model never
+  sends its photos to the reader.
+- **Save the model** writes brand, model and serial through `saveItemModel`
+  (the same write as `/items/:id/model`); the row becomes "Brand and model
+  saved / ‹Brand Model›, read from your photo", the manual row reads "Find the
+  ‹Brand Model› manual", and "Not this model? Change it" opens
+  `/items/:id/model`. The mock's "Looking for the … manual…" is not built:
+  nothing searches for the manual on its own, so the row says what a tap does.
+  Mock: project files `label-reads-model/1-*.png`.
 
 ### What the background lookup may do here — round 18
 

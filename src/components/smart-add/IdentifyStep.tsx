@@ -17,7 +17,7 @@
  */
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react"
 import { applyScannedIdentity, scannedFieldsChanged } from "@/lib/scanPrecedence"
-import { Camera, ChevronDown, ChevronRight, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
+import { Camera, Check, ChevronDown, ChevronRight, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
 import { InlineError, SectionCard } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -30,7 +30,7 @@ import { downscaleImage } from "@/lib/downscaleImage"
 import { track } from "@/lib/analytics"
 import { LabelPhotoTips } from "@/components/smart-add/LabelPhotoTips"
 import { AddLaneChooser } from "@/components/smart-add/AddLaneChooser"
-import { lookupBrandForModel } from "@/modules/inventory/services/productLookupService"
+import { lookupBrandForModel, lookupProduct } from "@/modules/inventory/services/productLookupService"
 import { BrandAutocomplete } from "@/components/smart-add/BrandAutocomplete"
 import {
   mapApplianceTypeIdToCategory,
@@ -43,7 +43,7 @@ import {
 import { useCurrentHome, getRooms } from "@/modules/home"
 import { cn } from "@/lib/utils"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
-import { missingToAdd, KIND_CHIPS, KIND_CATEGORY } from "./identifyData"
+import { missingToAdd, KIND_CHIPS, KIND_CATEGORY, kindFromLookup, kindSuggestionLine } from "./identifyData"
 
 
 export type IdentifyMode = "choice" | "appliance" | "simple"
@@ -155,6 +155,12 @@ export function IdentifyStep({
     { brand: false, model: false, serial: false, count: 0 },
   )
   const [ocrRawText, setOcrRawText] = useState<string | null>(null)
+  /** What the last scan put in brand and model. "From your label" shows under
+   *  a field only while it still holds that value, so an edit takes it away. */
+  const [scanned, setScanned] = useState<{ brand: string; model: string }>({ brand: "", model: "" })
+  /** The chip a lookup pre-picked after a scan (item 8): its line says so, and
+   *  tapping any chip makes it her pick, not ours. */
+  const [kindSuggested, setKindSuggested] = useState<string | null>(null)
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
   const [otherWaysOpen, setOtherWaysOpen] = useState(false)
   const [nameTouched, setNameTouched] = useState(false)
@@ -317,6 +323,8 @@ export function IdentifyStep({
     setOcrError(null)
     setOcrOutcome(null)
     setOcrRawText(null)
+    setScanned({ brand: "", model: "" })
+    setKindSuggested(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     const url = URL.createObjectURL(file)
     setLabelPreviewUrl(url)
@@ -443,6 +451,27 @@ export function IdentifyStep({
     if (!data.purchaseDate && next.purchaseDate) filled++
     if (data.purchasePrice == null && next.purchasePrice != null) filled++
     onDataChange(next)
+    setScanned({ brand: brandChanged ? next.brand : "", model: modelChanged ? next.model : "" })
+    // The label rarely says what the thing IS. One lookup on what it read
+    // suggests the kind (item 8): pre-picked, said out loud, one tap to change.
+    // Only a new item (an existing one's kind is known), only while nothing
+    // has picked a kind, and only if she hasn't changed brand or model since.
+    if (!existing && mode === "appliance" && next.itemCategory == null && next.brand.trim().length >= 2 && next.model.trim().length >= 2) {
+      void lookupProduct({ brand: next.brand, model: next.model })
+        .then((res) => {
+          if (requestId !== ocrRequestIdRef.current) return
+          const sub = kindFromLookup(res.data, mapOcrCategoryToTyped)
+          const cur = dataRef.current
+          if (!sub || cur.itemCategory != null || cur.brand !== next.brand || cur.model !== next.model) return
+          onDataChange({ ...cur, itemCategory: KIND_CATEGORY, subType: sub })
+          setKindSuggested(sub)
+          track("label_kind_suggested", { subType: sub })
+        })
+        .catch((e: unknown) => {
+          // No suggestion is the same as today: the chips stay blank for her to pick.
+          console.warn("[identify] kind lookup after a scan failed; no kind suggested:", e instanceof Error ? e.message : e)
+        })
+    }
     setOcrOutcome("success")
     setOcrFilled({ brand: brandChanged, model: modelChanged, serial: serialChanged, count: filled })
     track("label_ocr_succeeded", { filled, docType: r.docType ?? "unknown", engine: r.engine ?? null, ms })
@@ -545,6 +574,8 @@ export function IdentifyStep({
     setOcrError(null)
     setOcrOutcome(null)
     setOcrRawText(null)
+    setScanned({ brand: "", model: "" })
+    setKindSuggested(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     setLabelPreviewUrl(null)
     pendingLabelFileRef.current = null
@@ -598,6 +629,39 @@ export function IdentifyStep({
       <SectionCard className="p-5 sm:p-6 transition-all duration-200">
         {mode === "appliance" && labelPreviewUrl && (
           <div className="space-y-2">
+            {/* Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't
+                confirmed that this is it"). A read used to be one 12px grey
+                line. Now it is a box that says it read the label and asks her
+                to check it, and each field it filled says "From your label". */}
+            {!ocrLoading && ocrOutcome === "success" ? (
+              <div data-testid="scan-result" className="flex items-center gap-3 rounded-xl bg-[var(--hh-teal-wash)] px-3 py-3">
+                <img
+                  src={labelPreviewUrl}
+                  alt="Label preview"
+                  className="h-14 w-14 rounded-lg object-cover border border-border shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[0.9375rem] font-semibold text-foreground">
+                    {missingRequired.length ? "We read part of your label" : ocrFilled.count > 0 ? "We read your label" : "Photo read"}
+                  </p>
+                  <p className="text-sm leading-snug text-muted-foreground">
+                    {missingRequired.length
+                      ? scanSummary
+                      : ocrFilled.count > 0
+                        ? "Check the brand and model match it."
+                        : "Everything you'd typed was kept."}
+                  </p>
+                  <span className="flex items-center gap-4">
+                    <button type="button" onClick={handleSnapLabel} className="hit-44 text-sm font-semibold text-primary">
+                      Retake
+                    </button>
+                    <button type="button" onClick={handlePickFromLibrary} className="hit-44 text-sm font-semibold text-primary">
+                      From library
+                    </button>
+                  </span>
+                </div>
+              </div>
+            ) : (
             <div className="flex items-center gap-3">
               <img
                 src={labelPreviewUrl}
@@ -616,11 +680,7 @@ export function IdentifyStep({
               ) : (
                 <div className="flex-1 min-w-0">
                   <p className="text-xs text-muted-foreground">
-                    {ocrOutcome === "success"
-                      ? ocrFilled.count > 0
-                        ? scanSummary
-                        : "Photo read — everything you'd typed was kept."
-                      : ocrOutcome === "empty"
+                    {ocrOutcome === "empty"
                         ? "Couldn't read anything usable from that photo."
                         : ocrOutcome === "extract_failed"
                           ? "Our label reader is having trouble right now — not your photo. The text we could read is below."
@@ -647,6 +707,7 @@ export function IdentifyStep({
                 </div>
               )}
             </div>
+            )}
             {/* The label photo is NOT the item photo, and asking implied it
                 might be: "if the photo I take should always be a label, I would
                 never want that to be my photo used to identify the item." So
@@ -741,9 +802,11 @@ export function IdentifyStep({
                   required
                   invalid={missingRequired.includes("brand")}
                 />
-                {missingRequired.includes("brand") && (
+                {missingRequired.includes("brand") ? (
                   <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
-                )}
+                ) : scanned.brand && data.brand === scanned.brand ? (
+                  <FromYourLabel />
+                ) : null}
               </div>
               <div>
                 <label htmlFor="identify-model" className="text-sm font-medium text-foreground block mb-1.5">
@@ -768,6 +831,8 @@ export function IdentifyStep({
                 />
                 {missingRequired.includes("model") ? (
                   <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
+                ) : scanned.model && data.model === scanned.model ? (
+                  <FromYourLabel />
                 ) : (
                   <p className="text-xs text-muted-foreground mt-1">
                     Usually on a label inside the door or around the back
@@ -779,7 +844,10 @@ export function IdentifyStep({
               {!existing && (!data.itemCategory || (data.itemCategory === KIND_CATEGORY && KIND_CHIPS.some((k) => k.subType === data.subType))) && (
                 <div role="radiogroup" aria-labelledby="identify-kind-label" data-testid="identify-kind">
                   <p id="identify-kind-label" className="text-sm font-medium text-foreground">What is it?</p>
-                  <p className="mb-2 text-xs text-muted-foreground">Optional. Names it and finds its usual care.</p>
+                  <p className="mb-2 text-xs text-muted-foreground" data-testid="identify-kind-hint">
+                    {(kindSuggested && data.itemCategory === KIND_CATEGORY && data.subType === kindSuggested && kindSuggestionLine(kindSuggested))
+                      || "Optional. Names it and finds its usual care."}
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     {[...KIND_CHIPS, { subType: "", label: "Something else" }].map((k) => {
                       const on = k.subType ? data.itemCategory === KIND_CATEGORY && data.subType === k.subType : false
@@ -787,12 +855,14 @@ export function IdentifyStep({
                         <button key={k.label} type="button" role="radio" aria-checked={on}
                           onClick={() => {
                             const cur = dataRef.current
+                            setKindSuggested(null)
                             onDataChange(k.subType && !on
                               ? { ...cur, itemCategory: KIND_CATEGORY, subType: k.subType }
                               : { ...cur, itemCategory: null, subType: null })
                           }}
                           className={cn("min-h-11 rounded-full border px-3.5 text-sm font-medium transition-colors",
                             on ? "border-[var(--hh-teal)] bg-[var(--hh-teal-wash)] text-[var(--hh-teal)]" : "border-[var(--hh-line2)] bg-[var(--hh-surface)] text-foreground")}>
+                          {on && <Check className="mr-1 inline size-4 align-[-3px]" aria-hidden />}
                           {k.label}
                         </button>
                       )
@@ -1255,5 +1325,15 @@ export function IdentifyStep({
         </div>
       )}
     </div>
+  )
+}
+
+/** "✓ From your label" under a field the last scan filled (item 8). */
+function FromYourLabel() {
+  return (
+    <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-[var(--hh-teal)]">
+      <Check className="size-3.5" aria-hidden />
+      From your label
+    </p>
   )
 }

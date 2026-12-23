@@ -150,8 +150,18 @@ describe("the lane chooser", () => {
 })
 
 describe("the add screen no longer searches while you type", () => {
-  it("IdentifyStep does not call the lookup at all", () => {
-    expect(identify).not.toContain("lookupProduct")
+  // Item 8 (owner approved the mock, 2026-12-23): ONE lookup may run, after a
+  // label scan, to suggest the kind ("Looks like an oven or range, from its
+  // model number"). Typing still never triggers it, and it shows no card.
+  it("IdentifyStep calls the lookup only from the scan handler, never while typing", () => {
+    const calls = identify.split("lookupProduct(").length - 1
+    expect(calls).toBe(1)
+    const at = identify.indexOf("lookupProduct(")
+    const scanStart = identify.indexOf("const processImageFile")
+    const scanEnd = identify.indexOf("const handleSnapLabel")
+    expect(scanStart).toBeGreaterThan(-1)
+    expect(at).toBeGreaterThan(scanStart)
+    expect(at).toBeLessThan(scanEnd)
   })
   it("and renders neither of the old cards", () => {
     expect(identify).not.toContain("We found this item")
