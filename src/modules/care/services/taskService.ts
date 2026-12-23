@@ -487,11 +487,18 @@ export async function applyCadence(
     // re-runs this against the completed occurrence instead of writing it
     // back to "scheduled" (Codex review D5 — see runCadenceTransaction).
     const tplRef = doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`)
+    // Named before the transaction, so a re-run can tell its own work. A commit
+    // can land and still be answered with an error; Firestore then runs this
+    // again, and the occurrence it had just created read as one already open:
+    // the first list's alarm test moved from this Saturday to June.
+    const createId = doc(collection(db, `homes/${homeId}/taskInstances`)).id
     const refusal = await runCadenceTransaction(async (tx): Promise<string | null> => {
       const snap = await tx.get(tplRef)
       const tpl = snap.data()
       if (!tpl || tpl.deletedAt != null) return "Task not found"
       const facts = await cadenceFactsInTransaction(tx, homeId, taskTemplateId, tpl)
+      // The commit is all or nothing: its occurrence is there, so all of it is.
+      if (facts.open.some((o) => o.id === createId)) return null
       let plan = planFor(facts, { scheduleType, intervalDays, season })
       if (plan.kind === "needs-season") return SEASON_NEEDED
       if (opts.firstDue && plan.kind === "scheduled" && plan.create) {
@@ -512,7 +519,7 @@ export async function applyCadence(
         },
         { merge: true }
       )
-      await writeCadencePlan(tx, homeId, taskTemplateId, tpl, scheduleType, plan)
+      await writeCadencePlan(tx, homeId, taskTemplateId, tpl, scheduleType, plan, createId)
       return null
     })
     if (refusal) return { data: null, error: { message: refusal } }
