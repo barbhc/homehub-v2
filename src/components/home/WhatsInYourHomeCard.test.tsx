@@ -480,7 +480,7 @@ describe("Add My Exact Models", () => {
     expect(target()).toBe("/inventory/add?lane=appliance")
   })
 
-  it("after making one item: that item's page", async () => {
+  it("after making one item: that item's brand-and-model screen (Sonia, 2026-12-14)", async () => {
     renderCard()
     await loaded()
     tap("Dishwasher")
@@ -490,7 +490,7 @@ describe("Add My Exact Models", () => {
     await screen.findByText("Added")
     tap("Edit what you have")
     tap("Add My Exact Models")
-    expect(target()).toBe("/items/item-1")
+    expect(target()).toBe("/items/item-1/model")
   })
 })
 

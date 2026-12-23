@@ -193,12 +193,13 @@ export const KIND_SUBTYPE: Partial<Record<CareKind, string>> = {
 
 /**
  * Where "Add My Exact Models" goes (before-friends B2 and B4). An item made in
- * this visit is where its brand, model and manual go: one → its page, several
- * → Items. Otherwise the add screen's appliance lane, with the kind pre-picked
+ * this visit is where its brand, model and manual go: one → its brand-and-model
+ * screen (`/items/:id/model`; Sonia's test 2026-12-14 — its page had no way to
+ * enter either on a phone), several → Items. Otherwise the add screen's appliance lane, with the kind pre-picked
  * when exactly one appliance is ticked and the add screen has a chip for it.
  */
 export function exactModelsTarget(createdItemIds: string[], tickedKinds: CareKind[]): string {
-  if (createdItemIds.length === 1) return `/items/${createdItemIds[0]}`
+  if (createdItemIds.length === 1) return `/items/${createdItemIds[0]}/model`
   if (createdItemIds.length > 1) return "/inventory"
   const sub = tickedKinds.length === 1 ? KIND_SUBTYPE[tickedKinds[0]] : undefined
   return `/inventory/add?lane=appliance${sub ? `&kind=${sub}` : ""}`
