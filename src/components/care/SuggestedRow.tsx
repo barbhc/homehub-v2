@@ -38,7 +38,13 @@ export type SuggestedRowProps = {
    * and minutes, an outlined Add and a text Don't Add, inside a card whose one
    * filled button is Add the Manual.
    */
-  variant?: "band" | "card"
+  variant?: "band" | "card" | "lead"
+  /**
+   * "lead" only: the line above the title ("Suggested · most dishwashers need
+   * it"). The phone item page's "Start here" (layout A, owner 2026-12-22): the
+   * page's one task to act on, so its Add is the filled button.
+   */
+  leadLine?: string
 }
 
 export function SuggestedRow({ variant = "band", ...props }: SuggestedRowProps) {
@@ -46,6 +52,7 @@ export function SuggestedRow({ variant = "band", ...props }: SuggestedRowProps) 
   // renders for an item with no tasks, so one cannot reach the card. If one
   // ever does, it gets the band's row, which knows how to say what it is.
   if (variant === "card" && !props.suggestion.backstopFor) return <CardRow {...props} />
+  if (variant === "lead" && !props.suggestion.backstopFor) return <CardRow {...props} lead />
   return <BandRow {...props} />
 }
 
@@ -67,18 +74,19 @@ function useRowAction(onAdd: RowProps["onAdd"], onDismiss: RowProps["onDismiss"]
   return { busy, error, run }
 }
 
-function CardRow({ suggestion, onAdd, onDismiss }: RowProps) {
+function CardRow({ suggestion, onAdd, onDismiss, leadLine, lead = false }: RowProps & { lead?: boolean }) {
   const { entry } = suggestion
   const { busy, error, run } = useRowAction(onAdd, onDismiss)
   const meta = [entry.cadenceLabel, entry.pro ? "Call a pro" : `${entry.minutes} min`].join(" · ")
   return (
     <div
       data-testid="suggested-card-row"
-      className="flex flex-col gap-1 rounded-[14px] border px-4 pb-3 pt-3.5 text-left"
-      style={{ borderColor: "var(--hh-line)", background: "var(--hh-surface)" }}
+      className={lead ? "flex flex-col gap-1 rounded-2xl px-4 pb-4 pt-4 text-left" : "flex flex-col gap-1 rounded-[14px] border px-4 pb-3 pt-3.5 text-left"}
+      style={lead ? { background: "var(--hh-surface)" } : { borderColor: "var(--hh-line)", background: "var(--hh-surface)" }}
     >
-      <span className="text-[0.875rem] font-semibold tracking-[-0.2px]" style={{ color: INK }}>{entry.title}</span>
-      <span className="text-[0.75rem] leading-snug" style={{ color: SUB }}>{meta}</span>
+      {lead && leadLine && <span className="text-[0.8125rem] font-semibold" style={{ color: TEAL }}>{leadLine}</span>}
+      <span className={lead ? "text-[1.125rem] font-bold tracking-[-0.2px]" : "text-[0.875rem] font-semibold tracking-[-0.2px]"} style={{ color: INK }}>{entry.title}</span>
+      <span className={lead ? "text-[0.875rem] leading-snug" : "text-[0.75rem] leading-snug"} style={{ color: SUB }}>{meta}</span>
       {error && (
         <span role="alert" className="text-[0.75rem] font-medium" style={{ color: CLAY }}>{error}</span>
       )}
@@ -88,20 +96,22 @@ function CardRow({ suggestion, onAdd, onDismiss }: RowProps) {
           onClick={() => void run("add")}
           disabled={busy !== null}
           aria-label={`Add ${entry.title}`}
-          className="inline-flex min-h-11 min-w-16 items-center justify-center rounded-full border px-4 text-[0.8125rem] font-bold disabled:opacity-50"
-          style={{ borderColor: TEAL, color: TEAL, background: "var(--hh-surface)" }}
+          className={lead
+            ? "inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-[0.9375rem] font-bold disabled:opacity-50"
+            : "inline-flex min-h-11 min-w-16 items-center justify-center rounded-full border px-4 text-[0.8125rem] font-bold disabled:opacity-50"}
+          style={lead ? { background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" } : { borderColor: TEAL, color: TEAL, background: "var(--hh-surface)" }}
         >
-          {busy === "add" ? "Adding…" : "Add"}
+          {busy === "add" ? "Adding…" : lead ? "Add to my tasks" : "Add"}
         </button>
         <button
           type="button"
           onClick={() => void run("dismiss")}
           disabled={busy !== null}
           aria-label={`Don't add ${entry.title}`}
-          className="inline-flex min-h-11 items-center text-[0.8125rem] font-semibold disabled:opacity-50"
+          className={lead ? "inline-flex min-h-11 items-center text-[0.9375rem] font-semibold disabled:opacity-50" : "inline-flex min-h-11 items-center text-[0.8125rem] font-semibold disabled:opacity-50"}
           style={{ color: SUB }}
         >
-          {busy === "dismiss" ? "Removing…" : "Don't Add"}
+          {busy === "dismiss" ? "Removing…" : lead ? "Don't add" : "Don't Add"}
         </button>
       </div>
     </div>

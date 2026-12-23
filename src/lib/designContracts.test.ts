@@ -437,7 +437,8 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     // S1.1: nothing about the read renders above "‹ Items" — the rail comes
     // AFTER the back link and the Upkeep heading in the document.
     const back = screen.getByRole("button", { name: /Items/ })
-    const upkeep = screen.getByText("Upkeep")
+    // Layout A (2026-12-22): the phone labels an item with no tasks yet "Start here".
+    const upkeep = screen.getByText(/^(Upkeep|Start here)$/)
     expect(back.compareDocumentPosition(rails[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(upkeep.compareDocumentPosition(rails[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -472,7 +473,9 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
       // dialog per tree that display:none could not hide.
       expect(screen.getAllByRole("heading", { name: "Bosch Dishwasher", hidden: true })).toHaveLength(1)
       expect(screen.getAllByRole("button", { name: /Manuals & References/, hidden: true })).toHaveLength(1)
-      const doors = screen.getAllByRole("button", { name: "Add the Manual", hidden: true })
+      // Desktop's door is Upkeep's "Add the Manual"; the phone's is the setup
+      // checklist's "Add the manual" row (layout A, owner 2026-12-22). One each.
+      const doors = screen.getAllByRole("button", { name: /^Add the [Mm]anual\b/, hidden: true })
       expect(doors).toHaveLength(1)
       expect(allDialogs()).toHaveLength(0)
 
@@ -495,8 +498,10 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
       "never says 'No upkeep yet' (or offers Add the Manual) while the page says 'Reading the manual', " +
       "and 'Reading the manual' is said once", async () => {
     await renderItemPage(390)
-    expect(screen.getByText("No upkeep yet")).toBeInTheDocument()
+    // Layout A (2026-12-22): the phone's no-upkeep card is the typical care
+    // rows alone, and its manual door is the setup checklist's row.
     expect(screen.getByTestId("no-upkeep-card")).toBeInTheDocument()
+    expect(screen.getByTestId("setup-manual")).toBeInTheDocument()
 
     // The writes arrive the way Firestore delivers them: the new record reaches
     // the page's listener BEFORE the create call returns (latency
@@ -533,6 +538,7 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     expect(screen.queryByText("No upkeep yet")).toBeNull()
     expect(screen.queryByTestId("no-upkeep-card")).toBeNull()
     expect(screen.queryByRole("button", { name: "Add the Manual" })).toBeNull()
+    expect(screen.queryByTestId("setup-manual")).toBeNull()
     expect(screen.getAllByText("Reading the manual")).toHaveLength(1)
 
     // Then the worker's writes: queued, then reading with its page count.

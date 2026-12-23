@@ -72,9 +72,12 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
     test.afterEach(async () => { await clearItem(db, itemId) })
 
     test("no chips; Add Your Own Task opens the form with it picked; the saved task is on its page", async ({ page }) => {
+      const phone = label === "390"
       await page.goto(`/items/${itemId}`)
       const card = page.getByTestId("no-upkeep-card").filter(visible).first()
-      await expect(card).toContainText("No typical care for this yet. Add its manual, or add your own task.", { timeout: 20_000 })
+      // Layout A (owner, 2026-12-22): on the phone the setup checklist's row is
+      // the one manual door, so the card says only "add your own task".
+      await expect(card).toContainText(phone ? "No typical care for this yet. Add your own task." : "No typical care for this yet. Add its manual, or add your own task.", { timeout: 20_000 })
       await expect(card).toContainText("No upkeep yet")
       // Not rendered: the chips and their lines.
       await expect(page.getByRole("group", { name: "What is it?" })).toHaveCount(0)
@@ -82,18 +85,23 @@ for (const colorScheme of ["light", "dark"] as const) for (const { label, viewpo
       await expect(page.getByText(/We couldn't tell what this is/)).toHaveCount(0)
       const manual = card.getByRole("button", { name: "Add the Manual", exact: true })
       const own = card.getByRole("link", { name: "Add Your Own Task" })
-      await expect(manual).toBeVisible()
       await expect(own).toBeVisible()
-      // Stacked, the same width, each a 44pt target; the manual is the filled one.
-      const [mb, ob] = [await manual.boundingBox(), await own.boundingBox()]
-      expect(mb && ob).toBeTruthy()
-      expect(Math.abs(mb!.width - ob!.width)).toBeLessThanOrEqual(1)
-      expect(ob!.y).toBeGreaterThan(mb!.y)
-      expect(mb!.height).toBeGreaterThanOrEqual(44)
-      expect(ob!.height).toBeGreaterThanOrEqual(44)
-      const fills = await card.locator("button, a").evaluateAll((els) =>
-        els.filter((e) => (e.getAttribute("style") ?? "").includes("--hh-teal-fill")).map((e) => e.textContent))
-      expect(fills).toEqual(["Add the Manual"])
+      expect((await own.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      if (phone) {
+        await expect(manual).toHaveCount(0)
+        await expect(page.getByTestId("setup-manual").filter(visible)).toBeVisible()
+      } else {
+        await expect(manual).toBeVisible()
+        // Stacked, the same width, each a 44pt target; the manual is the filled one.
+        const [mb, ob] = [await manual.boundingBox(), await own.boundingBox()]
+        expect(mb && ob).toBeTruthy()
+        expect(Math.abs(mb!.width - ob!.width)).toBeLessThanOrEqual(1)
+        expect(ob!.y).toBeGreaterThan(mb!.y)
+        expect(mb!.height).toBeGreaterThanOrEqual(44)
+        const fills = await card.locator("button, a").evaluateAll((els) =>
+          els.filter((e) => (e.getAttribute("style") ?? "").includes("--hh-teal-fill")).map((e) => e.textContent))
+        expect(fills).toEqual(["Add the Manual"])
+      }
       await card.scrollIntoViewIfNeeded()
       await shoot(page, `item-${label}-${colorScheme}`)
 

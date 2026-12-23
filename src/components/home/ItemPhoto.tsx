@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from "react"
 import { mutate } from "swr"
 import { invalidateCachedStorageUrl } from "@/lib/storageUrlCache"
-import { CameraIcon, Loader2Icon, SearchIcon, type LucideIcon } from "lucide-react"
+import { CameraIcon, ChevronRightIcon, Loader2Icon, SearchIcon, type LucideIcon } from "lucide-react"
 import type { ItemUnit } from "@/integrations/types"
 import { useAuth } from "@/modules/auth"
 import { uploadItemPhoto } from "@/modules/inventory/services/storageService"
@@ -32,7 +32,7 @@ interface ItemPhotoProps {
    * The item page uses "cta": a 150px empty block at the top of the page reads as
    * a broken image rather than as something you're being asked to add.
    */
-  emptyVariant?: "tile" | "cta" | "icon"
+  emptyVariant?: "tile" | "cta" | "icon" | "row"
 }
 
 /**
@@ -143,6 +143,32 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
           )}
         </label>
         {error && <p role="alert" className="text-[0.75rem] font-medium" style={{ color: "var(--hh-clay)" }}>{error}</p>}
+      </>
+    )
+  }
+
+  // The item page's "Make Homehub more useful" checklist (owner's layout A,
+  // 2026-12-22): one row among its others. Only an invitation: once there is
+  // a photo, the thumb beside the name is where it lives, so the row is gone.
+  if (emptyVariant === "row") {
+    if (item.photo_storage_ref) return null
+    return (
+      <>
+        <label
+          className={cn("flex min-h-14 cursor-pointer items-center gap-3 py-2.5", className)}
+          data-testid="setup-photo"
+        >
+          <input type="file" accept="image/*" className="hidden" onChange={handlePhotoSelect} disabled={uploading} />
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
+            {uploading ? <Loader2Icon className="size-[17px] animate-spin" aria-hidden="true" /> : <CameraIcon className="size-[17px]" aria-hidden="true" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.9375rem] font-semibold" style={{ color: INK }}>{uploading ? "Uploading…" : "Add a photo"}</span>{" "}
+            <span className="block text-[0.8125rem] leading-snug" style={{ color: "var(--hh-sub)" }}>Know it at a glance</span>
+          </span>
+          <ChevronRightIcon className="size-[18px] shrink-0" style={{ color: "var(--hh-sub)" }} aria-hidden="true" />
+        </label>
+        {error && <p role="alert" className="pb-2 text-[0.75rem] font-medium" style={{ color: "var(--hh-clay)" }}>{error}</p>}
       </>
     )
   }

@@ -16,8 +16,12 @@ test.describe("emulator e2e — the item photo thumb", () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto("/items/dishwasher")
 
-    const add = page.getByLabel("Add a photo")
+    // Layout A (owner, 2026-12-22): with no photo, the door is the setup
+    // checklist's "Add a photo" row; the thumb beside the name appears once
+    // there is a photo.
+    const add = page.getByTestId("setup-photo")
     await expect(add).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId("item-photo-thumb")).toHaveCount(0)
     await add.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG_1X1 })
 
     // Both layouts are in the DOM (the desktop tile keeps its own "Replace

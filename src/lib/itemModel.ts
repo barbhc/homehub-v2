@@ -12,6 +12,11 @@ const HAS_MODELS: ReadonlySet<ItemCategory> = new Set<ItemCategory>([
   "major_appliance", "small_appliance", "system", "smart_home", "media",
 ])
 
+/** A kind of thing that has a model number to find its manual by. */
+export function takesModel(item: Pick<ItemUnit, "item_category">): boolean {
+  return !!item.item_category && HAS_MODELS.has(item.item_category)
+}
+
 export function asksForModel(item: Pick<ItemUnit, "brand" | "model" | "item_category">): boolean {
   if ((item.brand ?? "").trim() || (item.model ?? "").trim()) return false
   return !!item.item_category && HAS_MODELS.has(item.item_category)

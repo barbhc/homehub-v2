@@ -276,11 +276,12 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await expect(card).not.toContainText(name)
       await expect(card.getByRole("button", { name: "Review 6 upkeep tasks" })).toBeVisible()
       // …between the name block and Upkeep: below the name, above the upkeep
-      // it will fill (the phone's "Upkeep" heading; desktop's Tasks tab).
+      // it will fill (the phone's Upkeep / Start here heading; desktop's Tasks tab).
       const cardY = (await card.boundingBox())!.y
       expect(cardY).toBeGreaterThan((await page.getByRole("heading", { name, exact: true }).boundingBox())!.y)
       const upkeepStart = label === "390px"
-        ? page.getByText("Upkeep", { exact: true })
+        // Layout A (owner, 2026-12-22): the heading reads "Start here" until the item has a task.
+        ? page.getByText(/^(Upkeep|Start here)$/)
         : page.getByRole("button", { name: /^Tasks\b/ }).first()
       expect(cardY).toBeLessThan((await upkeepStart.boundingBox())!.y)
       // S2.2 — no reading line or rail anywhere.

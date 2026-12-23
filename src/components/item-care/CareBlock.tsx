@@ -771,9 +771,17 @@ export interface CareBlockProps {
   onTaskAdded?: () => void
   /** HH-157: "Edit" on a task row opens the item's Review tasks sheet. */
   onEditTask?: () => void
+  /**
+   * The phone item page lists "Add the manual" in its setup checklist (owner's
+   * layout A, 2026-12-22), so the no-upkeep card never offers a second manual
+   * door, and with typical care to offer it is those rows alone: no "No upkeep
+   * yet" headline, no sentence.
+   * Off by default: every other caller keeps the full card.
+   */
+  manualDoorElsewhere?: boolean
 }
 
-export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask }: CareBlockProps) {
+export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask, manualDoorElsewhere = false }: CareBlockProps) {
   // One partition, by the same rule the review wizard uses — and since round 18
   // that rule is the KIND of work, not its importance. The bands below are the
   // same four words the review shows, in the same order, because a task filed
@@ -1069,6 +1077,22 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
     // typical care she passed on keeps the earlier sentence (owner, Nov 25:
     // Don't Add stays as it is).
     const noTypicalCare = !hasManual && offered.length === 0 && !askKind && entriesForKind(kindOf(item)).length === 0
+    if (manualDoorElsewhere && offered.length > 0) {
+      return (
+        <div data-testid="no-upkeep-card" className="flex flex-col gap-2">
+          {offered.map((sug) => (
+            <SuggestedRow
+              key={sug.entry.key}
+              variant="lead"
+              leadLine={`Suggested · most ${kindLabel} need it`}
+              suggestion={sug}
+              onAdd={() => addSuggestion(sug.entry.key)}
+              onDismiss={() => dismissSuggestion(sug.entry.key)}
+            />
+          ))}
+        </div>
+      )
+    }
     return (
       <Card>
         <div data-testid="no-upkeep-card" className="flex flex-col items-center gap-3 px-4 py-7 text-center">
@@ -1086,7 +1110,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
                   // Only a "Brand Model" placeholder asks now, so the model is always there to name.
                   ? "We couldn't tell what this is from its model. Pick one to see its typical care."
                   : noTypicalCare
-                    ? "No typical care for this yet. Add its manual, or add your own task."
+                    ? (manualDoorElsewhere ? "No typical care for this yet. Add your own task." : "No typical care for this yet. Add its manual, or add your own task.")
                     : "The manual is where this item's schedule, warranty window and answers come from."}
           </p>
           {askKind && (
@@ -1109,7 +1133,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
               {pickError && (
                 <p role="alert" className="text-[0.75rem] font-medium" style={{ color: CLAY }}>{pickError}</p>
               )}
-              {onAddManual && <p className="text-[0.84375rem]" style={{ color: SUB }}>Or add the manual for the exact schedule.</p>}
+              {onAddManual && !manualDoorElsewhere && <p className="text-[0.84375rem]" style={{ color: SUB }}>Or add the manual for the exact schedule.</p>}
             </>
           )}
           {offered.length > 0 && (
@@ -1127,7 +1151,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
           )}
           {noTypicalCare && (
             <div className="flex w-full max-w-[280px] flex-col gap-2.5" data-testid="no-typical-care-actions">
-              {onAddManual && (
+              {onAddManual && !manualDoorElsewhere && (
                 <button
                   type="button"
                   onClick={onAddManual}
@@ -1147,7 +1171,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
               </Link>
             </div>
           )}
-          {!noTypicalCare && !hasManual && onAddManual && (
+          {!noTypicalCare && !hasManual && onAddManual && !manualDoorElsewhere && (
             // The card's ONE filled button (design/task-card.md, HH-109): each
             // task's Add above is outlined, Don't Add is text.
             <button

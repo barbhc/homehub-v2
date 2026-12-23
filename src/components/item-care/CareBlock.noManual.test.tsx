@@ -175,3 +175,33 @@ function entryKeyByTitle(title: string): string {
   }
   throw new Error(`no air purifier entry titled ${title}`)
 }
+
+describe("manualDoorElsewhere (the phone item page, layout A, owner 2026-12-22)", () => {
+  const renderLead = (item: ItemUnit) => render(
+    <MemoryRouter>
+      <CareBlock item={item} homeId="h1" tasks={[]} chunks={[]} hasManual={false} notificationsBlocked={false}
+        onAddManual={vi.fn()} manualDoorElsewhere />
+    </MemoryRouter>,
+  )
+
+  it("the typical care alone: the lead line, a filled Add to my tasks and Don't add; no headline, sentence or manual door", () => {
+    renderLead(named("Dishwasher"))
+    expect(rows()).toHaveLength(1)
+    const row = rows()[0]
+    expect(row).toHaveTextContent("Suggested · most dishwashers need it")
+    expect(within(row).getByRole("button", { name: "Add Clean the dishwasher filter" })).toHaveTextContent("Add to my tasks")
+    expect(within(row).getByRole("button", { name: "Don't add Clean the dishwasher filter" })).toHaveTextContent("Don't add")
+    // Not rendered: the checklist on the page carries the manual door.
+    expect(screen.queryByText("No upkeep yet")).toBeNull()
+    expect(screen.queryByText(/Here's what most dishwashers need/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add the Manual" })).toBeNull()
+  })
+
+  it("a kind with no typical care keeps its card, but never a second manual door", () => {
+    renderLead(named("Mystery widget"))
+    expect(rows()).toHaveLength(0)
+    expect(screen.getByTestId("no-upkeep-card")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Add the Manual" })).toBeNull()
+    expect(screen.queryByText(/Or add the manual/)).toBeNull()
+  })
+})
