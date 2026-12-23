@@ -128,4 +128,23 @@ test.describe("emulator e2e — the desktop Tasks tree matches the phone's", () 
     await expect(page.getByRole("tab", { name: "Cleaning", selected: true }).filter(visible)).toHaveCount(1)
     await expect(page.getByText("Start cleaning").filter(visible)).toBeVisible()
   })
+  test("desktop: a task page puts Mark done beside the task, not below it (B6)", async ({ page }) => {
+    const boxes = async () => {
+      const task = await page.getByRole("heading", { level: 1 }).filter(visible).boundingBox()
+      const done = await page.getByRole("button", { name: "Mark done" }).filter(visible).boundingBox()
+      return { task: task!, done: done! }
+    }
+    await page.setViewportSize({ width: 1440, height: 860 })
+    await page.goto("/tasks/inst-04-vacuum-refrigerator-coils")
+    await expect(page.getByRole("button", { name: "Mark done" }).filter(visible)).toHaveCount(1, { timeout: 20_000 })
+    const wide = await boxes()
+    expect(wide.done.x).toBeGreaterThan(wide.task.x + wide.task.width)
+    expect(wide.done.y).toBeLessThan(wide.task.y + wide.task.height)
+
+    // Below lg it is one column, with Mark done in the bar at the bottom.
+    await page.setViewportSize({ width: 951, height: 860 })
+    await expect(page.getByRole("button", { name: "Mark done" }).filter(visible)).toHaveCount(1)
+    const narrow = await boxes()
+    expect(narrow.done.y).toBeGreaterThan(narrow.task.y + narrow.task.height)
+  })
 })
