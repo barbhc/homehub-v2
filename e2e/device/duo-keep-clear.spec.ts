@@ -8,7 +8,6 @@ import { getFirestore, type DocumentData } from "firebase-admin/firestore"
 import { getStorage } from "firebase-admin/storage"
 import { PAGES, type Setup } from "./pages"
 import { TEST_EMAIL } from "../seed-config"
-import { tourSteps } from "../../src/lib/tourSteps"
 
 /**
  * The iPhone Duo keep-clear gate (docs/duo/iphone-duo-spec.md 2.5).
@@ -942,50 +941,29 @@ for (const setup of SETUPS) {
       })
     }
 
-    test(`${setup.name}: every step of the feature tour keeps clear`, async ({ page }) => {
+    // The five-step tour was replaced by one tip above the phone tab bar
+    // (Sonia's usability test; owner, 2026-12-22). Where there is a tab bar it
+    // must keep clear; with the side column there is no "down here", so none.
+    test(`${setup.name}: the first-visit tip keeps clear`, async ({ page }) => {
       const errors: string[] = []
       page.on("pageerror", (e) => errors.push(String(e).split("\n")[0]))
       await markNative(page)
       await presentAs(page, setup.insets)
       await setTourCompleted(false)
-      let judged = 0
       try {
         await gotoStable(page, "/home")
-        const popover = page.locator(".homehub-tour-popover")
-        for (let i = 0; i < tourSteps.length; i++) {
-          await expect(popover.getByText(`${i + 1} of ${tourSteps.length}`)).toBeVisible({ timeout: 20_000 })
-          // The step has arrived: its screen is shown and the popover and the
-          // stage have stopped moving, so what the overlay covers is the same
-          // on every run.
-          const route = tourSteps[i].route
-          if (route) await expect(page).toHaveURL(new RegExp(`${route}$`), { timeout: 20_000 })
-          // (The fixture fakes the clock, so no requestAnimationFrame here:
-          // the same rects on five reads 100ms apart.)
-          const rects = () =>
-            page.evaluate(() => {
-              const a = document.querySelector(".homehub-tour-popover")?.getBoundingClientRect()
-              const b = document.querySelector(".driver-active-element")?.getBoundingClientRect()
-              return JSON.stringify([a?.x, a?.y, a?.width, a?.height, b?.x, b?.y])
-            })
-          let last = ""
-          let same = 0
-          await expect
-            .poll(async () => {
-              const now = await rects()
-              same = now === last ? same + 1 : 0
-              last = now
-              return same
-            }, { timeout: 10_000, intervals: [100] })
-            .toBeGreaterThanOrEqual(4)
-          await judgeState(page, setup, { name: `tour step ${i + 1}`, open: async () => {}, mustShow: () => popover }, errors)
-          judged++
-          await popover.locator(".driver-popover-next-btn").click()
+        const tip = page.getByTestId("nav-tip")
+        if (setup.column) {
+          // Not rendered: the tip only anchors to the phone tab bar.
+          await expect(bottomBar(page)).toHaveCount(0)
+          await expect(tip).toHaveCount(0)
+          return
         }
-        await expect(popover).toHaveCount(0, { timeout: 10_000 })
+        await expect(tip).toBeVisible({ timeout: 20_000 })
+        await judgeState(page, setup, { name: "first-visit tip", open: async () => {}, mustShow: () => tip }, errors)
       } finally {
         await setTourCompleted(true)
       }
-      expect(judged, "every tour step was judged").toBe(tourSteps.length)
     })
 
     if (setup.column) test(`${setup.name}: the side column (R3, R5, R6${setup.pose === "open" ? ", O1" : ""})`, async ({ page }) => {

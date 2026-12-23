@@ -10,12 +10,9 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 
 // Repo-root relative, like the other static guards (tsc -b rejects __dirname here).
 const landing = readFileSync("src/pages/Landing.tsx", "utf8")
-const tour = readFileSync("src/lib/tourSteps.ts", "utf8")
 const beta = readFileSync("public/beta.html", "utf8")
 const ask = readFileSync("src/pages/ChatPage.tsx", "utf8")
 
-// tourSteps.ts splits long strings over lines with `" +\n "`; join them back.
-const joined = (src: string) => src.replace(/"\s*\+\s*\n\s*"/g, "")
 
 // Seventeen fixes (mock m6, owner-approved 2026-11-25) replaced the hero's line
 // and the Ask title: the first thing a new person does is type a zip.
@@ -56,17 +53,8 @@ const LANDING_OLD = [
   "Tailored to your manuals and your home.",
 ]
 
-const TOUR_NEW = [
-  "Home is what your house needs from you: what's due now, what's coming up, and a place to ask questions.",
-  "Add what you own. Common things get their typical care; add a manual and we'll read it for the exact upkeep, the cleaning and the how-tos.",
-  "Why it's beeping, which filter it takes, how to reset it after a power cut. Ask about anything you own; once you've added its manual, the answer comes straight out of it.",
-]
-const TOUR_OLD = [
-  "most important first",
-  "notifications on your phone are separate, and yours to allow.",
-  "Add anything you own that came with a manual.",
-  "ask anything about anything you own, and the answer comes straight out of that item's own manual.",
-]
+// The five-step tour these lines belonged to was replaced by one tip on Home
+// (Sonia's usability test; owner, 2026-12-22): src/lib/navTip.test.ts pins it.
 
 // 2026-12-02 (owner): /beta's words rewritten to read naturally; the hero
 // leads with peace of mind. The welcome page keeps its own lines above.
@@ -93,13 +81,6 @@ describe("before-friends copy (mock 3)", () => {
     expect(landing).not.toContain(s)
   })
 
-  it.each(TOUR_NEW)("the tour says %s", (s) => {
-    expect(joined(tour)).toContain(s)
-  })
-  it.each(TOUR_OLD)("the tour no longer says %s", (s) => {
-    expect(joined(tour)).not.toContain(s)
-  })
-
   it.each(BETA_NEW)("/beta says %s", (s) => {
     expect(beta).toContain(s)
   })
@@ -111,7 +92,7 @@ describe("before-friends copy (mock 3)", () => {
   })
 
   it("no new sentence carries an em dash", () => {
-    for (const s of [...LANDING_NEW, ...TOUR_NEW, ...BETA_NEW]) expect(s).not.toContain("—")
+    for (const s of [...LANDING_NEW, ...BETA_NEW]) expect(s).not.toContain("—")
   })
 })
 
