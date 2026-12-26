@@ -2,15 +2,16 @@
  * Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't confirmed
  * that this is it... it doesn't know what it is."). Owner approved the mock
  * 2026-12-23 (project files label-reads-model/1-*.png). Must be true:
- *  - a read says "We read your label" / "Check the brand and model match it."
- *  - each field the scan filled says "From your label", until she edits it
- *  - when the label doesn't name the kind, one lookup pre-picks the matching
- *    chip and says so; tapping another chip makes it hers
- *  - a scan that named the kind sends no lookup
+ *  - a read says so in one small header row: "From your label" / "Check they
+ *    match." with Retake (Barb, 2026-12-26, layout C replaced item 8's box and
+ *    its per-field "From your label" marks)
+ *
+ * Item 9 (Barb, 2026-12-25) superseded the kind suggestion: she says what it
+ * is BEFORE the scan, so a scan never sends a lookup or changes her kind.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { useState } from "react"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { IdentifyStep, type IdentifyData } from "./IdentifyStep"
 import { DEFAULT_IDENTIFY_DATA } from "./identifyData"
 
@@ -34,10 +35,10 @@ vi.mock("@/modules/inventory/services/ocrService", async (orig) => ({
   extractFromImage: async () => ({ data: h.ocr, error: null }),
 }))
 
-const RANGE = { data: { safe: { category: "major_appliance", subType: "oven-range" }, identity: null }, error: null }
 
 function Harness({ existing }: { existing?: boolean }) {
-  const [data, setData] = useState<IdentifyData>({ ...DEFAULT_IDENTIFY_DATA })
+  // Item 9: the kind is said first, so a new item arrives on "Its brand and model".
+  const [data, setData] = useState<IdentifyData>({ ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "oven-range" })
   return (
     <IdentifyStep mode="appliance" data={data} onDataChange={setData} onModeChange={vi.fn()} onConfirm={vi.fn()}
       onSaveWithoutManual={vi.fn()} isCreating={false} error={null}
@@ -54,25 +55,24 @@ async function scan(container: HTMLElement) {
 beforeEach(() => {
   h.ocr = { brand: "GE", model: "JB645RKSS" }
   h.lookup.mockReset()
-  h.lookup.mockResolvedValue(RANGE)
+  h.lookup.mockResolvedValue({ data: null, error: null })
 })
 
 describe("after a scan: what it read, said plainly", () => {
-  it("shows the result box and a mark under each field it filled", async () => {
+  it("shows one header row, and nothing else of the old box", async () => {
     const { container } = render(<Harness />)
     await scan(container)
-    expect(screen.getByText("We read your label")).toBeVisible()
-    expect(screen.getByText("Check the brand and model match it.")).toBeVisible()
-    expect(screen.getAllByText("From your label")).toHaveLength(2)
-    // The old one-line caption is gone (not rendered).
-    expect(screen.queryByText(/Got the brand and model from your photo/)).toBeNull()
-  })
-
-  it("an edit takes that field's mark away", async () => {
-    const { container } = render(<Harness />)
-    await scan(container)
-    fireEvent.change(screen.getByLabelText(/^Model/), { target: { value: "JB645RKSS2" } })
-    expect(screen.getAllByText("From your label")).toHaveLength(1)
+    const row = screen.getByTestId("scan-result")
+    expect(row).toHaveTextContent("From your label")
+    expect(row).toHaveTextContent("Check they match.")
+    expect(screen.getByRole("button", { name: "Retake" })).toBeVisible()
+    // Layout C: none of these are rendered any more.
+    expect(screen.queryByText("We read your label")).toBeNull()
+    expect(screen.queryByRole("button", { name: "From library" })).toBeNull()
+    expect(screen.queryByText(/Use this shot as the item/)).toBeNull()
+    expect(screen.getAllByText(/From your label/)).toHaveLength(1)
+    expect(screen.getByLabelText(/^Brand/)).toHaveValue("GE")
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("JB645RKSS")
   })
 
   it("a part-read says what's missing instead", async () => {
@@ -84,38 +84,17 @@ describe("after a scan: what it read, said plainly", () => {
   })
 })
 
-describe("after a scan: the kind, suggested from the model", () => {
-  it("pre-picks the chip and says where it came from", async () => {
-    const { container } = render(<Harness />)
-    await scan(container)
-    await waitFor(() => expect(screen.getByRole("radio", { name: /Oven or range/ })).toHaveAttribute("aria-checked", "true"))
-    expect(screen.getByTestId("identify-kind-hint")).toHaveTextContent("Looks like an oven or range, from its model number. Tap another if it isn't.")
-    expect(h.lookup).toHaveBeenCalledTimes(1)
-    expect(h.lookup).toHaveBeenCalledWith({ brand: "GE", model: "JB645RKSS" })
-  })
-
-  it("tapping another chip makes it hers, and the line goes back", async () => {
-    const { container } = render(<Harness />)
-    await scan(container)
-    await waitFor(() => expect(screen.getByRole("radio", { name: /Oven or range/ })).toHaveAttribute("aria-checked", "true"))
-    fireEvent.click(screen.getByRole("radio", { name: "Dishwasher" }))
-    expect(screen.getByRole("radio", { name: /Dishwasher/ })).toHaveAttribute("aria-checked", "true")
-    expect(screen.getByTestId("identify-kind-hint")).toHaveTextContent("Optional. Names it and finds its usual care.")
-  })
-
-  it("a lookup that knows nothing picks nothing", async () => {
-    h.lookup.mockResolvedValue({ data: null, error: { message: "miss" } })
+describe("after a scan: the kind she picked stays hers (item 9)", () => {
+  it("no lookup, and the pill still says what she picked", async () => {
+    h.ocr = { brand: "GE", model: "JB645RKSS", category: "dishwasher" }
     const { container } = render(<Harness />)
     await scan(container)
     await act(async () => { await Promise.resolve() })
-    expect(screen.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(0)
-  })
-
-  it("a label that named the kind sends no lookup", async () => {
-    h.ocr = { brand: "Bosch", model: "SHPM65Z55N", category: "dishwasher" }
-    const { container } = render(<Harness />)
-    await scan(container)
     expect(h.lookup).not.toHaveBeenCalled()
+    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Oven or range")
+    // No old kind chips or suggestion line on this screen (not rendered).
+    expect(screen.queryByTestId("identify-kind-hint")).toBeNull()
+    expect(screen.queryByRole("radio")).toBeNull()
   })
 
   it("an existing item (kind known, no chips) sends no lookup", async () => {

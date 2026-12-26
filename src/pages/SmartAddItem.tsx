@@ -124,6 +124,23 @@ export default function SmartAddItem() {
 
   const propertyId = property?.id ?? null
 
+  // Item 9 (Barb, 2026-12-25): "What is it?" leaves out a kind this home
+  // already has. A failed read just shows every chip, as before.
+  const [homeItems, setHomeItems] = useState<ItemUnit[] | null>(null)
+  useEffect(() => {
+    if (!propertyId) return
+    let cancelled = false
+    getItemUnits(propertyId).then((r) => {
+      if (!cancelled) setHomeItems(r.data ?? null)
+    }).catch((e: unknown) => {
+      // Every chip shows instead: the screen still works, it just repeats one.
+      console.warn("[smart-add] couldn't read the home's items; showing every kind:", e instanceof Error ? e.message : e)
+    })
+    return () => { cancelled = true }
+  }, [propertyId])
+  // Not the item this visit made: Back and "Change" must still offer its kind.
+  const ownedItems = homeItems?.filter((i) => i.item_unit_id !== itemId)
+
   const completedSteps = new Set<WizardStep>()
   if (itemId) completedSteps.add("identify")
   if (hasManual) completedSteps.add("manual")
@@ -586,11 +603,7 @@ export default function SmartAddItem() {
     step === "identify"
       ? identifyMode === "choice"
         ? undefined
-        : identifyMode === "appliance"
-          // HH-123: name BOTH routes before either is used, so the choice is
-          // known before the fields are even looked at.
-          ? "Type the brand and model — or scan the label and we'll read it."
-          : "A name is enough to start. Details can come later."
+        : "A name is enough to start. Details can come later."
       : step === "manual"
         // HH-130: "It would be great to carry forward the brand and model
         // number onto this page because now I can't remember what the model
@@ -603,7 +616,11 @@ export default function SmartAddItem() {
 
   return (
     <PageContainer>
-      <PageHeader title={step === "manual" ? "Add the manual" : "Add an item"} subtitle={stepSubtitle} />
+      {/* A new appliance's two screens carry their own titles and Back
+          ("What is it?", then "Its brand and model"; item 9). */}
+      {!(step === "identify" && identifyMode === "appliance") && (
+        <PageHeader title={step === "manual" ? "Add the manual" : "Add an item"} subtitle={stepSubtitle} />
+      )}
 
       {/* The stepper is gone. Owner, round 11: "the 1 - 2 breadcrumb at the top
           is not helpful and I don't think even accurate." Both true. At phone
@@ -627,6 +644,7 @@ export default function SmartAddItem() {
           error={error}
           onRetry={() => setError(null)}
           onLabelPhoto={setLabelPhotoFile}
+          ownedItems={ownedItems}
         />
       )}
 

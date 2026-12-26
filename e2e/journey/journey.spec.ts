@@ -198,7 +198,8 @@ test.describe("journey walks", () => {
     await nextCard.getByRole("button", { name: "Add My Exact Models" }).click()
     // Nothing selected, nothing made: the add screen's appliance lane.
     await page.waitForURL(/\/inventory\/add\?lane=appliance$/, { timeout: 20_000 })
-    await expect(page.locator("#identify-brand").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+    // Item 9: the appliance lane opens on "What is it?".
+    await expect(page.getByRole("heading", { name: "What is it?" }).filter(visible).first()).toBeVisible({ timeout: 20_000 })
     await page.getByRole("button", { name: /^Back$/ }).filter(visible).first().click()
 
     // First item through the simple lane. REGRESSION GUARD (2026-08-21): the
@@ -407,46 +408,41 @@ test.describe("journey walks", () => {
 
     await page.goto("/inventory/add")
     await page.getByRole("button", { name: /Appliance or device/ }).click()
+    // Item 9 (Barb, 2026-12-25): "What is it?" comes first and is required.
+    // The Dryer chip may be hidden if the home already has one, so type it.
+    await expect(page.getByRole("heading", { name: "What is it?" })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole("radio", { name: "Something else" })).toHaveCount(0)
+    const next = page.getByRole("button", { name: "Next" })
+    await expect(next).toBeDisabled()
+    await page.getByPlaceholder("Something else? Type it here").fill("Dryer")
+    await snap(page, "J2", "what-is-it", "What is it? first (item 9): kind chips this home doesn't already have, a 'Something else? Type it here' field instead of a chip, Next enabled once one is given",
+      next)
+    await next.click()
+    // Its brand and model: the kind as a pill with Change, then two equal routes.
+    await expect(page.getByRole("heading", { name: "Its brand and model" })).toBeVisible()
+    await expect(page.getByTestId("identify-kind-pill")).toContainText("Dryer")
+    const scanCard = page.getByRole("button", { name: /Scan the label/ }).filter(visible).first()
+    const typeCard = page.getByRole("button", { name: /Type it/ }).filter(visible).first()
+    await expect(scanCard).toBeVisible()
+    await expect(typeCard).toBeVisible()
+    // Equal and side by side: same row, same height.
+    const sb = (await scanCard.boundingBox())!, tb = (await typeCard.boundingBox())!
+    expect(Math.abs(sb.y - tb.y)).toBeLessThan(2)
+    expect(Math.abs(sb.height - tb.height)).toBeLessThan(2)
+    await expect(page.getByRole("button", { name: "No model number? Save it without one" })).toBeVisible()
+    await snap(page, "J2", "scan-or-type", "Its brand and model: Dryer pill with Change, Scan the label and Type it side by side, the label hint, and 'No model number? Save it without one'",
+      typeCard)
+    await typeCard.click()
     await page.locator("#identify-brand").fill("LG")
     await page.locator("#identify-model").fill("DLGX3901B")
-    // Round 11: the button says where it goes, and the screen it opens is
-    // titled with the same words. "Next:" is gone.
     const toManual = page.getByRole("button", { name: /^Add the manual$/i }).filter(visible).first()
-    // "Two fields, nothing else" is a claim the approved design made and the
-    // first build did not honour. Assert it, at phone width, where it matters.
+    // Still just two fields: no details disclosure, no serial, no stepper.
     await expect(page.getByText("Add more details")).toHaveCount(0)
     await expect(page.getByText(/Serial number/)).toHaveCount(0)
-    // HH-123: the subtitle names BOTH routes, so the choice is known before the
-    // fields are even looked at.
-    await expect(page.getByText(/Type the brand and model .+ or scan the label/)).toBeVisible()
-    // Scanning is visible without opening anything, sits BELOW the model field,
-    // and says it fills them rather than skipping them.
-    const scanRow = page.getByRole("button", { name: /Scan the label/ }).filter(visible).first()
-    await expect(scanRow).toBeVisible()
-    await expect(page.getByText(/do the typing/)).toBeVisible()
-    const modelY = (await page.locator("#identify-model").boundingBox())!.y
-    expect((await scanRow.boundingBox())!.y).toBeGreaterThan(modelY)
-    // And an explicit "or" sits between them — spacing alone does not say
-    // "these are alternatives".
-    const orY = (await page.getByText("or", { exact: true }).first().boundingBox())!.y
-    expect(orY).toBeGreaterThan(modelY)
-    expect(orY).toBeLessThan((await scanRow.boundingBox())!.y)
-    // The disclosure no longer frames its contents as failure.
-    await expect(page.getByText(/Can't find the model/)).toHaveCount(0)
-    // Back STAYS, deliberately against the mockup. The mockup's screen 01 drew
-    // no lane chooser before it, so it had nothing to go back to; the real flow
-    // does, and the chooser is a state rather than a route — so the phone's own
-    // back gesture would leave the page entirely. Removing this would trap
-    // anyone who picked the wrong lane.
-    await expect(page.getByRole("button", { name: /^Back$/ })).toBeVisible()
-    // The stepper is gone entirely — no numbered circles standing in for
-    // wayfinding the buttons already do better.
     await expect(page.locator('nav[aria-label="Progress"]')).toHaveCount(0)
-    // The note is what a human reviewing the gallery checks the screen against,
-    // so it describes THIS screen, not the round-12 one. The old note still
-    // read "no disclosure, no Back" — two lines under an assertion that Back is
-    // visible, and after HH-123 put a scan row and a disclosure on the screen.
-    await snap(page, "J2", "appliance-lane", "Type it or scan it, as one visible choice: the subtitle names both routes, an \u201cor\u201d rule sits between the model field and the scan row, the two rarer routes stay folded under \u201cIf you can\u2019t scan the label\u201d, and Back stays because the lane chooser is a state rather than a route",
+    // Back stays (at the top now): the lane chooser is a state, not a route.
+    await expect(page.getByRole("button", { name: /^Back$/ })).toBeVisible()
+    await snap(page, "J2", "appliance-lane", "After Type it: Brand and Model under the two cards, Add the manual and Save without a manual; Back at the top",
       toManual)
     await toManual.click()
 
@@ -500,13 +496,16 @@ test.describe("journey walks", () => {
 
     // The hand-off: the wizard is gone and the item page owns the outcome.
     //
+    // The item is named in her words: she typed "Dryer" (item 9), so that is
+    // its name, not the old "LG DLGX3901B" placeholder.
+    //
     // Anchor on the item page's HEADING, not its text. "LG DLGX3901B" also
     // appears in the manual step's "Find it for me" card, so a getByText match
     // passed instantly against the screen we were leaving and the screenshot
     // caught the wizard mid-transition — a green step with the wrong picture,
     // which is the exact failure the gallery exists to catch.
     await page.waitForURL(/\/items\//, { timeout: 30_000 })
-    const itemHeading = page.getByRole("heading", { name: "LG DLGX3901B" }).filter(visible).first()
+    const itemHeading = page.getByRole("heading", { name: "Dryer", exact: true }).filter(visible).first()
     await expect(itemHeading).toBeVisible({ timeout: 20_000 })
     // Owner 2026-11-20 (supersedes HH-161's pill): nothing floats over the
     // page. The read is counted on the Items tab, which says it aloud; the

@@ -18,6 +18,7 @@
  * app shell this route mounts inside.
  */
 import type { ReactNode } from "react"
+import { LiveIdentify } from "./LiveIdentify"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
 import { PageContainer, InlineError, StaleDataNote, LoadErrorState } from "@/components/layout"
 import { RefinedItemDetail } from "@/components/home/RefinedItemDetail"
@@ -88,6 +89,16 @@ const viewItems = [
 ]
 
 export const SCENARIOS: { id: string; note: string; render: () => ReactNode }[] = [
+  {
+    id: "identify-what-is-it",
+    note: "Item 9: a new appliance starts with What is it? Tap a chip or type, then Next.",
+    render: () => <LiveIdentify start={blankIdentify} />,
+  },
+  {
+    id: "identify-what-is-it-owned",
+    note: "Item 9: the home already has a washer and a dryer (saved without a sub-type), so neither chip shows.",
+    render: () => <LiveIdentify start={blankIdentify} owned={[{ display_name: "Washer", category: "Major appliance" }, { display_name: "Dryer", category: "Major appliance" }]} />,
+  },
   {
     id: "identify-appliance-empty",
     note: "Appliance lane, untouched. The screen must not change as you type — no lookup lives here any more.",

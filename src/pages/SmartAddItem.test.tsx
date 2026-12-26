@@ -122,8 +122,18 @@ function renderWizard(url = "/inventory/add") {
   )
 }
 
-async function typeApplianceAndConfirm(brand: string, model: string) {
+/** Item 9: "What is it?" first (a chip, or her own words), then Type it. */
+function sayWhatItIs(kind: string) {
+  const chip = screen.queryByRole("radio", { name: kind })
+  if (chip) fireEvent.click(chip)
+  else fireEvent.change(screen.getByPlaceholderText("Something else? Type it here"), { target: { value: kind } })
+  fireEvent.click(screen.getByRole("button", { name: "Next" }))
+}
+
+async function typeApplianceAndConfirm(brand: string, model: string, kind = "Air purifier") {
   fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+  sayWhatItIs(kind)
+  fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
   fireEvent.change(document.getElementById("identify-brand")!, { target: { value: brand } })
   fireEvent.change(document.getElementById("identify-model")!, { target: { value: model } })
   fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))
@@ -151,7 +161,7 @@ describe("HH-130 — Back, then Add the manual again, is ONE item", () => {
     expect(svc.updateItemUnit).toHaveBeenCalledTimes(1)
     const [home, id, fields] = svc.updateItemUnit.mock.calls[0]
     expect([home, id]).toEqual(["h1", "item-1"])
-    expect(fields).toMatchObject({ brand: "Coway", model: "AP-1512HH", display_name: "Coway AP-1512HH" })
+    expect(fields).toMatchObject({ brand: "Coway", model: "AP-1512HH", display_name: "Air purifier" })
     // The wizard still holds the one item it made.
     expect(getWizardSession()?.itemId).toBe("item-1")
     // Same product: the lookup it already started is not paid for twice.
@@ -169,7 +179,7 @@ describe("HH-130 — Back, then Add the manual again, is ONE item", () => {
 
     expect(svc.createItemUnit).toHaveBeenCalledTimes(1)
     const fields = svc.updateItemUnit.mock.calls[0][2]
-    expect(fields).toMatchObject({ model: "AP-1512HHB", display_name: "Coway AP-1512HHB", lookup_suggestions: null })
+    expect(fields).toMatchObject({ model: "AP-1512HHB", display_name: "Air purifier", lookup_suggestions: null })
     // The subtitle carries what was just typed (HH-130's original ask).
     expect(screen.getByText("For your Coway AP-1512HHB.")).toBeInTheDocument()
     await waitFor(() => expect(svc.lookupProduct).toHaveBeenCalledTimes(2))
@@ -204,6 +214,8 @@ describe("Save without a manual (Sonia, 2026-12-14; option A1)", () => {
   it("saves the appliance and ends at its page, never at the manual step", async () => {
     renderWizard()
     fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    sayWhatItIs("Oven or range")
+    fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
     const save = screen.getByRole("button", { name: "Save without a manual" })
     // Same rule as "Add the manual": nothing typed, nothing to save.
     expect(save).toBeDisabled()
@@ -213,7 +225,7 @@ describe("Save without a manual (Sonia, 2026-12-14; option A1)", () => {
     fireEvent.click(save)
     await screen.findByText("item page")
     expect(svc.createItemUnit).toHaveBeenCalledTimes(1)
-    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ brand: "GE", model: "JB645RKSS" })
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ brand: "GE", model: "JB645RKSS", display_name: "Oven / range", sub_type: "oven-range" })
     expect(screen.queryByRole("heading", { name: "Add the manual" })).toBeNull()
     // The wizard is finished, so no "Finish adding it" prompt comes back.
     expect(getWizardSession()).toBeNull()
@@ -248,6 +260,7 @@ describe("HH-112 — the item is named for what it is, not its model number", ()
     })
     renderWizard()
     fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    sayWhatItIs("Air purifier")
     const label = new File([new Uint8Array([1, 2, 3])], "label.png", { type: "image/png" })
     fireEvent.change(document.querySelector('input[type="file"][capture]')!, { target: { files: [label] } })
     await waitFor(() => expect((document.getElementById("identify-model") as HTMLInputElement).value).toBe("AP-1512HH"))
@@ -268,17 +281,52 @@ describe("HH-112 — the item is named for what it is, not its model number", ()
     })
   })
 
-  it("with no category, the placeholder is created and the post-create lookup renames it", async () => {
+  it("item 9: her own words name the item and file it, and a lookup that agrees changes nothing", async () => {
     svc.lookupProduct.mockResolvedValue(FOUND_AIR_PURIFIER)
     renderWizard()
-    await typeApplianceAndConfirm("Coway", "AP-1512HH")
+    await typeApplianceAndConfirm("Coway", "AP-1512HH", "air purifier")
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Air purifier", item_category: "small_appliance", sub_type: "air-purifier" })
+  })
 
-    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Coway AP-1512HH", item_category: null })
-    await waitFor(() => expect(svc.updateItemUnit).toHaveBeenCalled())
-    expect(svc.updateItemUnit.mock.calls[0][2]).toMatchObject({
-      display_name: "Air purifier",
-      item_category: "small_appliance",
+  it("item 9: words that match no type still name the item", async () => {
+    renderWizard()
+    await typeApplianceAndConfirm("Breville", "BOV900", "Toaster oven thing")
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Toaster oven thing" })
+  })
+
+  it("item 9: a scan never overrides what she said it is", async () => {
+    svc.extractFromImage.mockResolvedValue({
+      data: { brand: "Bosch", model: "SHPM65Z55N", category: "dishwasher", docType: "nameplate", confidence: 0.9 },
+      error: null,
     })
+    renderWizard()
+    fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    sayWhatItIs("Wine cooler")
+    const label = new File([new Uint8Array([1, 2, 3])], "label.png", { type: "image/png" })
+    fireEvent.change(document.querySelector('input[type="file"][capture]')!, { target: { files: [label] } })
+    await waitFor(() => expect((document.getElementById("identify-model") as HTMLInputElement).value).toBe("SHPM65Z55N"))
+    await act(async () => {})
+    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Wine cooler")
+    fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))
+    await screen.findByRole("heading", { name: "Add the manual" })
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Wine cooler" })
+  })
+
+  it("item 9: No model number? saves the item with only what it is, and ends at its page", async () => {
+    renderWizard()
+    fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    sayWhatItIs("Water heater")
+    fireEvent.click(screen.getByRole("button", { name: "No model number? Save it without one" }))
+    await screen.findByText("item page")
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Water heater (tank)", brand: null, model: null, sub_type: "water-heater" })
+  })
+
+  it("item 9: a kind the home already has is not offered again; one it can have several of is", async () => {
+    svc.getItemUnits.mockResolvedValue({ data: [asItem("w1", { display_name: "Washer", category: "Major appliance" })], error: null })
+    renderWizard()
+    fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Washer" })).toBeNull())
+    expect(screen.getByRole("radio", { name: "Dryer" })).toBeInTheDocument()
   })
 
   it("the simple lane keeps the name the user typed", async () => {
@@ -374,9 +422,9 @@ describe("arriving from the empty Items tab with ?lane=", () => {
     expect(await screen.findByRole("heading", { name: "What are you adding?" })).toBeInTheDocument()
   })
 
-  it("?lane=appliance opens the appliance lane", () => {
+  it("?lane=appliance opens the appliance lane, at What is it?", () => {
     renderWizard("/inventory/add?lane=appliance")
-    expect(document.getElementById("identify-brand")).not.toBeNull()
+    expect(screen.getByRole("heading", { name: "What is it?" })).toBeInTheDocument()
   })
 
   it("an unknown lane is just the chooser", () => {
@@ -394,17 +442,21 @@ describe("arriving from the empty Items tab with ?lane=", () => {
 describe("?kind= pre-picks What is it? in the appliance lane", () => {
   const kindChip = (label: string) => within(screen.getByTestId("identify-kind")).getByRole("radio", { name: label })
 
-  it("?lane=appliance&kind=dishwasher opens the appliance lane with Dishwasher checked, and nothing else", () => {
+  it("?lane=appliance&kind=dishwasher opens at its brand and model, the kind already said", () => {
     renderWizard("/inventory/add?lane=appliance&kind=dishwasher")
-    expect(document.getElementById("identify-brand")).not.toBeNull()
+    expect(screen.getByRole("heading", { name: "Its brand and model" })).toBeInTheDocument()
+    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Dishwasher")
+    // Change goes back to the chips, with only Dishwasher checked.
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
     expect(kindChip("Dishwasher")).toHaveAttribute("aria-checked", "true")
-    for (const other of ["Washer", "Dryer", "Fridge", "Water heater", "Furnace", "Oven or range", "Something else"]) {
+    for (const other of ["Washer", "Dryer", "Fridge", "Water heater", "Furnace", "Oven or range"]) {
       expect(kindChip(other)).toHaveAttribute("aria-checked", "false")
     }
   })
 
   it("an item made from it is filed as that kind", async () => {
     renderWizard("/inventory/add?lane=appliance&kind=washing-machine")
+    fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
     fireEvent.change(document.getElementById("identify-brand")!, { target: { value: "LG" } })
     fireEvent.change(document.getElementById("identify-model")!, { target: { value: "WM4000HWA" } })
     fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))

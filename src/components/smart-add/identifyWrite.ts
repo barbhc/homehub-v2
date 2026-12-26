@@ -20,6 +20,7 @@
 import type { ItemCategory, ItemUnit } from "@/integrations/types"
 import { composeItemName } from "@/lib/itemName"
 import { categoryLabel } from "@/lib/categoryLabel"
+import { mapOcrCategoryToTyped } from "@/modules/inventory/constants/itemCategories"
 import type { IdentifyData, IdentifyMode } from "./IdentifyStep"
 
 /**
@@ -79,14 +80,22 @@ export function identityWrite(input: {
   // A category the form carries (the simple lane's picker, or a label scan) is
   // the user's. Without one, a re-identified item keeps the category the
   // lookup filled in — but only while it is still the same product.
-  const keep = !data.itemCategory && sameProduct && current?.item_category ? current : null
-  const itemCategory: ItemCategory | null = keep ? keep.item_category : data.itemCategory
-  const subType = keep ? keep.sub_type : data.subType
-  const category = keep ? keep.category : data.subType ?? "other"
+  //
+  // Item 9: in the appliance lane she says what it is first, by a chip or in
+  // her own words. Typed words name the item as she wrote them ("Air
+  // purifier"), and file it when they map to a known type.
+  const typedKind = mode === "appliance" && !data.itemCategory ? (data.kindTyped ?? "").trim() : ""
+  const fromTyped = typedKind ? mapOcrCategoryToTyped(typedKind) : null
+  const typedFile = fromTyped?.itemCategory && fromTyped.subType ? fromTyped : null
+  const keep = !data.itemCategory && !typedKind && sameProduct && current?.item_category ? current : null
+  const itemCategory: ItemCategory | null = keep ? keep.item_category : typedFile ? (typedFile.itemCategory as ItemCategory) : data.itemCategory
+  const subType = keep ? keep.sub_type : typedFile ? typedFile.subType : data.subType
+  const category = keep ? keep.category : subType ?? "other"
+  const typedLabel = typedKind ? typedKind.charAt(0).toUpperCase() + typedKind.slice(1) : null
 
   const display_name = composeItemName({
     typed: typedItemName(mode, data),
-    typeLabel: categoryLabel({ item_category: itemCategory, sub_type: subType }),
+    typeLabel: typedLabel ?? categoryLabel({ item_category: itemCategory, sub_type: subType }),
     brand,
     model,
     room: input.roomName,
