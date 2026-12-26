@@ -202,6 +202,13 @@ export function HomeProfileSection({ homeId }: Props) {
     setBar(null)
     clearZipEntry(null)
   }
+  // "Saved" shows for 2.5 s. An effect, so leaving the page stops the timer.
+  useEffect(() => {
+    if (savedAt === null) return
+    const timer = setTimeout(() => setSavedAt(null), 2500)
+    return () => clearTimeout(timer)
+  }, [savedAt])
+
   useEffect(() => {
     // A lookup still running for the previous home is dropped.
     lookupSeq.current += 1
@@ -357,10 +364,8 @@ export function HomeProfileSection({ homeId }: Props) {
     const freezeNowOff =
       climateFields.freeze_risk === false && (savedFreeze !== false || savedClimate !== climateFields.climate)
     applyProfile(result.data)
-    // "Saved" shows for 2.5 s; a later save restarts it (its own token), no clock needed.
-    const token = (savedToken.current += 1)
-    setSavedAt(token)
-    setTimeout(() => setSavedAt((t) => (t === token ? null : t)), 2500)
+    // A new token each time, so a later save restarts the 2.5 s below.
+    setSavedAt((savedToken.current += 1))
     if (freezeNowOff) await offerWinterizingSweep()
   }
 
