@@ -60,9 +60,24 @@ describe("MonthlyRefreshCard", () => {
     // monthly card offers only January's radon test (opening next month).
     svc.titles = ["Test smoke and CO alarms", "Shut off and drain the outdoor taps", "Clean the gutters"]
     renderCard(dallas())
-    expect(await screen.findByText("This month at your home")).toBeInTheDocument()
+    // All of it is January's, so the card says January, not "worth doing now"
+    // (U14, owner 2026-12-23).
+    expect(await screen.findByText("Next month at your home")).toBeInTheDocument()
+    expect(screen.getByText("January")).toBeInTheDocument()
+    expect(screen.getByText(/Worth planning for\./)).toBeInTheDocument()
+    expect(screen.queryByText("This month at your home")).toBeNull()
+    expect(screen.queryByText(/Worth doing now/)).toBeNull()
     expect(rowTitles()).toEqual(["Test for radon"])
     expect(screen.queryByText("Check the fire extinguisher")).toBeNull()
+  })
+
+  it("next month's task is due on next month's first weekend, not this one", async () => {
+    svc.titles = ["Test smoke and CO alarms", "Shut off and drain the outdoor taps", "Clean the gutters"]
+    renderCard(dallas())
+    fireEvent.click(await screen.findByRole("button", { name: "Add 1 task" }))
+    await waitFor(() => expect(addLibraryTask).toHaveBeenCalledTimes(1))
+    // 2027-01-02 is January's first Saturday.
+    expect(addLibraryTask).toHaveBeenCalledWith("h1", null, expect.objectContaining({ title: "Test for radon" }), { firstDue: "2027-01-02" })
   })
 
   it("a month with nothing timely shows the usual card", async () => {

@@ -9,8 +9,9 @@
  * list became a link to this page (2026-11-21): one list, one failure test.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
+import { LOAD_TIMEOUT_MS } from "@/lib/withTimeout"
 
 const fs = vi.hoisted(() => ({ getDocs: vi.fn(), commit: vi.fn() }))
 vi.mock("@/integrations/firebase", () => ({ db: {} }))
@@ -37,6 +38,8 @@ describe("ProvidersPage — failures are said", () => {
   it("a delete the server refuses keeps the provider listed and says so", async () => {
     fs.commit.mockRejectedValue(new Error("permission-denied"))
     renderPage()
+    // A phone (jsdom has no wide screen): the pro opens from the list.
+    fireEvent.click(await screen.findByRole("button", { name: /Ace Plumbing/ }))
 
     fireEvent.click(await screen.findByRole("button", { name: "Delete Ace Plumbing" }))
 
@@ -55,5 +58,20 @@ describe("ProvidersPage — failures are said", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect((await screen.findAllByText("Ace Plumbing")).length).toBeGreaterThan(0)
+  })
+
+  it("a read that never answers stops loading and offers Try again (it was an endless Loading…)", async () => {
+    vi.useFakeTimers()
+    try {
+      fs.getDocs.mockReturnValueOnce(new Promise(() => {}))
+      renderPage()
+      expect(screen.getByText("Loading…")).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS))
+      expect(screen.queryByText("Loading…")).toBeNull()
+      expect(screen.getByText("Couldn't load your pros")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

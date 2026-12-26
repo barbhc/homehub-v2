@@ -100,6 +100,8 @@ const Inventory = lazyWithRetry(importInventory)
 const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
+const ItemModelPage = lazyWithRetry(() => import("@/pages/ItemModelPage"))
+const ItemModelsPage = lazyWithRetry(() => import("@/pages/ItemModelsPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
 const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
 const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
@@ -226,6 +228,10 @@ function App() {
                     children. */}
                 <Route path="/inventory/add" element={<AddItem />} />
                 <Route path="/inventory/notes" element={<NotesPage />} />
+                {/* Brand and model for an item that exists (Add My Exact Models). */}
+                <Route path="/items/:id/model" element={<ItemModelPage />} />
+                {/* Several added on Home: their exact models, one at a time (Sonia I2). */}
+                <Route path="/items/models" element={<ItemModelsPage />} />
                 {/* Items → "Edit rooms". Ranked above :id by React Router, as before. */}
                 <Route path="/inventory/rooms" element={<RoomsPage />} />
                 <Route path="/inventory/rooms/:roomId/notes" element={<NotesPage />} />

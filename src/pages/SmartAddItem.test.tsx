@@ -197,6 +197,49 @@ describe("HH-130 — Back, then Add the manual again, is ONE item", () => {
   })
 })
 
+// Sonia's usability test (2026-12-14): she had no manual for her stove, and
+// the appliance lane saved nothing until "Add the manual". Barb picked option
+// A, style A1 (2026-12-17): an outlined "Save without a manual" button.
+describe("Save without a manual (Sonia, 2026-12-14; option A1)", () => {
+  it("saves the appliance and ends at its page, never at the manual step", async () => {
+    renderWizard()
+    fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    const save = screen.getByRole("button", { name: "Save without a manual" })
+    // Same rule as "Add the manual": nothing typed, nothing to save.
+    expect(save).toBeDisabled()
+    expect(screen.getByText("You can add the manual later from its page.")).toBeVisible()
+    fireEvent.change(document.getElementById("identify-brand")!, { target: { value: "GE" } })
+    fireEvent.change(document.getElementById("identify-model")!, { target: { value: "JB645RKSS" } })
+    fireEvent.click(save)
+    await screen.findByText("item page")
+    expect(svc.createItemUnit).toHaveBeenCalledTimes(1)
+    expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ brand: "GE", model: "JB645RKSS" })
+    expect(screen.queryByRole("heading", { name: "Add the manual" })).toBeNull()
+    // The wizard is finished, so no "Finish adding it" prompt comes back.
+    expect(getWizardSession()).toBeNull()
+    // The lookup still runs for the saved item.
+    await waitFor(() => expect(svc.lookupProduct).toHaveBeenCalledTimes(1))
+  })
+
+  it("after Add the manual and Back, it saves the SAME item (HH-130), not a second one", async () => {
+    renderWizard()
+    await typeApplianceAndConfirm("GE", "JB645RKSS")
+    fireEvent.click(screen.getByRole("button", { name: /^Back$/ }))
+    fireEvent.click(await screen.findByRole("button", { name: "Save without a manual" }))
+    await screen.findByText("item page")
+    expect(svc.createItemUnit).toHaveBeenCalledTimes(1)
+    expect(svc.updateItemUnit).toHaveBeenCalledTimes(1)
+    expect(svc.updateItemUnit.mock.calls[0][1]).toBe("item-1")
+  })
+
+  it("is not rendered in the Everything else lane, which has no manual step", () => {
+    renderWizard()
+    fireEvent.click(screen.getByRole("button", { name: /Everything else/ }))
+    expect(screen.queryByRole("button", { name: "Save without a manual" })).toBeNull()
+    expect(screen.queryByText("You can add the manual later from its page.")).toBeNull()
+  })
+})
+
 describe("HH-112 — the item is named for what it is, not its model number", () => {
   it("a label scan that knows the category names the item at creation", async () => {
     svc.extractFromImage.mockResolvedValue({

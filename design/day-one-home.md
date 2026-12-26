@@ -24,8 +24,19 @@ Below This week, in this order. Home stays one list plus one line plus one card.
    Hidden when the week is quiet (the quiet week already says what is next).
 2. **One next-step card**, for an early home only (fewer than 3 items). Which card:
    - **0 items, not dismissed → "What's in your home?"** Chips for appliances the care
-     library has care for. A tap SELECTS (no write) and shows that appliance's typical
-     care inline, essentials pre-checked. "Add" creates the item and the checked tasks.
+     library has care for. Taps TICK several (no write); "See their care (N)" shows
+     "Their typical care", one group per ticked appliance, essentials pre-checked, a
+     task two appliances share offered once. One "Add N items and M tasks" creates the
+     items and the checked tasks; Back keeps the picks; a half-failed Add keeps what
+     landed and a retry adds only what is left. **Supersedes** "a tap SELECTS and shows
+     that appliance's care inline" (Sonia's test 2026-12-14, I2: "bulk select and then
+     go into detail for each"; owner 2026-12-23, mock project files `multi-select/`).
+     After Add, only the ones **easy to identify** (appliances) are offered "Add their
+     exact models (N)", which steps through them one at a time (`/items/models`); home
+     systems (furnace, central air, water heater: `hardToIdentify`) are never led
+     with: their labels can be hard to reach. Only hard ones added: no model button,
+     "Their typical care is set…" and a quiet "Know a model? Add it". Before anything
+     is ticked, the D5 footer (Add My Exact Models, outlined) stays.
      "Not now" on the card hides it on this device.
    - **otherwise, while an unanswered question has something to add → one question.**
      Yes / No / Not sure. Yes saves the fact and then offers the task(s) it unlocks
@@ -161,3 +172,8 @@ landed, and it ran once.
   Her own answer always wins.
 - **Not built:** a notification on the 1st. It needs a new push lane (functions
   deploy) and the owner's call on whether a monthly ping is welcome.
+
+**When everything offered belongs to next month (2026-12-23):** the card is titled
+"Next month at your home" with that month's name and "Worth planning for.", and what
+it adds is due on that month's first weekend. A mixed list says "Worth doing now, or
+planning for next month."

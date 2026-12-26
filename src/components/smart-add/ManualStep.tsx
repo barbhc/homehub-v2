@@ -58,6 +58,9 @@ type ManualStepProps = {
   model?: string
   onConfirm: (choices: ManualSourceChoice[]) => void
   onSkip?: () => void
+  /** The skip button's words; "I'll add it later" unless a flow names what
+   *  comes next (the exact-models step-through: "Skip the manual · next: …"). */
+  skipLabel?: string
   /** HH-130: the manual step had no way back, so checking the model you just
    *  typed meant leaving and losing the step. */
   onBack?: () => void
@@ -70,7 +73,7 @@ type ManualStepProps = {
   onDocClassificationReplace?: () => void
   /**
    * Which panel starts open. HH-89: the item page has a "Find it for me"
-   * shortcut, and tapping it IS the ask — making the user tap "Let us find it"
+   * shortcut, and tapping it IS the ask — making the user tap "Find it for me"
    * again inside would be a stutter. Only that entry point passes "search";
    * the ranking is unchanged for everyone who opens this normally.
    */
@@ -125,6 +128,7 @@ function readableSize(bytes: number): string {
 export function ManualStep({
   onConfirm,
   onSkip,
+  skipLabel,
   onBack,
   isSaving,
   savingMessage,
@@ -161,7 +165,7 @@ export function ManualStep({
    * one — see below):
    *  · "step"  — one of this step's own controls (its buttons, links, the drop
    *              zone). Its action wins and the link stays in the field: a
-   *              person heading for "Let us find it" or "Choose a file" has
+   *              person heading for "Find it for me" or "Choose a file" has
    *              not finished typing a link.
    *  · "other" — anything else, the dialog around the step included ("Owner
    *              manual" / "Reference doc" on the item page). A complete link
@@ -535,18 +539,17 @@ export function ManualStep({
                 <div className="min-w-0">
                   <span className="flex items-center gap-2">
                     <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="text-[0.9375rem] font-semibold text-muted-foreground">Let us find it</span>
+                    <span className="text-[0.9375rem] font-semibold">Find it for me</span>
                     <span className="rounded-full bg-[var(--hh-gold-soft)] px-2 py-0.5 text-xs font-medium text-[var(--hh-gold)]">
                       Beta
                     </span>
                   </span>
-                  {/* The owner asked for "a lot of commentary". A feature that
-                      has returned the wrong document twice in beta should say
-                      HOW it goes wrong, where someone decides to use it. */}
+                  {/* One line on what it does and the one check that catches
+                      its mistake (U4, owner 2026-12-23: the old copy talked
+                      people out of a feature it also offered). */}
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    A last resort. It often returns the wrong document — a parts list, a spec sheet, the
-                    wrong model — and a wrong manual becomes wrong upkeep. Check anything it finds before
-                    you scan.
+                    We search the web for your model&apos;s manual. Check the model on the cover before you
+                    scan.
                   </p>
                 </div>
                 {open === "search" ? (
@@ -646,7 +649,7 @@ export function ManualStep({
         )}
         {onSkip && (
           <Button variant="ghost" onClick={onSkip} disabled={isSaving} className="w-full">
-            I&apos;ll add it later
+            {skipLabel ?? "I'll add it later"}
           </Button>
         )}
         {onBack && (

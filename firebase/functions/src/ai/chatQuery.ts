@@ -34,6 +34,7 @@ import { manualSource, type ManualSource } from "../parse/manualSource.js"
 import { z } from "zod"
 import { isDocIdSegment, parseHttpInput, storedText } from "../lib/validate.js"
 import { braveWebResults } from "../lib/externalResponses.js"
+import { askFailureMessage } from "./askFailure.js"
 import { queryTerms, rankChunks } from "./chunkRanking.js"
 import {
   ReadTally,
@@ -323,16 +324,9 @@ export const chatQuery = onRequest(
         // tell someone "your limit resets at midnight UTC" after our own outage
         // ate their allowance.
         await hold.refund()
-        const status = (err as { status?: number })?.status
-        const friendly =
-          status === 429
-            ? "The assistant is receiving too many requests right now. Please wait a moment and try again."
-            : status === 529
-              ? "The assistant is temporarily overloaded. Please try again in a few seconds."
-              : err instanceof Error
-                ? err.message
-                : "Stream failed"
-        res.write(sse({ error: friendly }))
+        // The reason goes to the log; the person gets a sentence.
+        logger.error("chatQuery answer failed", { homeId, error: err instanceof Error ? err.message : String(err) })
+        res.write(sse({ error: askFailureMessage(err) }))
         res.end()
         logReads("failed")
       }

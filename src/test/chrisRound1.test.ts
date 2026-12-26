@@ -220,8 +220,10 @@ describe("round 9 redesign — the picks, pinned", () => {
     // HH-161 S1.4: under a manual being read, it does not ask for the manual.
     expect(askHint({ hasManual: false, reading: { stage: "claude_call", pages: 42 }, awaitingReview: false }))
       .toBe("Works best once we’ve read the manual.")
-    // Ask renders AFTER CareBlock now.
-    expect(src.indexOf("<CareBlock")).toBeLessThan(src.indexOf("Have a question or a problem?"))
+    // Ask renders AFTER CareBlock now (layout A, 2026-12-22: as a "When you
+    // need it" row, "Ask about your dishwasher").
+    expect(src.indexOf("<CareBlock")).toBeLessThan(src.indexOf("askTitle(item)"))
+    expect(src).not.toContain("Have a question or a problem?")
   })
 
   it("HH-91: desktop states the same precondition on its Ask button", () => {
@@ -335,8 +337,9 @@ describe("a failed check-off reads the same on Home and on Tasks", () => {
     const shared = read("../components/home/tasks/shared.ts")
     expect(shared).toMatch(/export function doneFailedMessage\(/)
     expect(shared).toMatch(/: DONE_FAILED\s*\n\}/) // anything but a date refusal is DONE_FAILED
-    const src = read("../components/home/RefinedTaskDetail.tsx")
-    expect(src).toMatch(/import \{[^}]*\bdoneFailedMessage\b[^}]*\} from "(\.\/tasks|@\/components\/home\/tasks)\/shared"/)
+    const src = read("../components/home/tasks/useHeldDone.ts") // the task page's Mark done
+    expect(read("../components/home/RefinedTaskDetail.tsx")).toMatch(/\buseHeldDone\(/)
+    expect(src).toMatch(/import \{[^}]*\bdoneFailedMessage\b[^}]*\} from "\.\/shared"/)
     expect(src).toMatch(/\bdoneFailedMessage\(\w+\.error\)/)
     expect(src).not.toMatch(/Couldn['’]t (mark|snooze) (this|it)\b/)
     expect(src).not.toMatch(/\.error \?\? "/)

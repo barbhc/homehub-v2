@@ -20,11 +20,11 @@ import { db } from "@/integrations/firebase"
 import { createHome, getPrimaryHome } from "./homeService"
 import { getHomeProfile, upsertHomeProfile, type HomeProfile, type HomeProfileUpsert } from "./homeProfileService"
 import type { DraftProfile, PendingTask } from "./firstMinuteDraft"
-import { ownershipForHomeType } from "../components/onboardingOptions"
 import { addLibraryTask } from "@/modules/care/services/careSuggestionService"
 import { entryByKey, type ExistingTask } from "../../../../shared/care/library"
 import { assertServed } from "@/lib/assertServed"
 import { track } from "@/lib/analytics"
+import { reportFirstMinute } from "./firstMinuteTelemetry"
 
 /** D1a: the home is named for her; she renames it from the switcher. */
 export const FIRST_HOME_NAME = "My home"
@@ -52,11 +52,15 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
   const existing = await getPrimaryHome()
   if (existing.error) {
     console.error("[first minute] membership lookup failed before saving:", existing.error.message)
+    reportFirstMinute("lookup", existing.error.message)
     return fail("We couldn't check your account just now. Try again in a moment.")
   }
   if (existing.data && existing.data.home_id !== input.createdHomeId) {
     const unset = await neverSetUp(existing.data.home_id, existing.data.created_by ?? null, input.userId)
-    if (unset === "unknown") return fail("We couldn't check your account just now. Try again in a moment.")
+    if (unset === "unknown") {
+      reportFirstMinute("lookup", "could not read the existing home's profile")
+      return fail("We couldn't check your account just now. Try again in a moment.")
+    }
     if (!unset) return { kind: "existing", homeId: existing.data.home_id, homeName: existing.data.name }
   }
 
@@ -66,17 +70,18 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
     if (created.error || !created.data) {
       const msg = created.error?.message ?? ""
       console.error("[first minute] could not create the home:", msg)
+      reportFirstMinute("create_home", msg || "no home id came back")
       return fail(msg === "Failed to fetch" ? OFFLINE : "Couldn't create your home. Nothing was saved. Try again.")
     }
     homeId = created.data.homeId
     track("home_created", { home_id: homeId })
   }
 
-  // A home a failed attempt of THIS setup created holds this setup's own
-  // earlier answer, so a changed home type re-answers own-or-rent there.
-  const profile = await upsertHomeProfile(homeId, await withOwnership(homeId, input.patch, !!existing.data && homeId !== input.createdHomeId))
+  // Own or rent goes in only when she tapped it on step 2; nothing implies it.
+  const profile = await upsertHomeProfile(homeId, input.patch)
   if (profile.error) {
     console.warn(`[first minute] could not save the profile (home ${homeId}):`, profile.error.message)
+    reportFirstMinute("profile", profile.error.message)
     return fail("Couldn't save your home. Check your connection and try again.", homeId)
   }
 
@@ -93,26 +98,6 @@ export async function addToExistingHome(homeId: string, tasks: PendingTask[], ad
   const added = await addTasks(homeId, tasks, addedKeys)
   if (added.failed.length) return { kind: "failed", message: added.message, createdHomeId: null, addedKeys: added.addedKeys }
   return { kind: "saved", homeId, addedKeys: added.addedKeys }
-}
-
-/**
- * The patch plus own-or-rent when the home type answers it (Apartment → rent,
- * Condo → own) and the home has none stored. A brand-new home has nothing
- * stored. For a home that existed, a profile that can't be read keeps the patch
- * as it was: the default is a convenience, never worth failing the save over.
- */
-async function withOwnership(homeId: string, patch: DraftProfile, homeExisted: boolean): Promise<HomeProfileUpsert> {
-  const implied = ownershipForHomeType(patch.home_type)
-  if (!implied) return patch
-  if (homeExisted) {
-    const p = await getHomeProfile(homeId)
-    if (p.error) {
-      console.warn(`[first minute] could not read home ${homeId}'s own-or-rent; leaving it unset:`, p.error.message)
-      return patch
-    }
-    if (p.data?.ownership) return patch
-  }
-  return { ...patch, ownership: implied }
 }
 
 /** Their own home, with nothing set up yet? "unknown" when the profile can't be read. */
@@ -141,6 +126,7 @@ async function addTasks(homeId: string, tasks: PendingTask[], already: string[])
     const res = await addLibraryTask(homeId, null, entry, { firstDue: t.due })
     if (res.error) {
       console.warn(`[first minute] could not add ${t.key} (home ${homeId}):`, res.error.message)
+      reportFirstMinute("tasks", res.error.message, { extra: { task: t.key } })
       failed.push(entry.title)
     } else addedKeys.push(t.key)
   }
@@ -207,13 +193,14 @@ export async function saveZipToHome(
   const write: HomeProfileUpsert = { ...patch }
   if (current.completed_at) delete write.completed_at
   if (current.home_type) delete write.home_type
-  // The home type these screens set answers own-or-rent too (seventeen fixes,
-  // PR 2) — only when the home has none stored.
-  const implied = ownershipForHomeType(write.home_type)
-  if (implied && !current.ownership) write.ownership = implied
+  // Own or rent is saved only when she tapped it (Sonia 2026-12-14: a rented
+  // condo was saved as owned because the home type implied it). An answer
+  // already stored is kept.
+  if (current.ownership) delete write.ownership
   const profile = await upsertHomeProfile(homeId, write)
   if (profile.error) {
     console.warn(`[add zip] could not save the profile (home ${homeId}):`, profile.error.message)
+    reportFirstMinute("profile", profile.error.message, { extra: { from: "add zip" } })
     return { kind: "failed", message: "Couldn't save your zip. Check your connection and try again.", createdHomeId: null, addedKeys }
   }
   const added = await addTasks(homeId, tasks, addedKeys)

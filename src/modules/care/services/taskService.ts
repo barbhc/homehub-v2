@@ -487,11 +487,18 @@ export async function applyCadence(
     // re-runs this against the completed occurrence instead of writing it
     // back to "scheduled" (Codex review D5 — see runCadenceTransaction).
     const tplRef = doc(db, `homes/${homeId}/taskTemplates/${taskTemplateId}`)
+    // Named before the transaction, so a re-run can tell its own work. A commit
+    // can land and still be answered with an error; Firestore then runs this
+    // again, and the occurrence it had just created read as one already open:
+    // the first list's alarm test moved from this Saturday to June.
+    const createId = doc(collection(db, `homes/${homeId}/taskInstances`)).id
     const refusal = await runCadenceTransaction(async (tx): Promise<string | null> => {
       const snap = await tx.get(tplRef)
       const tpl = snap.data()
       if (!tpl || tpl.deletedAt != null) return "Task not found"
       const facts = await cadenceFactsInTransaction(tx, homeId, taskTemplateId, tpl)
+      // The commit is all or nothing: its occurrence is there, so all of it is.
+      if (facts.open.some((o) => o.id === createId)) return null
       let plan = planFor(facts, { scheduleType, intervalDays, season })
       if (plan.kind === "needs-season") return SEASON_NEEDED
       if (opts.firstDue && plan.kind === "scheduled" && plan.create) {
@@ -512,7 +519,7 @@ export async function applyCadence(
         },
         { merge: true }
       )
-      await writeCadencePlan(tx, homeId, taskTemplateId, tpl, scheduleType, plan)
+      await writeCadencePlan(tx, homeId, taskTemplateId, tpl, scheduleType, plan, createId)
       return null
     })
     if (refusal) return { data: null, error: { message: refusal } }
@@ -1001,7 +1008,7 @@ export async function assignTaskInstance(
  * is gone or switched off (completeTask mints no next instance for those).
  *
  * The caller passes the answer back as markTaskInstanceDone's
- * `nextDueOverride`, the way the task page's confirm sheet does, so the date
+ * `nextDueOverride`, the way the task page does, so the date
  * the receipt names is the date that gets written. Rejects when a read fails.
  */
 export async function previewNextDue(homeId: string, taskInstanceId: string, completedOn: string): Promise<string | null> {
@@ -1039,15 +1046,14 @@ export type MarkDoneResult =
  * Marks a task_instance as done and generates the next occurrence for recurring
  * tasks (via the `complete_task_instance` RPC — see the Phase 1 migration).
  *
- * - `completedOn` (YYYY-MM-DD) is the confirmed completion date from the
- *   completion sheet; the next due date rolls forward from it. Defaults to
+ * - `completedOn` (YYYY-MM-DD) is the day it was done; the next due date rolls forward from it. Defaults to
  *   today on THIS DEVICE's calendar — it used to be the UTC date, which
  *   recorded every check-off after ~5 pm Pacific as tomorrow. The server
  *   refuses a date more than a day off the home's own today.
  * - `backdated` says the person chose an earlier day ("A few days ago"), which
  *   lets `completedOn` sit up to a week back.
- * - `nextDueOverride` (YYYY-MM-DD) lets the sheet's ±-week adjust pin the next
- *   due date explicitly.
+ * - `nextDueOverride` (YYYY-MM-DD) pins the next due date: the one the Done bar
+ *   named, or the one Adjust (in Add details) moved it to.
  *
  * Returns the new instance id (if one was created). Completion notes are written
  * in a follow-up update so the RPC stays focused on the recurrence transaction.

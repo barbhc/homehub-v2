@@ -59,7 +59,7 @@ describe("useReminderAsk", () => {
   it("previews the real push for the task, with the day it would arrive", async () => {
     await open()
     expect(screen.getByText("Want a heads-up next time?")).toBeInTheDocument()
-    expect(screen.getByText("We'd send this on May 21, the day it's due.")).toBeInTheDocument()
+    expect(screen.getByText("We'd send this on May 21, 2027, the day it's due.")).toBeInTheDocument()
     expect(screen.getByText("Test smoke and CO alarms")).toBeInTheDocument()
     expect(screen.getByText("Due today")).toBeInTheDocument()
     expect(screen.getByText("A Sunday summary of your week")).toBeInTheDocument()

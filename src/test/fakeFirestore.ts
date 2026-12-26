@@ -100,6 +100,9 @@ export const fakeDb = {
   write(path: string, data: Data, opts?: { merge?: boolean }): void {
     applySet({ kind: "doc", path, id: lastSegment(path) }, data, opts)
   },
+  /** The next transaction commit lands but is answered with an error, so the
+   *  SDK runs the callback again (seen in CI, 2026-12-23: 400 failed-precondition). */
+  loseNextCommitAnswer: false,
   /** How many times runTransaction ran its callback, across the test. */
   transactionAttempts: 0,
   /** Replace the whole database with `docs` (full document path → data) and zero the counters. */
@@ -111,6 +114,7 @@ export const fakeDb = {
     fakeDb.offline = false
     fakeDb.failWith = null
     fakeDb.afterRead = null
+    fakeDb.loseNextCommitAnswer = false
     fakeDb.transactionAttempts = 0
     writes.length = 0
     autoId = 0
@@ -410,6 +414,10 @@ export const fakeFirestoreModule = {
       const stale = [...seen].some(([path, version]) => (versions.get(path) ?? 0) !== version)
       if (!stale) {
         for (const op of ops) op()
+        if (fakeDb.loseNextCommitAnswer) {
+          fakeDb.loseNextCommitAnswer = false
+          continue
+        }
         return result
       }
       if (attempt >= MAX_TRANSACTION_ATTEMPTS) {

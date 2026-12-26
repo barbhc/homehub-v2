@@ -15,6 +15,7 @@ import type { HomeProfileUpsert, HomeType, Climate, ClimateSource } from "./home
 import { toArea } from "./homeProfileService"
 import type { CareFacts } from "../../../../shared/care/library"
 import type { Hazard } from "../../../../shared/area/zipArea"
+import { reportFirstMinute } from "./firstMinuteTelemetry"
 
 export const DRAFT_KEY = "homehub:firstMinuteDraft"
 /** Set (sessionStorage) when a save is asked for in THIS browser visit. A
@@ -31,7 +32,7 @@ export type WhyNot = "building" | "none" | "recent" | "not_for_me"
 /** What the steps would have written to the home doc, had there been one. */
 export type DraftProfile = Pick<
   HomeProfileUpsert,
-  "zip" | "climate" | "freeze_risk" | "climate_source" | "area" | "home_type" | "completed_at" | "care_facts" | "dismissed_care"
+  "zip" | "climate" | "freeze_risk" | "climate_source" | "area" | "home_type" | "ownership" | "completed_at" | "care_facts" | "dismissed_care"
 >
 
 /** The list screen's choices, so a reload shows the list exactly as it was left. */
@@ -76,6 +77,7 @@ const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.i
 const STEPS: readonly Step[] = ["zip", "area", "list", "addzip"]
 const HOME_TYPES: readonly HomeType[] = ["house", "condo", "townhouse", "apartment", "other"]
 const CLIMATES: readonly Climate[] = ["mild", "moderate", "cold", "hot"]
+const OWNERSHIPS = ["own", "rent"] as const
 const SOURCES: readonly ClimateSource[] = ["zip", "owner"]
 const ANSWERS: readonly Answer[] = ["yes", "no", "unsure"]
 const WHY: readonly (WhyNot | "skip")[] = ["building", "none", "recent", "not_for_me", "skip"]
@@ -130,6 +132,8 @@ export function parseProfile(x: unknown): DraftProfile {
   if (x.area !== undefined) p.area = toArea(x.area)
   const type = oneOf(HOME_TYPES, x.home_type)
   if (type) p.home_type = type
+  const own = oneOf(OWNERSHIPS, x.ownership)
+  if (own) p.ownership = own
   if (typeof x.completed_at === "string" && !Number.isNaN(Date.parse(x.completed_at))) p.completed_at = x.completed_at
   if (x.care_facts !== undefined) p.care_facts = parseFacts(x.care_facts)
   if (Array.isArray(x.dismissed_care)) p.dismissed_care = x.dismissed_care.filter((k): k is string => typeof k === "string")
@@ -198,7 +202,9 @@ export function loadDraft(now = Date.now()): FirstMinuteDraft | null {
     if (!d || now - d.savedAt > DRAFT_MAX_AGE_MS) return null
     return d
   } catch (err) {
-    console.warn("[first minute] could not read the saved draft:", err instanceof Error ? err.message : err)
+    const msg = err instanceof Error ? err.message : String(err)
+    console.warn("[first minute] could not read the saved draft:", msg)
+    reportFirstMinute("draft_storage", `read: ${msg}`, { level: "warning", once: true })
     return null
   }
 }
@@ -207,7 +213,10 @@ export function saveDraft(d: FirstMinuteDraft): void {
   try {
     window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...d, savedAt: Date.now() }))
   } catch (err) {
-    console.warn("[first minute] could not keep the draft on this device:", err instanceof Error ? err.message : err)
+    const msg = err instanceof Error ? err.message : String(err)
+    console.warn("[first minute] could not keep the draft on this device:", msg)
+    // Every step writes the draft, so a blocked storage would report on each tap: once is enough.
+    reportFirstMinute("draft_storage", `write: ${msg}`, { level: "warning", once: true })
   }
 }
 
@@ -250,5 +259,16 @@ export function startingDraft(): FirstMinuteDraft {
   } catch (err) {
     console.warn("[first minute] could not read the save mark:", err instanceof Error ? err.message : err)
   }
-  return asked ? d : { ...d, pending: null, createdHomeId: null, addedKeys: [] }
+  if (asked) return d
+  // A save that was asked for and never finished, opened in a new visit. By
+  // design it is not run (it may be someone else's), but it is the trace a
+  // lost visit leaves — the app reloaded or was closed mid-signup — so say so.
+  if (d.pending || d.createdHomeId) {
+    reportFirstMinute("draft_dropped", d.createdHomeId ? "a half-made save from another visit" : "a waiting save from another visit", {
+      level: "warning",
+      once: true,
+      extra: { step: d.step, kind: d.pending?.kind ?? null, ageMinutes: Math.round((Date.now() - d.savedAt) / 60_000) },
+    })
+  }
+  return { ...d, pending: null, createdHomeId: null, addedKeys: [] }
 }

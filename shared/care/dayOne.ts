@@ -192,14 +192,39 @@ export const KIND_SUBTYPE: Partial<Record<CareKind, string>> = {
 }
 
 /**
- * Where "Add My Exact Models" goes (before-friends B2 and B4). An item made in
- * this visit is where its brand, model and manual go: one → its page, several
- * → Items. Otherwise the add screen's appliance lane, with the kind pre-picked
- * when exactly one appliance is ticked and the add screen has a chip for it.
+ * Hard to identify: a home system (furnace, central air, water heater). Its
+ * label can be behind a panel or out of reach, and it isn't sold where a
+ * model number is easy to look up, so Homehub never leads with asking for it
+ * (owner, 2026-12-23). Appliances are easy: the label is usually inside the
+ * door or on the back.
  */
-export function exactModelsTarget(createdItemIds: string[], tickedKinds: CareKind[]): string {
-  if (createdItemIds.length === 1) return `/items/${createdItemIds[0]}`
-  if (createdItemIds.length > 1) return "/inventory"
+export function hardToIdentify(kind: CareKind): boolean {
+  return APPLIANCES.find((a) => a.kind === kind)?.itemCategory === "system"
+}
+
+/** Items made in this visit, with their kind. */
+export interface CreatedItem { id: string; kind: CareKind }
+
+/** The several-items step-through: easy ones are the steps, hard ones are listed at the end. */
+export function exactModelsStepsPath(created: CreatedItem[]): string {
+  const easy = created.filter((c) => !hardToIdentify(c.kind)).map((c) => c.id)
+  const hard = created.filter((c) => hardToIdentify(c.kind)).map((c) => c.id)
+  return `/items/models?ids=${easy.join(",")}${hard.length ? `&hard=${hard.join(",")}` : ""}`
+}
+
+/**
+ * Where "Add My Exact Models" goes (before-friends B2 and B4). An item made in
+ * this visit is where its brand, model and manual go: one → its brand-and-model
+ * screen (`/items/:id/model`; Sonia's test 2026-12-14 — its page had no way to
+ * enter either on a phone); several with at least one easy to identify → the
+ * one-at-a-time step-through over the easy ones (Sonia's "bulk select and then
+ * go into detail for each", owner 2026-12-23); several, all hard → Items.
+ * Otherwise the add screen's appliance lane, with the kind pre-picked when
+ * exactly one appliance is ticked and the add screen has a chip for it.
+ */
+export function exactModelsTarget(created: CreatedItem[], tickedKinds: CareKind[]): string {
+  if (created.length === 1) return `/items/${created[0].id}/model`
+  if (created.length > 1) return created.some((c) => !hardToIdentify(c.kind)) ? exactModelsStepsPath(created) : "/inventory"
   const sub = tickedKinds.length === 1 ? KIND_SUBTYPE[tickedKinds[0]] : undefined
   return `/inventory/add?lane=appliance${sub ? `&kind=${sub}` : ""}`
 }

@@ -73,25 +73,83 @@ beforeEach(() => {
   window.localStorage.clear()
 })
 
-describe("What's in your home?", () => {
-  it("a tap shows the care and writes nothing; essentials come pre-checked", async () => {
+describe("What's in your home? — tick several, one Add (Sonia I2, owner 2026-12-23)", () => {
+  it("taps tick several and write nothing; no per-appliance panel opens", async () => {
     renderCard()
     await screen.findByText("What's in your home?")
-    tap("Furnace")
-    const panel = screen.getByTestId("appliance-panel")
-    expect(within(panel).getByRole("checkbox", { name: /Replace the air filter/ })).toBeChecked()
-    expect(within(panel).getByRole("checkbox", { name: /Furnace or HVAC service/ })).not.toBeChecked()
-    expect(within(panel).getByText(/Call a pro/)).toBeInTheDocument()
+    expect(screen.getByText("Tick everything you have. You'll see their care next.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /See their care/ })).toBeNull()
+    tap("Water heater")
+    tap("Dishwasher")
+    expect(screen.getByRole("button", { name: "Water heater" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Dishwasher" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "See their care (2)" })).toBeInTheDocument()
+    // Not rendered: the old one-appliance panel.
+    expect(screen.queryByTestId("appliance-panel")).toBeNull()
+    expect(screen.queryByText(/Typical care for a/)).toBeNull()
+    tap("Dishwasher") // untick
+    expect(screen.getByRole("button", { name: "See their care (1)" })).toBeInTheDocument()
     expect(createItemUnit).not.toHaveBeenCalled()
     expect(addLibraryTask).not.toHaveBeenCalled()
   })
 
-  it("Add makes the item in its usual room and the checked task, starting this week", async () => {
+  it("See their care: one list grouped by appliance, essentials pre-checked, nothing written yet", async () => {
     renderCard()
     await screen.findByText("What's in your home?")
     tap("Furnace")
-    tap("Add furnace and 1 task")
-    expect(await screen.findByText("Added your furnace with 1 task.")).toBeInTheDocument()
+    tap("Dishwasher")
+    tap("See their care (2)")
+    expect(screen.getByRole("heading", { name: "Their typical care" })).toBeInTheDocument()
+    expect(screen.getByText("Untick anything you don't want. Nothing is added until you tap Add.")).toBeInTheDocument()
+    const groups = screen.getAllByTestId("care-group")
+    expect(groups.map((g) => within(g).getByRole("heading").textContent)).toEqual(["Furnace", "Dishwasher"])
+    expect(within(groups[0]).getByRole("checkbox", { name: /Replace the air filter/ })).toBeChecked()
+    expect(within(groups[0]).getByRole("checkbox", { name: /Furnace or HVAC service/ })).not.toBeChecked()
+    expect(within(groups[0]).getByText(/Call a pro/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Add 2 items and \d+ tasks?$/ })).toBeInTheDocument()
+    expect(createItemUnit).not.toHaveBeenCalled()
+    expect(addLibraryTask).not.toHaveBeenCalled()
+  })
+
+  it("Back keeps the picks", async () => {
+    renderCard()
+    await screen.findByText("What's in your home?")
+    tap("Washer")
+    tap("Dryer")
+    tap("See their care (2)")
+    tap("Back")
+    expect(screen.getByRole("button", { name: "Washer" })).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "See their care (2)" })).toBeInTheDocument()
+  })
+
+  it("the next step is scrolled into view, by the least it takes (U1)", async () => {
+    const scrolled: { el: Element; opts: unknown }[] = []
+    const before = Element.prototype.scrollIntoView
+    const raf = window.requestAnimationFrame
+    Element.prototype.scrollIntoView = function (opts) { scrolled.push({ el: this, opts }) }
+    window.requestAnimationFrame = (cb) => { cb(0); return 0 }
+    try {
+      renderCard()
+      await screen.findByText("What's in your home?")
+      tap("Furnace")
+      expect(scrolled).toEqual([])
+      tap("See their care (1)")
+      expect(scrolled).toHaveLength(1)
+      expect(scrolled[0].el).toBe(screen.getByTestId("appliances-card"))
+      expect(scrolled[0].opts).toMatchObject({ block: "nearest" })
+    } finally {
+      Element.prototype.scrollIntoView = before
+      window.requestAnimationFrame = raf
+    }
+  })
+
+  it("Add makes each item in its usual room and its checked tasks, starting this week", async () => {
+    renderCard()
+    await screen.findByText("What's in your home?")
+    tap("Furnace")
+    tap("See their care (1)")
+    tap("Add 1 item and 1 task")
+    expect(await screen.findByText("Added 1 item and 1 task.")).toBeInTheDocument()
     expect(createItemUnit).toHaveBeenCalledWith(expect.objectContaining({ display_name: "Furnace", category: "furnace", room_id: "room-utility" }))
     expect(addLibraryTask).toHaveBeenCalledTimes(1)
     expect(addLibraryTask).toHaveBeenCalledWith("home-1", "item-new", expect.objectContaining({ key: "furnace.filter" }), { firstDue: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
@@ -104,10 +162,12 @@ describe("What's in your home?", () => {
     renderCard()
     await screen.findByText("What's in your home?")
     tap("Furnace")
-    tap("Add furnace and 1 task")
-    expect(await screen.findByText(/Your furnace is added, but a task couldn't be/)).toBeInTheDocument()
+    tap("See their care (1)")
+    tap("Add 1 item and 1 task")
+    expect(await screen.findByText(/Couldn't add a task for your furnace. Everything else is in./)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull()
     tap("Add 1 task")
-    expect(await screen.findByText("Added your furnace with 1 task.")).toBeInTheDocument()
+    expect(await screen.findByText("Added 1 item and 1 task.")).toBeInTheDocument()
     expect(createItemUnit).toHaveBeenCalledTimes(1)
     expect(addLibraryTask).toHaveBeenCalledTimes(2)
   })
@@ -116,8 +176,9 @@ describe("What's in your home?", () => {
     renderCard()
     await screen.findByText("What's in your home?")
     tap("Water heater")
-    tap("Add water heater")
-    await screen.findByText("Added your water heater.")
+    tap("See their care (1)")
+    fireEvent.click(screen.getByRole("button", { name: /^Add 1 item/ }))
+    await screen.findByText(/^Added 1 item/)
     expect(upsertHomeProfile).toHaveBeenCalledWith("home-1", { care_facts: { has_water_heater: true } })
   })
 
@@ -144,53 +205,63 @@ describe("What's in your home?", () => {
   })
 })
 
-describe("its footer: Add My Exact Models (before-friends B4, D5)", () => {
-  it("replaces Snap a label instead", async () => {
-    renderCard()
+describe("after Add: exact models for the easy ones only (owner, 2026-12-23)", () => {
+  let n = 0
+  beforeEach(() => {
+    n = 0
+    createItemUnit.mockImplementation(async () => ({ data: { item_unit_id: `item-${++n}` }, error: null }))
+  })
+
+  const addKinds = async (...names: string[]) => {
+    for (const name of names) tap(name)
+    tap(`See their care (${names.length})`)
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Add ${names.length} items?`) }))
+    await screen.findByText(new RegExp(`^Added ${names.length} items?`))
+  }
+
+  it("before anything is ticked, the D5 footer: Add My Exact Models opens the appliance lane", async () => {
+    renderRouted()
     await screen.findByText("What's in your home?")
-    expect(screen.getByRole("button", { name: "Add My Exact Models" })).toBeInTheDocument()
     expect(screen.getByText("Brand and model, or the manual, gets you the maker's schedule.")).toBeInTheDocument()
     expect(screen.queryByText(/Snap a label instead/)).toBeNull()
-    // The first line stays.
-    expect(screen.getByText("Tap what you have to get its typical care. Snap its label later for the exact schedule.")).toBeInTheDocument()
-  })
-
-  it("nothing selected: the appliance lane", async () => {
-    renderRouted()
-    await screen.findByText("What's in your home?")
     tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/inventory/add?lane=appliance")
-    expect(screen.getByTestId("landed").textContent).not.toContain("kind=")
+    expect(screen.getByTestId("landed")).toHaveTextContent(/^\/inventory\/add\?lane=appliance$/)
   })
 
-  it("a selected chip that the add screen knows: its kind pre-picked", async () => {
-    renderRouted()
+  it("ticking hides the footer: one filled button, See their care", async () => {
+    renderCard()
     await screen.findByText("What's in your home?")
     tap("Dishwasher")
-    tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/inventory/add?lane=appliance&kind=dishwasher")
+    expect(screen.queryByRole("button", { name: "Add My Exact Models" })).toBeNull()
   })
 
-  it("after a half-failed add (item made, task refused): still that item", async () => {
-    svc.taskFailsOnce = true
+  it("easy and hard added: Add their exact models counts only the easy ones and steps through them", async () => {
     renderRouted()
     await screen.findByText("What's in your home?")
-    tap("Furnace")
-    tap("Add furnace and 1 task")
-    await screen.findByText(/Your furnace is added, but a task couldn't be/)
-    tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/items/item-new")
+    await addKinds("Water heater", "Dishwasher", "Washer", "Dryer")
+    expect(screen.getByText("Dishwasher, washer and dryer. Their labels are easy to find, usually inside the door.")).toBeInTheDocument()
+    tap("Add their exact models (3)")
+    expect(screen.getByTestId("landed")).toHaveTextContent("/items/models?ids=item-2,item-3,item-4&hard=item-1")
   })
 
-  it("after an add: the item she just made, never a second one (Codex)", async () => {
+  it("one easy: Add its exact model opens its model screen", async () => {
     renderRouted()
     await screen.findByText("What's in your home?")
-    tap("Furnace")
-    tap("Add furnace and 1 task")
-    await screen.findByText("Added your furnace with 1 task.")
-    tap("Add My Exact Models")
-    expect(screen.getByTestId("landed")).toHaveTextContent("/items/item-new")
-    expect(createItemUnit).toHaveBeenCalledTimes(1)
+    await addKinds("Dishwasher")
+    expect(screen.getByText("Dishwasher. Its label is easy to find, usually inside the door.")).toBeInTheDocument()
+    tap("Add its exact model")
+    expect(screen.getByTestId("landed")).toHaveTextContent(/^\/items\/item-1\/model$/)
+  })
+
+  it("only hard ones: no model button; typical care is set, and a quiet link", async () => {
+    renderRouted()
+    await screen.findByText("What's in your home?")
+    await addKinds("Furnace", "Water heater")
+    expect(screen.queryByRole("button", { name: /exact model/i })).toBeNull()
+    expect(screen.getByText("Their typical care is set. Furnace and water heater labels can be hard to reach, so there's nothing more to do now.")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument()
+    tap("Know a model? Add it")
+    expect(screen.getByTestId("landed")).toHaveTextContent(/^\/inventory$/)
   })
 })
 

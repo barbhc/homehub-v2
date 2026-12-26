@@ -2,7 +2,7 @@
  * "Add details" after Mark done, and the "Last time" card (mock
  * task-done-details version C — Barb picked it 2026-12-09, on EVERY task, not
  * only pro ones). What must be true (requirements.md, Who did it 1–7):
- *  - Mark done → Confirm writes exactly what it wrote before (no details).
+ *  - Mark done alone writes no details; saving details writes the Done first.
  *  - The Done bar then offers "Add details"; nothing is picked or filled in.
  *  - Saving writes who / cost / note onto the COMPLETED instance and nothing else.
  *  - A new pro is saved to Pros first, and the visit names that pro.
@@ -55,6 +55,7 @@ vi.mock("react-router-dom", () => ({
 }))
 
 import { RefinedTaskDetail } from "./RefinedTaskDetail"
+import { resetDoneQueueForTests } from "./tasks/doneQueue"
 
 const EMPTY = { who: null, cost: null, notes: null, photos: [] }
 const DETAIL = {
@@ -68,6 +69,8 @@ const DETAIL = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
+  resetDoneQueueForTests()
   getTaskDetail.mockResolvedValue({ data: { ...DETAIL }, error: null })
   markTaskInstanceDone.mockResolvedValue({ success: true, data: {}, nextInstanceId: "ti-2" })
   saveCompletionDetails.mockResolvedValue({ error: null })
@@ -78,16 +81,12 @@ async function markDone() {
   render(<RefinedTaskDetail taskInstanceId="ti-1" homeId="home-1" onBack={vi.fn()} />)
   await screen.findAllByText("Clean the dryer vent duct")
   fireEvent.click(screen.getAllByRole("button", { name: /mark done/i })[0])
-  fireEvent.click(await screen.findByRole("button", { name: /^confirm$/i }))
-  await waitFor(() => expect(markTaskInstanceDone).toHaveBeenCalledTimes(1))
 }
 
 describe("task page — Add details (version C)", () => {
   it("Mark done writes no details; the Done bar then offers Add details, nothing pre-picked", async () => {
     expect(screen.queryByRole("button", { name: /add details/i })).toBeNull()
     await markDone()
-    // Confirm alone is what it always was: no note, nothing about who.
-    expect(markTaskInstanceDone.mock.calls[0][2]).toBeNull()
     expect(saveCompletionDetails).not.toHaveBeenCalled()
 
     fireEvent.click((await screen.findAllByRole("button", { name: /^add details$/i }))[0])
@@ -97,6 +96,26 @@ describe("task page — Add details (version C)", () => {
     expect(within(sheet).getByLabelText(/^note$/i)).toHaveValue("")
     // Save stays off until something changed.
     expect(within(sheet).getByRole("button", { name: /^save$/i })).toBeDisabled()
+    expect(markTaskInstanceDone).not.toHaveBeenCalled()
+  })
+
+  it("a Done refused on Save says so in the sheet, keeps what was typed, and saves on a second try", async () => {
+    markTaskInstanceDone.mockResolvedValueOnce({ success: false, error: "INTERNAL" })
+    await markDone()
+    fireEvent.click((await screen.findAllByRole("button", { name: /^add details$/i }))[0])
+    const sheet = await screen.findByRole("dialog", { name: "About this visit" })
+    fireEvent.change(within(sheet).getByLabelText(/^cost$/i), { target: { value: "20" } })
+    fireEvent.click(within(sheet).getByRole("button", { name: /^save$/i }))
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent("Couldn't mark this done.")
+    expect(within(sheet).getByLabelText(/^cost$/i)).toHaveValue("20")
+    expect(saveCompletionDetails).not.toHaveBeenCalled()
+
+    fireEvent.click(within(sheet).getByRole("button", { name: /^save$/i }))
+    await waitFor(() => expect(saveCompletionDetails).toHaveBeenCalledTimes(1))
+    expect(markTaskInstanceDone).toHaveBeenCalledTimes(2)
+    // Details are on a written completion now, so there is nothing to undo: not rendered.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.queryAllByRole("button", { name: "Undo" })).toHaveLength(0)
   })
 
   it("saves a saved pro, cost and note onto the completed instance, then shows Last time", async () => {
@@ -116,6 +135,10 @@ describe("task page — Add details (version C)", () => {
       notes: "Moderate lint.",
       photos: [],
     })
+    // The Done is written before the details go on it, with no note of its own.
+    expect(markTaskInstanceDone).toHaveBeenCalledTimes(1)
+    expect(markTaskInstanceDone.mock.calls[0][2]).toBeNull()
+    expect(markTaskInstanceDone.mock.invocationCallOrder[0]).toBeLessThan(saveCompletionDetails.mock.invocationCallOrder[0])
     expect(saveProvider).not.toHaveBeenCalled()
     const card = await screen.findByTestId("last-time")
     expect(card).toHaveTextContent("Bay Area Vent Pros")

@@ -282,6 +282,28 @@ for (const vp of PHONES) {
       expect(bottomOf(last), `the task page's last control ends under the Mark done bar @ ${vp.name}`).toBeLessThanOrEqual(barBox.y + 1)
     })
 
+    // U6: Mark done is one tap. Undone here, so nothing is written.
+    test("task page: the Done bar stands on the tab bar, its buttons are full size, and Undo brings Mark done back", async ({ page }) => {
+      await openTaskPage(page)
+      const bar = page.getByTestId("task-action-bar")
+      await bar.getByRole("button", { name: "Mark done" }).click()
+      await expect(bar.getByRole("status")).toContainText(/^DoneNext due /)
+      // Not rendered: the "Nice work" sheet and its Confirm are gone.
+      await expect(page.getByText("Nice work")).toHaveCount(0)
+      await expect(page.getByRole("button", { name: "Confirm" })).toHaveCount(0)
+      const barBox = (await bar.boundingBox())!
+      await expectOnTabBar(page, barBox, "Done bar", vp)
+      for (const name of ["Undo", "Add details"]) {
+        const b = (await bar.getByRole("button", { name }).boundingBox())!
+        expect(b.height, `${name} @ ${vp.name}`).toBeGreaterThanOrEqual(44)
+        expect(b.width, `${name} @ ${vp.name}`).toBeGreaterThanOrEqual(44)
+        expect(b.x + b.width, `${name} runs off the screen @ ${vp.name}`).toBeLessThanOrEqual(vp.width)
+      }
+      await bar.getByRole("button", { name: "Undo" }).click()
+      await expect(bar.getByRole("button", { name: "Mark done" })).toBeVisible()
+      await expect(bar.getByRole("button", { name: "Undo" })).toHaveCount(0)
+    })
+
     test("deep clean: the session footer sits above the tab bar", async ({ page }) => {
       await gotoStable(page, "/maintenance?view=cleaning")
       await page.getByRole("button", { name: /Start cleaning/ }).filter({ visible: true }).first().click()

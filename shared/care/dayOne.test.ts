@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { APPLIANCES, applianceCare, appliancesToOffer, askStarters, askStartersForHome, careForPicks, exactModelsTarget, HOME_PICK_GROUPS, KIND_SUBTYPE, nextQuestion, type HomePick } from "./dayOne"
+import { APPLIANCES, applianceCare, hardToIdentify, appliancesToOffer, askStarters, askStartersForHome, careForPicks, exactModelsTarget, HOME_PICK_GROUPS, KIND_SUBTYPE, nextQuestion, type HomePick } from "./dayOne"
 
 const by = (label: string) => APPLIANCES.find((a) => a.label === label)!
 const keys = (rows: { entry: { key: string } }[]) => rows.map((r) => r.entry.key)
@@ -208,9 +208,13 @@ describe("Add My Exact Models — where it goes", () => {
     expect(exactModelsTarget([], ["range_hood"])).toBe("/inventory/add?lane=appliance")
   })
 
-  it("an item made in this visit: its page; several: Items", () => {
-    expect(exactModelsTarget(["item-1"], ["dishwasher"])).toBe("/items/item-1")
-    expect(exactModelsTarget(["item-1", "item-2"], [])).toBe("/inventory")
+  it("an item made in this visit: its brand-and-model screen; several: Items", () => {
+    expect(exactModelsTarget([{ id: "item-1", kind: "dishwasher" }], ["dishwasher"])).toBe("/items/item-1/model")
+    expect(exactModelsTarget([{ id: "item-1", kind: "water_heater" }, { id: "item-2", kind: "furnace" }], [])).toBe("/inventory")
+    // Several with an easy one: the step-through, easy ones as steps, hard ones listed (owner, 2026-12-23).
+    expect(exactModelsTarget([{ id: "w", kind: "water_heater" }, { id: "d", kind: "dishwasher" }, { id: "x", kind: "washer" }], []))
+      .toBe("/items/models?ids=d,x&hard=w")
+    expect(exactModelsTarget([{ id: "d", kind: "dishwasher" }, { id: "x", kind: "dryer" }], [])).toBe("/items/models?ids=d,x")
   })
 
   it("every kind it sends is one of the add screen's chips", async () => {
@@ -221,5 +225,11 @@ describe("Add My Exact Models — where it goes", () => {
       dishwasher: "dishwasher", washer: "washing-machine", dryer: "dryer",
       refrigerator: "refrigerator", water_heater: "water-heater", furnace: "hvac-furnace",
     })
+  })
+})
+
+describe("hardToIdentify (owner, 2026-12-23)", () => {
+  it("home systems are hard; appliances are easy", () => {
+    expect(APPLIANCES.filter((a) => hardToIdentify(a.kind)).map((a) => a.label)).toEqual(["Furnace", "Central air", "Water heater"])
   })
 })

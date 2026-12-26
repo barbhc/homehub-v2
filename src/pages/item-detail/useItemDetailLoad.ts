@@ -104,6 +104,8 @@ export function useItemDetailLoad(homeId: string | undefined, itemId: string | u
         // item that does not exist — "Item not found · This item may have been
         // removed" is not something to say about a dropped connection.
         if (itemRes.error) {
+          // The page says "check your connection" in words; the reason is here.
+          console.warn(`[item] could not load item ${itemId} (home ${homeId}):`, itemRes.error.message)
           setOutcome({ key, status: "failed", error: itemRes.error.message })
           return
         }
@@ -127,6 +129,7 @@ export function useItemDetailLoad(homeId: string | undefined, itemId: string | u
         // indistinguishable from the app just being slow — which is exactly
         // how it was reported. Say so, and let them retry.
         if (cancelled) return
+        console.warn(`[item] could not load item ${itemId} (home ${homeId}):`, e instanceof Error ? e.message : e)
         setOutcome({ key, status: "failed", error: e instanceof Error ? e.message : "Could not load this item." })
       },
     )

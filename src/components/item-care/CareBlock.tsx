@@ -23,6 +23,7 @@ import type { ItemUnit, KnowledgeChunk, Json } from "@/integrations/types"
 import { getTaskInstances, type TaskInstanceWithDetails, type TaskSupplyEmbed, type TaskTemplateWithSchedule } from "@/modules/care"
 import { addLibraryTask, dismissLibrarySuggestion, applyLibraryBackstop, archiveTaskTemplate, libraryKeyOf } from "@/modules/care"
 import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
 import { UnscheduledUndo } from "@/components/tasks/UnscheduledUndo"
 import { InlineError } from "@/components/layout/LoadStates"
 import { useTaskActions } from "@/components/home/tasks/shared"
@@ -46,7 +47,7 @@ import { updateItemUnit } from "@/modules/items/services/itemService"
 import { hasPlaceholderName, nameForKnownKind } from "@/modules/inventory/services/postCreateLookup"
 import { WHAT_IS_IT_CHIPS, KIND_CATEGORY } from "@/components/smart-add/identifyData"
 import { ScanningLine } from "@/components/manuals/ScanningLine"
-import type { ManualReading } from "@/lib/manualReviewState"
+import { awaitingReviewLine, type ManualFound, type ManualReading } from "@/lib/manualReviewState"
 import { SupplyRows } from "./SupplyRows"
 import { RowGroup, RowButton } from "./RowGroup"
 import { TemplateGuideCard } from "@/components/guides/TemplateGuideCard"
@@ -236,7 +237,7 @@ function Card({ children }: { children: React.ReactNode }) {
  *  thing that moves while a manual is read. */
 function Placeholders() {
   return (
-    <div className="mt-3.5 flex flex-col gap-2" aria-hidden="true">
+    <div className="mt-3.5 flex flex-col gap-2" aria-hidden="true" data-testid="upkeep-placeholders">
       {[0, 1, 2].map((i) => (
         <div key={i} className="h-[46px] rounded-[16px]" style={{ background: "var(--hh-surface2)", opacity: 1 - i * 0.25 }} />
       ))}
@@ -751,6 +752,8 @@ export interface CareBlockProps {
    *  "has a manual" nor "being read", and without it the page offered to add the
    *  manual ParsePickupCard was reporting on. See lib/manualReviewState. */
   manualAwaitingReview?: boolean
+  /** What that read found, from the hand-off card; null until known. */
+  manualFound?: ManualFound | null
   /** This device refused notifications (lib/notifyGate): no row draws a bell.
    *  Required — every door answers it, the way the review's doors do. */
   notificationsBlocked: boolean
@@ -771,9 +774,17 @@ export interface CareBlockProps {
   onTaskAdded?: () => void
   /** HH-157: "Edit" on a task row opens the item's Review tasks sheet. */
   onEditTask?: () => void
+  /**
+   * The phone item page lists "Add the manual" in its setup checklist (owner's
+   * layout A, 2026-12-22), so the no-upkeep card never offers a second manual
+   * door, and with typical care to offer it is those rows alone: no "No upkeep
+   * yet" headline, no sentence.
+   * Off by default: every other caller keeps the full card.
+   */
+  manualDoorElsewhere?: boolean
 }
 
-export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask }: CareBlockProps) {
+export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = null, manualAwaitingReview, manualFound = null, notificationsBlocked, onOpenManualPage, canOpenManual = false, onItemUpdate, onAddManual, focusTaskId = null, m, onTaskAdded, onEditTask, manualDoorElsewhere = false }: CareBlockProps) {
   // One partition, by the same rule the review wizard uses — and since round 18
   // that rule is the KIND of work, not its importance. The bands below are the
   // same four words the review shows, in the same order, because a task filed
@@ -862,7 +873,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   })
   const completeInstance = async (instanceId: string): Promise<{ error: string | null; undone?: boolean }> => {
     const label = tasks.find((t) => dueByTemplate.get(t.task_template_id)?.instanceId === instanceId)?.title ?? null
-    const out = await actions.done(instanceId, label)
+    const out = await actions.done(instanceId, label, item.item_unit_id)
     if (out.status === "failed") return { error: out.message }
     return { error: null, undone: out.status === "undone" }
   }
@@ -1031,8 +1042,9 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
   }
 
   // HH-141 (S2, S3): read, but nothing saved yet. The findings are one tap
-  // away on the hand-off card above, so this holds the space they will fill
-  // and says where they come from. It deliberately carries NO button: a second
+  // away on the hand-off card above, so this says where they come from — in
+  // words alone: three grey bars under it read as a page still loading (U15,
+  // owner 2026-12-23). It deliberately carries NO button: a second
   // primary next to the card's own would be two doors to one decision, which is
   // the pattern the review consolidation removed. Nothing is saved before Save
   // (HH-134), so no rows render yet either.
@@ -1041,9 +1053,8 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
       <Card>
         <div className="p-4" aria-live="polite">
           <p className="text-[0.84375rem]" style={{ color: SUB }}>
-            Upkeep lands here once you save the review.
+            {awaitingReviewLine(manualFound)}
           </p>
-          <Placeholders />
         </div>
       </Card>
     )
@@ -1069,6 +1080,22 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
     // typical care she passed on keeps the earlier sentence (owner, Nov 25:
     // Don't Add stays as it is).
     const noTypicalCare = !hasManual && offered.length === 0 && !askKind && entriesForKind(kindOf(item)).length === 0
+    if (manualDoorElsewhere && offered.length > 0) {
+      return (
+        <div data-testid="no-upkeep-card" className="flex flex-col gap-2">
+          {offered.map((sug) => (
+            <SuggestedRow
+              key={sug.entry.key}
+              variant="lead"
+              leadLine={`Suggested · most ${kindLabel} need it`}
+              suggestion={sug}
+              onAdd={() => addSuggestion(sug.entry.key)}
+              onDismiss={() => dismissSuggestion(sug.entry.key)}
+            />
+          ))}
+        </div>
+      )
+    }
     return (
       <Card>
         <div data-testid="no-upkeep-card" className="flex flex-col items-center gap-3 px-4 py-7 text-center">
@@ -1086,7 +1113,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
                   // Only a "Brand Model" placeholder asks now, so the model is always there to name.
                   ? "We couldn't tell what this is from its model. Pick one to see its typical care."
                   : noTypicalCare
-                    ? "No typical care for this yet. Add its manual, or add your own task."
+                    ? (manualDoorElsewhere ? "No typical care for this yet. Add your own task." : "No typical care for this yet. Add its manual, or add your own task.")
                     : "The manual is where this item's schedule, warranty window and answers come from."}
           </p>
           {askKind && (
@@ -1109,7 +1136,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
               {pickError && (
                 <p role="alert" className="text-[0.75rem] font-medium" style={{ color: CLAY }}>{pickError}</p>
               )}
-              {onAddManual && <p className="text-[0.84375rem]" style={{ color: SUB }}>Or add the manual for the exact schedule.</p>}
+              {onAddManual && !manualDoorElsewhere && <p className="text-[0.84375rem]" style={{ color: SUB }}>Or add the manual for the exact schedule.</p>}
             </>
           )}
           {offered.length > 0 && (
@@ -1127,7 +1154,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
           )}
           {noTypicalCare && (
             <div className="flex w-full max-w-[280px] flex-col gap-2.5" data-testid="no-typical-care-actions">
-              {onAddManual && (
+              {onAddManual && !manualDoorElsewhere && (
                 <button
                   type="button"
                   onClick={onAddManual}
@@ -1147,7 +1174,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
               </Link>
             </div>
           )}
-          {!noTypicalCare && !hasManual && onAddManual && (
+          {!noTypicalCare && !hasManual && onAddManual && !manualDoorElsewhere && (
             // The card's ONE filled button (design/task-card.md, HH-109): each
             // task's Add above is outlined, Don't Add is text.
             <button
@@ -1266,6 +1293,7 @@ export function CareBlock({ item, homeId, tasks, chunks, hasManual, reading = nu
         </Band>
       )}
 
+      <TaskActionSheets {...actions.sheets} />
       {actions.bar ? <UndoBar {...actions.bar} /> : (
         // Arrived from Edit task's "When needed" (mock unschedule/, screen 3).
         <UnscheduledUndo homeId={homeId} onRestored={() => { refetchInstances(); onTaskAdded?.() }} />

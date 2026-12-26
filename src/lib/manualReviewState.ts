@@ -97,6 +97,25 @@ export interface ItemManualState {
   reading: ManualReading | null
   /** A finished read waiting for its review (HH-141). */
   awaitingReview: boolean
+  /** What that read found, as the hand-off card counts it. Null until the card
+   *  has read the draft. */
+  found?: ManualFound | null
+}
+
+/** The review's rows: all of them, and the upkeep among them. */
+export interface ManualFound { total: number; maintenance: number }
+
+/**
+ * What an empty Upkeep says while a read waits for its review (U15). It counts
+ * what the button above it counts, and promises upkeep only when there is some.
+ */
+export function awaitingReviewLine(found: ManualFound | null | undefined): string {
+  if (found && found.maintenance > 0) {
+    return `Review the ${found.maintenance} ${found.maintenance === 1 ? "task" : "tasks"} we found, and upkeep shows here.`
+  }
+  if (found && found.total === 1) return "Review the 1 tip or step we found, and it shows here."
+  if (found && found.total > 1) return `Review the ${found.total} tips & steps we found, and they show here.`
+  return "Review what we found, and it shows here."
 }
 
 type LiveManual = ManualParseFacts & { parse_pages?: number | null }

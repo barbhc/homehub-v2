@@ -21,6 +21,8 @@ vi.mock("./homeProfileService", () => ({
 }))
 vi.mock("@/modules/care/services/careSuggestionService", () => ({ addLibraryTask: (...a: unknown[]) => svc.addLibraryTask(...a) }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+const report = vi.hoisted(() => vi.fn())
+vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report }))
 
 const { commitFirstMinute, addToExistingHome, FIRST_HOME_NAME } = await import("./firstMinuteCommit")
 
@@ -39,10 +41,11 @@ beforeEach(() => {
 describe("commitFirstMinute", () => {
   it("creates the home, writes the profile, then adds each task with its due date", async () => {
     const r = await commitFirstMinute(base)
+    expect(report).not.toHaveBeenCalled()
     expect(r).toEqual({ kind: "saved", homeId: "new1", addedKeys: ["home.alarm_test", "home.air_filter"] })
     expect(svc.createHome).toHaveBeenCalledWith({ name: FIRST_HOME_NAME, userId: "u1" })
-    // A condo also answers own-or-rent (seventeen fixes).
-    expect(svc.upsert).toHaveBeenCalledWith("new1", { ...base.patch, ownership: "own" })
+    // A home type never implies own or rent (Sonia 2026-12-14).
+    expect(svc.upsert).toHaveBeenCalledWith("new1", base.patch)
     expect(svc.addLibraryTask.mock.calls.map((c) => [c[0], c[2].key, c[3].firstDue])).toEqual([
       ["new1", "home.alarm_test", "2026-11-21"], ["new1", "home.air_filter", "2026-11-22"],
     ])
@@ -52,6 +55,7 @@ describe("commitFirstMinute", () => {
     svc.getPrimaryHome.mockResolvedValue({ data: null, error: { message: "unavailable" } })
     const r = await commitFirstMinute(base)
     expect(r).toMatchObject({ kind: "failed", message: "We couldn't check your account just now. Try again in a moment." })
+    expect(report).toHaveBeenCalledWith("lookup", "unavailable")
     expect(svc.createHome).not.toHaveBeenCalled()
     expect(svc.upsert).not.toHaveBeenCalled()
   })
@@ -70,6 +74,8 @@ describe("commitFirstMinute", () => {
     const r = await commitFirstMinute(base)
     expect(r).toEqual({ kind: "failed", message: "Couldn't create your home. Nothing was saved. Try again.", createdHomeId: null, addedKeys: [] })
     expect(svc.upsert).not.toHaveBeenCalled()
+    // Sentry hears which step failed and Firebase's own reason.
+    expect(report).toHaveBeenCalledWith("create_home", "Missing or insufficient permissions.")
   })
 
   it("a failed profile write keeps the new home's id so Try again reuses it", async () => {
@@ -118,7 +124,7 @@ describe("a home of theirs that was never set up", () => {
     const r = await commitFirstMinute(base)
     expect(r).toMatchObject({ kind: "saved", homeId: "h5" })
     expect(svc.createHome).not.toHaveBeenCalled()
-    expect(svc.upsert).toHaveBeenCalledWith("h5", { ...base.patch, ownership: "own" })
+    expect(svc.upsert).toHaveBeenCalledWith("h5", base.patch)
   })
 
   it("a set-up home, or one someone else created, is still asked about", async () => {
@@ -148,36 +154,19 @@ describe("addToExistingHome", () => {
   })
 })
 
-describe("commitFirstMinute — the home type answers own-or-rent", () => {
-  it("Apartment saves rent, Condo saves own, on a new home", async () => {
+// Sonia's usability test (2026-12-14): she rents a condo, and picking "Condo"
+// saved it as owned. Own or rent is now its own optional question on step 2
+// (home-type-question mock, Barb 2026-12-22), saved only when she taps it.
+describe("commitFirstMinute — own or rent is never implied", () => {
+  it("a condo or apartment alone saves no own-or-rent", async () => {
     await commitFirstMinute({ ...base, patch: { zip: "60614", home_type: "apartment" } })
-    expect(svc.upsert).toHaveBeenLastCalledWith("new1", { zip: "60614", home_type: "apartment", ownership: "rent" })
+    expect(svc.upsert.mock.calls.at(-1)![1]).not.toHaveProperty("ownership")
     await commitFirstMinute({ ...base, patch: { zip: "94110", home_type: "condo" } })
-    expect(svc.upsert).toHaveBeenLastCalledWith("new1", { zip: "94110", home_type: "condo", ownership: "own" })
-  })
-  it("a house or townhouse says nothing about it", async () => {
-    await commitFirstMinute({ ...base, patch: { zip: "94110", home_type: "house" } })
     expect(svc.upsert.mock.calls.at(-1)![1]).not.toHaveProperty("ownership")
   })
-  it("never overwrites an own-or-rent already stored on a home being finished", async () => {
-    svc.getPrimaryHome.mockResolvedValue({ data: { home_id: "h1", name: "My home", created_by: "u1" }, error: null })
-    svc.getProfile.mockResolvedValue({ data: { zip: null, home_type: null, climate: null, completed_at: null, ownership: "own" }, error: null })
-    await commitFirstMinute({ ...base, patch: { zip: "60614", home_type: "apartment" } })
-    expect(svc.upsert).toHaveBeenCalledWith("h1", { zip: "60614", home_type: "apartment" })
-  })
-  it("sets it on a home being finished that has none", async () => {
-    svc.getPrimaryHome.mockResolvedValue({ data: { home_id: "h1", name: "My home", created_by: "u1" }, error: null })
-    svc.getProfile.mockResolvedValue({ data: { zip: null, home_type: null, climate: null, completed_at: null, ownership: null }, error: null })
-    await commitFirstMinute({ ...base, patch: { zip: "60614", home_type: "apartment" } })
-    expect(svc.upsert).toHaveBeenCalledWith("h1", { zip: "60614", home_type: "apartment", ownership: "rent" })
+  it("what she tapped is what is saved: a rented unit in a building stays rented", async () => {
+    await commitFirstMinute({ ...base, patch: { zip: "94110", home_type: "condo", ownership: "rent" } })
+    expect(svc.upsert).toHaveBeenLastCalledWith("new1", { zip: "94110", home_type: "condo", ownership: "rent" })
   })
 })
 
-describe("commitFirstMinute — a retry of this same setup", () => {
-  it("re-answers own-or-rent from the home type now picked (the earlier attempt's answer is its own)", async () => {
-    svc.getPrimaryHome.mockResolvedValue({ data: { home_id: "new1", name: "My home", created_by: "u1" }, error: null })
-    svc.getProfile.mockResolvedValue({ data: { zip: "60614", home_type: "apartment", climate: null, completed_at: null, ownership: "rent" }, error: null })
-    await commitFirstMinute({ ...base, createdHomeId: "new1", patch: { zip: "94110", home_type: "condo" } })
-    expect(svc.upsert).toHaveBeenCalledWith("new1", { zip: "94110", home_type: "condo", ownership: "own" })
-  })
-})

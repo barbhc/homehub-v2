@@ -21,6 +21,8 @@ import { addDays, diffDays, localToday } from "../../shared/dates/calendar"
 import { asListedToday, effectiveDueDate } from "../../shared/tasks/snooze"
 import { isRecurring } from "../../shared/tasks/reviewBuckets"
 import { computeNextDueDate } from "@/modules/care/services/nextDueDate"
+import { seasonReturns } from "../../shared/care/seasonalWindow"
+import { TASKS_HORIZON_DAYS } from "@/hooks/useWeekAgenda"
 import { WEEK_DAYS, pickComingUp, type AheadDate, type ComingUp } from "@/lib/homeWeek"
 
 type Row = { id: string } & Record<string, unknown>
@@ -53,6 +55,34 @@ const onDatedListToday = (reads: Pick<HomeReads, "live" | "profile" | "hiddenTem
   return onListToday(reads.live, today)
     .filter((r) => !isAsNeededColdStorageRow(r, freezeFree))
     .filter((r) => !hidden?.has((r.taskTemplateId as string) ?? ""))
+}
+
+/** A missed seasonal task whose season is over (U7): Tasks keeps it under
+ *  "Waiting for its season"; Home, which says what needs doing, leaves it out. */
+const waitsForSeason = (r: Record<string, unknown>, profile: HomeReads["profile"], today: string): boolean => {
+  const title = (r.title as string) ?? ""
+  const scheduleType = (r.scheduleType as string | null) ?? null
+  const dueDate = (r.dueDate as string) ?? today
+  if (dueKindOf({ title, scheduleType, careType: (r.careType as string | null) ?? null }) !== "seasonal") return false
+  if (r.isSafetyCritical && safetyPhrase(dueDate, scheduleType, { today })) return false
+  return seasonReturns({ title, dueDate, essential: r.priorityTier === "essential" }, profile?.climate ?? null, { today }) !== null
+}
+
+/** Tasks' "Good to do now" group, counted from Home's own reads: the same rows
+ *  (weekAgenda), the same rule (groupTasks), so the two never disagree (U2). */
+function countGoodNow(reads: Pick<HomeReads, "live" | "profile" | "hiddenTemplateIds">, today: string): number {
+  return onDatedListToday(reads, today).filter((r) => {
+    if (!isAgendaEligible({ careType: r.careType as string | null, scopeType: r.scopeType as string | null })) return false
+    if (((r.dueDate as string) ?? today) > addDays(today, TASKS_HORIZON_DAYS)) return false
+    const scheduleType = (r.scheduleType as string | null) ?? null
+    if (dueKindOf({ title: r.title as string, scheduleType, careType: r.careType as string | null }) === "deadline") return false
+    const { state } = dueWindow((r.dueDate as string) ?? today, scheduleType, {
+      today,
+      intervalDaysMin: (r.intervalDaysMin as number | null) ?? null,
+      intervalDaysMax: (r.intervalDaysMax as number | null) ?? null,
+    })
+    return state !== "upcoming" && !waitsForSeason(r, reads.profile, today)
+  }).length
 }
 
 /** Due-soon window: tasks due within this many days count as "urgent". */
@@ -126,6 +156,9 @@ export interface DashboardStats {
   overdueTaskCount: number
   dueSoonCount: number
   completedThisMonth: number
+  /** Tasks' "Good to do now" count. Optional: a stats snapshot saved before it
+   *  existed has none, and Home then says what it said before. */
+  goodNowCount?: number
 }
 
 export function computeHealthScore(stats: DashboardStats, essentialOverdueCount: number): number {
@@ -355,6 +388,7 @@ export function deriveDashboardTasks(
   // from the denormalized fields (§5). risk_level isn't denormed (only used
   // for a suggested-ordering boost) → null is a safe degrade.
   const rows: TaskInstanceRow[] = onDatedListToday(reads, todayStr)
+    .filter((r) => !waitsForSeason(r, reads.profile, todayStr))
     .sort(
       (a, b) =>
         ((b.priorityScore as number) ?? 0) - ((a.priorityScore as number) ?? 0) ||
@@ -492,7 +526,7 @@ export function deriveDashboardStats(reads: HomeReads): DashboardStats {
     // Only Essential tasks carry a hard overdue deadline; Recommended/Optional
     // past-due are cadence suggestions, not deadlines.
     if (d < todayStr) {
-      if (r.priorityTier === "essential") overdueTaskCount++
+      if (r.priorityTier === "essential" && !waitsForSeason({ ...r, dueDate: d }, reads.profile, todayStr)) overdueTaskCount++
     } else if (d <= dueSoonEnd) {
       dueSoonCount++
     }
@@ -513,7 +547,7 @@ export function deriveDashboardStats(reads: HomeReads): DashboardStats {
     }
   }
 
-  return { totalItems, overdueTaskCount, dueSoonCount, completedThisMonth, scheduledTaskCount, nextUp, comingUp: pickComingUp(ahead) }
+  return { totalItems, overdueTaskCount, dueSoonCount, completedThisMonth, scheduledTaskCount, nextUp, comingUp: pickComingUp(ahead), goodNowCount: countGoodNow(reads, todayStr) }
 }
 
 export interface MaintenanceTaskFull {

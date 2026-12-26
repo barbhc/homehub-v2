@@ -205,7 +205,11 @@ export default function SmartAddItem() {
     setStep("identify")
   }
 
-  const handleIdentifyConfirm = useCallback(async () => {
+  // `skipManual` is Option A1 of the save-without-a-manual design (Sonia,
+  // 2026-12-14; Barb picked A1, 2026-12-17): the appliance lane's "Save without
+  // a manual" saves exactly what "Add the manual" saves, then ends at the item
+  // page instead of going on to the manual step.
+  const saveIdentity = useCallback(async (skipManual: boolean) => {
     if (!propertyId) return
     setError(null)
     setActionLoading(true)
@@ -297,7 +301,7 @@ export default function SmartAddItem() {
     // Until now BOTH lanes navigated away here, which left the wizard a
     // one-step form advertising a five-step Stepper — step 2 was reachable only
     // by resuming an old session.
-    if (identifyMode === "appliance") {
+    if (identifyMode === "appliance" && !skipManual) {
       // A re-identified item keeps its session's start time: "You started this
       // an hour ago" is about the item, not about the last press of the button.
       const startedAt = current ? getWizardSession()?.createdAt : undefined
@@ -328,6 +332,9 @@ export default function SmartAddItem() {
     clearWizardSession()
     navigate(`/items/${created.item_unit_id}`)
   }, [propertyId, itemId, hasManual, identifyData, identifyMode, labelPhotoFile, userId, navigate])
+
+  const handleIdentifyConfirm = useCallback(() => saveIdentity(false), [saveIdentity])
+  const handleSaveWithoutManual = useCallback(() => saveIdentity(true), [saveIdentity])
 
   /**
    * Kick the parse off and LEAVE. The wizard's job ends when the manual is
@@ -615,6 +622,7 @@ export default function SmartAddItem() {
           onModeChange={setIdentifyMode}
           onDataChange={setIdentifyData}
           onConfirm={handleIdentifyConfirm}
+          onSaveWithoutManual={handleSaveWithoutManual}
           isCreating={actionLoading}
           error={error}
           onRetry={() => setError(null)}

@@ -173,7 +173,7 @@ A rounded-square teal tile (radius ≈ 30% of size) containing a white `house` g
 ### 6. Task detail / "full view" (`task-fullview.jsx` + `task-fullview-versions.jsx` → `FullViewB`; desktop `dt-shell.jsx` → `DesktopTaskDetail`)
 - **Purpose**: the enriched, scannable task view (chosen "Reference" direction).
 - **Contents**: header (glyph, tier chip, title, meta: time·item/room·due) → **recurrence strip** ("Repeats every 90 days · Next Sep 12") → why-it-matters → supplies with **"Add to list"** → steps → **"From your manual"** card (opens viewer) → **troubleshooting** ("If it goes wrong") → **Assignment** (only if home has >1 member) → **Notes** (user's own). Sticky **Mark done** + overflow (Snooze/Skip/Reassign).
-- **Completion = "confirm next date"** (chosen P2-7 option B): Mark done opens a bottom sheet — "When did you do it?" (Today / a few days ago) + computed **Next due** date with +/− week adjust + Confirm. On confirm, a calm "Done · next due {date}" bar appears with Undo. Seasonal tasks anchor to a month; rolling tasks roll forward an interval.
+- **Completion is one tap** (U6, owner 2026-12-23; replaces the "confirm next date" sheet, P2-7 option B): Mark done puts up the green bar at once: **Done**, "Next due {date}", **Undo**, **Add details**. No sheet, no Confirm. Undo works until the Done is written: on leaving the page, sending the app to the background, saving details, opening Edit task or Tune, or after 5 minutes. **Adjust** (Today / A few days ago, next date ± a week) is in Add details for as long as Undo is. Seasonal tasks anchor to a month; rolling tasks roll forward an interval.
 
 ### 7. Ask (`hh-ask.jsx`; desktop `DesktopAsk`)
 - **Purpose**: AI assistant grounded in the user's manuals.

@@ -70,6 +70,7 @@ const RETIRED_COMPONENTS = [
   "HabitsSection",          // as-needed / after-each-use -> CareBlock's "When needed" band
   "NotesCard",              // item notes textarea -> NotesSection
   "SidebarActions",         // desktop scroll-to sidebar -> DesktopItemDetail's own header
+  "ConfirmDoneSheet",       // the "Nice work" sheet (U6, 2026-12-23) -> the task page's Done bar with Undo; Adjust is in VisitDetailsSheet
   "CompleteTaskPopover",    // -> the task page's check-off (RefinedTaskDetail)
   "TaskEditPopover",        // -> TaskEditSheet
   // Before-sharing cleanup (owner, 2026-11-21): one place per thing.
@@ -309,7 +310,11 @@ describe("the manual step is one component, not two that drift", () => {
     // complete link was skipped or deferred. It now ends when the press does
     // ("a press that ends WITHOUT a click", ManualStep.test.tsx). Same layout,
     // same copy, the same one component behind both doors.
+    //
+    // 2026-12-23: a third door, the exact-models step-through (ItemModelsPage),
+    // renders the same component with only its skip button's words named.
     expect(doors).toEqual([
+      "src/pages/ItemModelsPage.tsx",
       "src/pages/SmartAddItem.tsx",
       "src/pages/item-detail/ManualSection.tsx",
     ])

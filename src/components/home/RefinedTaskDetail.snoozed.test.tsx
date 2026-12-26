@@ -58,6 +58,14 @@ import { RefinedTaskDetail } from "./RefinedTaskDetail"
 const today = localToday()
 const UNTIL = addDays(today, 14)
 const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+/** The page's own status line adds the year when the date is in another year
+ *  (RefinedTaskDetail's fmt). From mid-December, 14 days out is next January,
+ *  so a test that left the year off failed every year-end (first seen 2026-12-18). */
+const fmtPage = (d: string) => {
+  const x = new Date(`${d}T12:00:00`)
+  const year = x.getFullYear() !== new Date().getFullYear() ? { year: "numeric" as const } : {}
+  return x.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
+}
 
 /** An Essential monthly filter change, due today, snoozed for 14 days. */
 const SNOOZED = {
@@ -99,7 +107,7 @@ describe("a snoozed task's page", () => {
   it("1: the status line reads 'Snoozed until {date}' and 'Good to do now' is not rendered", async () => {
     getTaskDetail.mockResolvedValue({ data: SNOOZED, error: null })
     renderPage()
-    expect(await screen.findByText(`Snoozed until ${fmt(UNTIL)}`)).toBeInTheDocument()
+    expect(await screen.findByText(`Snoozed until ${fmtPage(UNTIL)}`)).toBeInTheDocument()
     expect(screen.queryByText(/Good to do now/)).toBeNull()
     // The tier still leads the line.
     expect(screen.getAllByText("Essential").length).toBeGreaterThan(0)
@@ -160,19 +168,25 @@ describe("a snoozed task's page", () => {
     const [u] = await screen.findAllByRole("button", { name: "Unsnooze" })
     fireEvent.click(u)
     expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent("Couldn't unsnooze this task.")
-    expect(screen.getByText(`Snoozed until ${fmt(UNTIL)}`)).toBeInTheDocument()
+    expect(screen.getByText(`Snoozed until ${fmtPage(UNTIL)}`)).toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Unsnooze" })).toHaveLength(2)
   })
 
-  it("4: Mark done still opens its sheet on a snoozed task", async () => {
+  it("4: Mark done still works on a snoozed task, and Undo leaves it snoozed", async () => {
     getTaskDetail.mockResolvedValue({ data: SNOOZED, error: null })
-    renderPage()
-    const bar = await screen.findByTestId("task-action-bar")
-    fireEvent.click(within(bar).getByRole("button", { name: /Mark done/ }))
     markTaskInstanceDone.mockResolvedValue({ success: true })
-    fireEvent.click(await screen.findByRole("button", { name: /^confirm$/i }))
+    const page = renderPage()
+    const bar = () => within(screen.getByTestId("task-action-bar"))
+    await screen.findByTestId("task-action-bar")
+    fireEvent.click(bar().getByRole("button", { name: /Mark done/ }))
+    expect(screen.queryByText(/Snoozed until/)).toBeNull()
+    fireEvent.click(bar().getByRole("button", { name: "Undo" }))
+    expect(screen.getAllByText(/Snoozed until/).length).toBeGreaterThan(0)
+    expect(bar().getByRole("button", { name: "Unsnooze" })).toBeInTheDocument()
+    fireEvent.click(bar().getByRole("button", { name: /Mark done/ }))
+    expect(screen.getAllByText(/^Done/)).not.toHaveLength(0)
+    page.unmount()
     await waitFor(() => expect(markTaskInstanceDone).toHaveBeenCalledWith("home-1", "ti-1", null, expect.anything()))
-    expect(await screen.findAllByText(/^Done/)).not.toHaveLength(0)
   })
 
   it("5: once the snooze date has passed, the page reads as an open task and Unsnooze is gone", async () => {

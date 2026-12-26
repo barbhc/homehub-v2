@@ -151,6 +151,43 @@ no code was changed.
 
 ---
 
+## AI opportunities (proposed, awaiting owner review)
+
+_First monthly AI opportunity scan (D6), run 2026-12-01. Proposals only:
+nothing here is built, deployed or decided. No earlier scan exists, so
+nothing was re-pitched. Ideas already decided elsewhere (D1 photo queue,
+D2 verified manuals, D3 receipts, D5 short Ask answers) were left out.
+Each idea needs a build-ready mock before code (CLAUDE.md rule 7)._
+
+Scored 1–5 on three questions (5 is best): **Effort** removed for her,
+**Works** reliably today, **Cost** per use (5 = nearly free). Risk, Impact,
+Scope and Score are §1's columns: (Risk + Impact) / Scope.
+
+| ID | Idea | Effort | Works | Cost | Risk | Impact | Scope | Score | Size | Needs | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AI1 | **Photo in Ask.** Snap the blinking light, error code or worn part and ask about it; the answer is grounded in that item's manual and says when the manual doesn't cover it | 4 | 4 | 4 | 2 | 4 | 3 | 2.0 | 3 days | `chatQuery` functions deploy (owner approval). Camera through the existing web photo picker, so no TestFlight build | Claude reads images and PDFs together in one call (claude-api reference). Never asserts a code's meaning unless the manual page says it; otherwise "Not in your manual" plus the web-search button that exists. Pairs with D5's short answers. Needs a small image eval in `evals/` (≥10 real photos). |
+| AI2 | **Read it to me.** A speaker button on a task's steps and on Ask answers reads them aloud one step at a time (Next / Repeat), for when her hands are inside the dishwasher | 3 | 4 | 5 | 1 | 3 | 1 | 4.0 | 1.5 days | Nothing: hosting only, no mic, no deploy of functions | Uses the browser's built-in speech (Web Speech `SpeechSynthesis`, https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis), which costs nothing per use. Must be checked on a real iPhone inside the shell before the PR (WebKit). Off until tapped, never auto-plays. |
+| AI3 | **Siri and Shortcuts: "What's due at home?" and "Mark the furnace filter done."** Siri lists this week's tasks; a done phrase opens that task with Mark done waiting for her tap | 4 | 3 | 5 | 3 | 4 | 4 | 1.8 | 4 days | New TestFlight build (App Intents live in the iOS shell). No functions deploy: the intent opens a deep link and the web app does the write | App Intents is Apple's route into Siri and Apple Intelligence; a "Siri AI" developer preview opened to all developers, with App Store submission opening in the spring (https://developer.apple.com/news?id=gdk2umrf, https://developer.apple.com/videos/play/wwdc2026/343/). Plain Shortcuts phrases work today. Confirm-first: Siri never marks anything done by itself. |
+
+**Considered, not picked this month:** speaking questions into Ask (the iPhone
+keyboard's dictation already does it); letting an outside assistant query a
+home's records through an MCP connector (needs OAuth, App Check and an
+adversarial review first; revisit after D1c); on-device models through
+Apple's Foundation Models framework (iOS 26+, https://www.apple.com/newsroom/2025/09/apples-foundation-models-framework-unlocks-new-intelligent-app-experiences/;
+no flow here needs offline AI yet).
+
+**Models in the code (checked 2026-12-01):** `claude-opus-5-5` is current.
+`claude-sonnet-5` (`discussTask`, `ingestReference`, `MODEL_SONNET` in
+`shared/parse/modelParams.ts`) is one behind Claude Sonnet 5.5.
+`claude-haiku-4-5` (`ocr`, `productLookup`, `proposeReminders`,
+`classifyExistingTasks`, `detectDocType`) is one behind Claude Haiku 5.5, which
+lists at about a tenth of Haiku 4.5's price. **Recommendation: run this app's
+eval suites against Sonnet 5.5 and Haiku 5.5 first; do not switch.** Both
+change request rules (Sonnet 5.5 rejects `thinking: disabled`; Haiku 5.5 drops
+`budget_tokens`), so `modelParams.ts` would need work before any eval runs.
+
+---
+
 ## Audit 2026-09-29 — the clean-up plan
 
 Six read-only audits (code, cost, v1 retirement, design contracts, the
@@ -596,7 +633,7 @@ Each line says what verified it. Nothing here is a claim from a status doc.
 | Logo legibility at small sizes | `design/app-icon/` holds the 1024 master, every device size and the Xcode `Contents.json`. |
 | `getInviteByToken` collectionGroup read rule | Invitees read through the `getInviteDetails` Admin-SDK callable; no client read rule needed. |
 | "Your reminders" plan (weekly digest, curated pushes, supplies) | All shipped: `sendPushSweep` replaced `sendPushDaily` (confirmed by `functions:list`), `previewDigest` + `proposeReminders` callables, `/week` and Your reminders pages, `push_mode`, `updateTaskSupply`, buy-ahead supply UI. |
-| Feature tour fires over non-dashboard pages (audit P0) | `useFeatureTour` refuses any pathname but `/home`. |
+| Feature tour fires over non-dashboard pages (audit P0) | `useFeatureTour` refused any pathname but `/home`; the tour is gone (2026-12-22) and its one tip (`lib/navTip.ts`) keeps the refusal. |
 | "What's new" shown to accounts newer than the feature (audit P1) | `whatsNew.ts` compares the auth account's creation time to the feature's ship date. |
 | On-page "reading the manual…" state on the item page (audit P1) | `ParsePickupCard` renders on `ItemDetailPage`. |
 | The review WRITE is covered nowhere | Fixed 2026-08-29: `task-review.spec.ts` waits for the dialog to close, reloads, reads both edits back. |

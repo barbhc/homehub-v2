@@ -11,7 +11,7 @@ import type { DashboardTask, ExpiringWarrantyItem, MaintenanceTaskFull } from "@
 import { urgentTasks } from "@/lib/homeHero"
 import { classifyTaskFields } from "@/lib/taskActor"
 import type { TemplateSupply } from "@/integrations/types"
-import { addDays } from "../../shared/dates/calendar"
+import { addDays, localToday } from "../../shared/dates/calendar"
 
 import type { Tier } from "@/lib/redesign/tokens"
 import { tierOfPriority } from "@/lib/taskCard"
@@ -123,11 +123,15 @@ export function timelyWarranty(warranties: ExpiringWarrantyItem[], days = WARRAN
   return soon.reduce((a, b) => (b.days_remaining < a.days_remaining ? b : a))
 }
 
-/** "Sep 14" — the quiet card's date, words not blocks. */
-export function fmtShortDate(dateStr: string): string {
+/**
+ * "Sep 14", or "Sep 14, 2027" when it isn't this year. A yearly task's next date
+ * is next year: "Done · next due Dec 23", said on Dec 23, read as today.
+ */
+export function fmtShortDate(dateStr: string, today: string = localToday()): string {
   const d = new Date(`${dateStr}T12:00:00`)
   if (Number.isNaN(d.getTime())) return dateStr
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  const year = dateStr.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" as const } : {}
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year })
 }
 
 // ── Coming up (design/day-one-home.md) ────────────────────────────────────────
@@ -155,7 +159,7 @@ export function pickComingUp(ahead: AheadDate[]): ComingUp | null {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 /** "Test smoke and CO alarms" → "test smoke and CO alarms"; "HVAC service" stays. */
-const lowerFirst = (t: string) => (t.length > 1 && t[1] === t[1].toUpperCase() && /[A-Z]/.test(t[1]) ? t : t.charAt(0).toLowerCase() + t.slice(1))
+export const lowerFirst = (t: string) => (t.length > 1 && t[1] === t[1].toUpperCase() && /[A-Z]/.test(t[1]) ? t : t.charAt(0).toLowerCase() + t.slice(1))
 
 /** "Coming up in March: clean the gutters and test smoke and CO alarms again." */
 export function comingUpLine(c: ComingUp, today: string): { lead: string; rest: string } {

@@ -81,7 +81,8 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
 
 "What are you adding?"
 
-- **Appliance or device** — has a brand & model; leads to a manual.
+- **Appliance or device** — has a brand & model; leads to a manual, unless
+  the homeowner chooses **Save without a manual** (Screen 2, below).
 - **Everything else** — a name is enough; **no manual step at all**.
 - The chooser is a **state, not a route**, which is why Back exists on the next
   screen and why removing it would strand anyone who picked the wrong lane. — HH-110
@@ -103,11 +104,39 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   `KIND_CHIPS` (an allowlist; anything else is ignored). It sets exactly what
   tapping that chip sets. A saved session still prompts and wins; Start fresh
   still resets to the chooser. When an item was already made from those cards
-  in that visit, the button opens that item (`/items/:id`, or `/inventory` for
-  several) instead, so it never starts a second dishwasher. Those two cards are
+  in that visit, the button opens that item's brand-and-model screen
+  (`/items/:id/model`, below; or `/inventory` for several) instead, so it never
+  starts a second dishwasher. **Supersedes** "opens that item (`/items/:id`)"
+  (Sonia's test, 2026-12-14; owner chose "Build both parts", 2026-12-22): that
+  page had no way to enter a brand or model on a phone. Those two cards are
   the other way items are made: a ticked appliance becomes an item, named for
   the chip, when its first task is added (`createApplianceItem`,
   `src/components/home/dayOneData.ts`; D1).
+
+### Brand and model for an existing item (`/items/:id/model`)
+
+Owner, 2026-12-22 (mock: project files `exact-models/`). Sonia tapped Dishwasher
+on Home, then Add My Exact Models, and landed on a page where the camera only
+stored a photo: a phone had NO editor for an existing item's brand or model
+(only the desktop Edit dialog had one).
+
+- `ItemModelPage` is IdentifyStep's appliance lane with `existingItemName`:
+  eyebrow "Dishwasher · Kitchen", title "What's its exact model?", brand, model,
+  Scan the label, "If you can't scan the label" (Choose a photo only). No "What
+  is it?" chips (the kind is known), no Back, no "I don't have a model number".
+- It WRITES TO THAT ITEM and never creates one (`retiredDesigns.test.ts` still
+  pins the two creators). Save writes brand, model and serial (`modelWrite`) and
+  returns to `/items/:id`; **Save and find the manual** returns to
+  `/items/:id?addManual=1`, which opens the item page's one add-manual dialog
+  once and drops the param. A new brand or model clears the old lookup
+  suggestions and runs the product lookup; a label photo becomes the item's
+  photo only if it has none. A failed save keeps the screen, the text and the
+  error.
+- Two doors: Add My Exact Models (one item made in that visit) and the phone
+  item page's **Add the brand and model** row in its setup checklist (layout
+  A, below; it was a "+ Add the brand and model" link under the title until
+  2026-12-22), shown only for appliances, systems and electronics
+  (`asksForModel`) while both are empty.
 
 ## Screen 2 — Identify it (appliance lane)
 
@@ -181,7 +210,39 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   it finds waits on the item page. SUPERSEDES the per-keystroke lookup and both
   of its cards; HH-114's suggestions-never-auto-applied rule moves to the item
   page below, and HH-138's vocabulary rule retires with the card it governed.
-  — owner, 2026-08-27 (round 18)
+  — owner, 2026-08-27 (round 18). AMENDED 2026-12-23 (item 8, below): ONE
+  lookup may run after a label scan, for the kind only. Typing still never
+  triggers it, and it shows no card.
+- **A read says what it read** (item 8, owner approved 2026-12-23; Sonia,
+  2026-12-14: "It's extracted something. I haven't confirmed that this is it...
+  it doesn't know what it is"). A successful scan shows a tinted box with the
+  photo, **"We read your label"** / "Check the brand and model match it.",
+  Retake and From library. A part-read says "We read part of your label" and
+  names what is missing. Each field the scan filled says **"✓ From your
+  label"** until it is edited. SUPERSEDES the 12px "Got the brand and model from
+  your photo." line (and "Re-snap photo", now "Retake"). "Use this shot as the
+  item's photo" is unchanged. Mock: project files `label-reads-model/1-*.png`.
+- **The kind is suggested from the model** when the label doesn't name it.
+  After a scan that left "What is it?" blank, one `lookupProduct` on what was
+  read pre-picks the matching chip and says so: "Looks like an oven or range,
+  from its model number. Tap another if it isn't." Only a kind the chips show
+  (`kindFromLookup`); a miss, an answer after she changed brand or model, or a
+  kind she already picked changes nothing. Tapping any chip makes it hers. Not
+  on the existing-item screen (its kind is known). The lookup is cached per
+  brand and model, so the one after the item is created costs nothing more.
+
+- **"Save without a manual" saves the item and ends at its page.** A
+  full-width outlined button under the Back / "Add the manual" row, with the
+  line "You can add the manual later from its page." It saves exactly what
+  "Add the manual" saves (same item, same photo, same lookup; a Back from the
+  manual step re-identifies the same item, never a second one) and goes to
+  `/items/:id` with no manual step. Same disabled rule as "Add the manual".
+  SUPERSEDES "an appliance always goes on to its manual" (the appliance lane's
+  only way forward used to be the manual step, so an appliance with no manual
+  at hand could not be saved at all, and Back dropped what was typed or
+  scanned). — Sonia's usability test, 2026-12-14 ("I don't have the manual");
+  Barb picked option A, then style A1 (outlined, so it reads as a button, not
+  background text), 2026-12-17. Mock: project files `save-without-manual/`.
 
 ## Screen 2 — Simple lane
 
@@ -239,8 +300,8 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   keyboard blur (Tab, iOS Done) of a complete link. A touch waits for its
   click: its focus change and click come after the finger lifts. Behaviour
   only. — review 2026-10-01 (switch-safety batch)
-- "Let us find it" is **last, muted, badged Beta**, and says how it goes
-  wrong. — HH-107, HH-115
+- "Find it for me" is **last and badged Beta**, and says to check the model on
+  the cover before scanning. — HH-107, HH-115; U4 (owner, 2026-12-23)
 - **Zero-byte files are refused** before any upload or AI spend. — HH-128
 - At capacity the button **stands down** and says the scan is queued and will
   start itself. — HH-124, HH-131
@@ -340,7 +401,96 @@ page watches it.
   the same PDF, already read and waiting for its review, opens that review
   instead of reading it again. — HH-161 (the item page's half of Package C)
 
+### Several at once: their exact models, one at a time (owner, 2026-12-23)
+
+Sonia (2026-12-14) picked several on Home "and then go into detail for each".
+Barb (2026-12-23): lead only with things easy to identify; a water heater,
+furnace or central air is hard (label out of reach, not sold where a model
+is easy to look up). Mock: project files `multi-select/3-easy-first-*.png`.
+
+- `/items/models?ids=<easy>&hard=<hard>` (`ItemModelsPage`, from
+  `exactModelsTarget` when Home's card or the empty-Home card added several and
+  at least one is easy; all hard → Items, as before; one → its own
+  `/items/:id/model`). Steps are the easy ones only (`hardToIdentify`:
+  `itemCategory === "system"` is hard).
+- Each step is IdentifyStep with `existingItemName` under a header "<Item> ·
+  i of N" with a progress bar and Close (no counter for one step). The outlined
+  button names what is next ("Save · next: Washer"), "Skip this one" replaces
+  "Saves to your …". **Save and find the manual** saves, then shows that item's
+  add-manual step (the item page's own `ManualStep` and `useManualManagement`
+  add path, so a manual read starts as from the item page) with "Skip the
+  manual · next: …". It writes to those items and never creates one.
+- The end, "That's all N": each easy item saved (its model, then "Reading the
+  manual" / "Model saved") or skipped (Add it → its model screen); then
+  "Typical care is fine for now" with the hard ones (Add model) and why we
+  didn't ask. Done → Home. A failed save keeps the step, its text and the error.
+
 ## The item page — where the value arrives
+
+### The phone page's layout — A (owner, 2026-12-22)
+
+Sonia (usability test, 2026-12-14) on the dishwasher page: "there's just a lot,
+lot going on". The owner asked for a layout that shows what to focus on, what
+makes Homehub more useful, and what is optional, picked **A** from three
+(mocks: project files `dishwasher-page/2-layouts-*.png`, built against
+`dishwasher-page/build/build-vs-mock-*.png`). `RefinedItemDetail`, phone only;
+desktop (`DesktopItemDetail`) is unchanged.
+
+- **Order:** name, room and kind chips; the hand-off card when a read waits;
+  **Start here** (Upkeep, labelled "Upkeep" once the item has a task); **Make
+  Homehub more useful · N of M**; **When you need it**; then the reference
+  half (`recordsSlot`: specs, knowledge, Manuals & References, history,
+  Delete) as before.
+- **Start here, no tasks, typical care known:** the typical care rows alone
+  (`CareBlock manualDoorElsewhere`, `SuggestedRow variant="lead"`): "Suggested ·
+  most {kind} need it", the title, cadence and minutes, a filled **Add to my
+  tasks** and a text **Don't add**. No "No upkeep yet" headline, no sentence,
+  no Add the Manual in the card. **Supersedes**, on the phone, before-friends
+  mock 2's "No upkeep yet" card with **Add the Manual** as its one filled
+  button (the desktop keeps it). Every other no-upkeep case keeps its card
+  but never a second manual door.
+- **Make Homehub more useful · N of M** (`ItemSetupChecklist`, `setupSteps`):
+  rows for what is left, each saying what it gets you: **Add the brand and
+  model** "So we can find its manual" (things with model numbers, while both
+  are empty; `/items/:id/model`); **Add the manual** "Gets this model's exact
+  upkeep" (opens the page's one add-manual dialog; gone once a manual is on
+  the item, being read or waiting for its review); **Add a photo** "Know it at
+  a glance" (the photo picker). N of M counts done of the ones that apply.
+  Nothing left: not rendered. This row is now the phone's ONE add-manual door
+  in Upkeep's place (HH-159's "one door" holds).
+- **The photo:** with none, no camera tile beside the name (Sonia: "I almost
+  don't recognize seeing the camera button"); the checklist row is the door. A
+  photo that exists stays beside the name, as HH-136 drew it. **Supersedes**
+  HH-136's empty 44px camera tile on the phone.
+- **When you need it:** **Ask about your {kind}** (Ask about this item when the
+  kind is unknown) opens `/chat?item=`; under it, `askHint` only once a manual
+  is on the page (reading, waiting for review, or read), never the no-manual
+  "Works best once the manual is added." **Supersedes** "Have a question or a
+  problem?" (Sonia read it as app support) on the phone. **Notes** and
+  **Details and warranty** open in place (`aria-expanded`), closed by default;
+  Details opens itself when a product-page lookup is waiting on her.
+- Pinned by `RefinedItemDetail.layoutA.test.tsx`, `CareBlock.noManual.test.tsx`
+  (manualDoorElsewhere) and `designContracts.test.ts` (one door, no
+  contradiction).
+
+### A label photo on the item page (owner, 2026-12-23)
+
+- **A photo added to an item with no brand and no model is read**, in case it is
+  the label (Sonia, 2026-12-14: "I thought it was going to do something with
+  it. I guess it's just a record."). The photo saves first, as before. A read
+  with a brand AND a model (`labelOffer`; not a receipt) is **offered, never
+  applied** (HH-114): the checklist's brand-and-model row becomes "Your photo
+  is its label / ‹Brand Model› / Serial …" with **Save the model** and **It's
+  just a photo**, and "Either way, the photo stays on this page." A read that
+  finds nothing shows nothing. An item that already has a brand or model never
+  sends its photos to the reader.
+- **Save the model** writes brand, model and serial through `saveItemModel`
+  (the same write as `/items/:id/model`); the row becomes "Brand and model
+  saved / ‹Brand Model›, read from your photo", the manual row reads "Find the
+  ‹Brand Model› manual", and "Not this model? Change it" opens
+  `/items/:id/model`. The mock's "Looking for the … manual…" is not built:
+  nothing searches for the manual on its own, so the row says what a tap does.
+  Mock: project files `label-reads-model/1-*.png`.
 
 ### What the background lookup may do here — round 18
 
@@ -448,8 +598,9 @@ page watches it.
   - **Read, nothing saved yet:** stage "done" with a preview draft waiting —
     and either never saved, or read again (a rescan) since it was. A draft a
     later commit-mode run (Fill gaps) overtook does not count. Upkeep says
-    "Upkeep lands here once you save the review." and holds the space with
-    no button: the hand-off card owns that decision. The Ask card says "Save
+    "Review the 1 task we found, and upkeep shows here." (the hand-off
+    card's own count; tips and steps alone "show here") in words only, with
+    no grey bars (U15, owner 2026-12-23) and no button: the hand-off card owns that decision. The Ask card says "Save
     what we found and answers come from your manual." — HH-141; the rescan
     case HH-161 (the tray and the page used to disagree about it)
 - **The hand-off card has one job**: one card between the name block and
@@ -462,8 +613,19 @@ page watches it.
   maintenance; no reading band, and none of round 14's card. It opens the
   review by itself **only when this page watched the read finish** (HH-48) —
   once per read, per session, as the page's next section — otherwise the card
-  waits for a tap, here or on the pill. Nothing is saved before Save
-  (HH-134). — HH-161, mock 2026-09-30 (S2, S3)
+  waits for a tap, here or on the pill. Nothing is saved without a tap: Save,
+  or "Keep these" below (HH-134). — HH-161, mock 2026-09-30 (S2, S3)
+- **A first read with nothing for Tasks gets "Keep these", not a review.** No
+  row in the Maintenance section and none the Tasks page would list means
+  there is no decision to make, so the review never opens by itself for it.
+  The card says what was found in Upkeep's own words — "4 cleaning tips and 2
+  setup steps. Nothing here goes into Tasks." — and offers **Keep these**
+  (saves exactly what the review's Save would, `savePayloadFrom`) and **Review
+  first**. A read AGAIN keeps the review: it can change upkeep the item
+  already has. A failed Keep says so on the card and keeps it. The pill's
+  Review still opens the review. — HH-137, owner 2026-11-19 ("One-tap 'Keep
+  these'"); supersedes, for this case only, "the same card with or without
+  maintenance" and "it opens by itself … with or without maintenance"
 - **Every read the item page starts ends in that one review** — adding a
   manual, "Read the manual" on one never read (it said "Parse"), and "Read
   again" on one already read (it said "Rescan", and COMMITTED with no review).
@@ -510,9 +672,10 @@ setup."*
   property of the row. `SECTION_RAIL` and `TIER_RAIL` are separate maps, because
   one map holding both is exactly how HH-140 happened. — HH-144
 - **No maintenance simply means no Maintenance section.** No special screen, no
-  card instead of a sheet, no sentence explaining an absence — on the review,
-  and on the hand-off card that leads to it ("No maintenance in this manual, so
-  nothing will remind you" is gone app-wide). — HH-142; HH-161 (S3b)
+  sentence explaining an absence — on the review ("No maintenance in this
+  manual, so nothing will remind you" is gone app-wide). A first read with
+  nothing for Tasks never reaches the review unasked: its card offers "Keep
+  these" (above). — HH-142; HH-161 (S3b); HH-137 2026-11-19
 - **The summary states TWO channels, apart.** How many show up in Tasks when due
   (always on, no permission), and how many also notify (opt-in). Owner: *"there
   are items that are scheduled to be reminded within the app even if there's no
@@ -732,6 +895,22 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
 
+### Superseded by the pre-launch usability fixes (owner, 2026-12-23)
+
+| Rule | Why it no longer applies |
+|---|---|
+| HH-107 / HH-115: "Let us find it" is muted and says how it goes wrong ("A last resort. It often returns the wrong document…") | U4: the warning talked people out of a feature it also offered. It is "Find it for me", in ink, still last and still Beta, with the one check that catches its mistake. |
+| HH-161 S2.5 / S3.4: Upkeep "holds the space" with three grey bars under "Upkeep lands here once you save the review." | U15: the bars read as a page still loading. The sentence stands alone and says what to do. The bars stay only while a manual is being read. |
+| The room chip always says "Add room" when there is no room | U13: not while "Suggested: Kitchen" is offered right above it. Any other room is still in Details & records. |
+
+### Superseded by layout A (owner, 2026-12-22), phone only
+
+| Rule | Why it no longer applies |
+|---|---|
+| Before-friends mock 2: Add the Manual is the no-upkeep card's one filled button | The setup checklist's Add the manual row is the phone's one manual door; the card shows the typical care alone, with its Add filled. |
+| HH-136: the empty photo is a 44px camera tile beside the name | Sonia nearly missed it. Add a photo is a checklist row; a photo that exists still sits beside the name. |
+| HH-91 / round 9: "Have a question or a problem?" with its precondition line | Read as app support. "Ask about your {kind}" in When you need it; the precondition line shows only once a manual is on the page. |
+
 ### Superseded by before-friends mock 2 (owner, 2026-11-24)
 
 | Rule | Why it no longer applies |
@@ -791,6 +970,14 @@ and where they differ, the amended line governs:
 
 ---
 
+### Superseded by HH-137 "Keep these" (owner, 2026-11-19)
+
+| Rule | What replaces it |
+|---|---|
+| HH-161 S3: *"The same card with or without maintenance"* and S3.3: *"it opens by itself … with or without maintenance"* | For a FIRST read with nothing for Tasks only: the card offers "Keep these" / "Review first" and never opens the review by itself. A read again, and any read with maintenance, are unchanged. |
+| HH-134 as worded: *"Nothing is saved before Save"* | "Nothing is saved without a tap" — Save, or Keep these, which saves the same payload. |
+| Upkeep's waiting line *"Upkeep lands here once you save the review."* | "Upkeep lands here once you save what we found." — true whether the save is the review's or the card's, and the Ask card's own words. Since superseded itself by U15 (owner, 2026-12-23): the counted line "Review the N tasks we found, and upkeep shows here." |
+
 ## What guards this
 
 | Guard | Catches | State |
@@ -825,11 +1012,13 @@ and where they differ, the amended line governs:
 | `e2e/emu/smart-add.spec.ts`, the wizard hand-off | More than ONE enqueue per add with a manual, counted only after the item page has finished loading (HH-159) | live |
 | `src/pages/item-detail/useItemDetailLoad.test.ts` | A stall treated as a failure, a late success that does not win, or a refetch that swaps the page for the skeleton (HH-160) | live |
 | `src/pages/SmartAddItem.test.tsx` + `src/components/smart-add/identifyWrite.test.ts` | Back → "Add the manual" again creating a second item; the appliance lane's hidden "Brand Model" reaching the name as typed (HH-130, HH-112) | live |
+| `src/pages/SmartAddItem.test.tsx`, "Save without a manual" + `IdentifyStep` tests | The button missing from the appliance lane or shown in the simple lane, a save that reaches the manual step, or a second item after Add the manual → Back → Save without a manual (Sonia, 2026-12-14) | live |
 | `e2e/emu/smart-add.spec.ts`, Back from the manual step | More than one item — in Firestore or on the Items list — after Add the manual → Back → Add the manual (HH-130) | live |
 | `src/modules/inventory/services/postCreateLookup.test.ts`, "as it is now" | A lookup landing on an item renamed, re-categorised or re-identified while it ran (HH-125, HH-130) | live |
 | `src/modules/knowledge/services/manualDedupe.test.ts` | A re-upload of the same PDF — at a new path, as every upload is — minting a second record (HH-154) | live |
 | `e2e/emu/smart-add.spec.ts`, the same PDF twice | Through the real Storage and Firestore emulators: a scan retried with the same file leaving two records, or two stored PDFs (HH-154) | live |
 | `firebase/rules.test.ts`, "manual hash claims" + `manualDedupe.test.ts`, "two adds … at the same moment" | Two members adding one PDF to one item at the same moment leaving two manuals — run as two real concurrent transactions against the Firestore emulator (Codex finding 4) | live |
+| `src/components/manuals/ParsePickupCard.test.tsx`, "Keep these (HH-137)" + `e2e/emu/item-page-scan-indicator.spec.ts`, "HH-137" | A first read with nothing for Tasks opening a review (in flow or as a drawer) when the page watched it finish; Keep these saving anything other than what the review's Save saves; a failed Keep looking like success | live |
 | `src/lib/manualRescan.test.ts` | A rescan from Settings that commits instead of ending in the review | live |
 | `seedUnreviewedManual` in `scripts/seed-emulator.ts` | **The gap, now closed.** A read-but-unsaved manual with no maintenance in it — the state all five repeated reports came from, which no test could visit because every seeded manual was committed and every seeded item already had tasks | live |
 
