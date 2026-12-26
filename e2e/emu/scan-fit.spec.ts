@@ -19,8 +19,9 @@ import { test, expect } from "@playwright/test"
 for (const [label, width] of [["375 (iPhone SE / 8 / 13 mini)", 375], ["390 (iPhone 15/16)", 390], ["430 (15 Pro Max)", 430]] as const) {
   test(`scan control holds one line per sentence at ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
-    await page.goto("/inventory/add")
-    await page.getByRole("button", { name: /Appliance or device/ }).click()
+    // Item 9 (2026-12-25): a NEW appliance's scan is now an equal card beside
+    // "Type it"; this full-width control lives on the existing-item screen.
+    await page.goto("/items/microwave/model")
 
     const scan = page.getByRole("button", { name: /Scan the label/ }).first()
     await expect(scan).toBeVisible({ timeout: 15_000 })

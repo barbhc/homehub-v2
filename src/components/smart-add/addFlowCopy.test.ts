@@ -150,18 +150,11 @@ describe("the lane chooser", () => {
 })
 
 describe("the add screen no longer searches while you type", () => {
-  // Item 8 (owner approved the mock, 2026-12-23): ONE lookup may run, after a
-  // label scan, to suggest the kind ("Looks like an oven or range, from its
-  // model number"). Typing still never triggers it, and it shows no card.
-  it("IdentifyStep calls the lookup only from the scan handler, never while typing", () => {
-    const calls = identify.split("lookupProduct(").length - 1
-    expect(calls).toBe(1)
-    const at = identify.indexOf("lookupProduct(")
-    const scanStart = identify.indexOf("const processImageFile")
-    const scanEnd = identify.indexOf("const handleSnapLabel")
-    expect(scanStart).toBeGreaterThan(-1)
-    expect(at).toBeGreaterThan(scanStart)
-    expect(at).toBeLessThan(scanEnd)
+  // Item 8 (2026-12-23) let ONE lookup run after a scan to suggest the kind.
+  // Item 9 (Barb, 2026-12-25) asks the kind first, so there is nothing left to
+  // suggest: the add screen calls no product lookup at all.
+  it("IdentifyStep never calls the product lookup", () => {
+    expect(identify).not.toContain("lookupProduct(")
   })
   it("and renders neither of the old cards", () => {
     expect(identify).not.toContain("We found this item")
@@ -375,9 +368,12 @@ describe("the appliance lane's first screen is two fields and nothing else", () 
     expect(page).not.toContain("stepperMode")
   })
 
-  it("uses the approved subtitle, which names BOTH routes", () => {
+  it("names BOTH routes before either is used", () => {
     // HH-123: the option has to be known before the fields are looked at.
-    expect(page).toContain("Type the brand and model — or scan the label and we'll read it.")
+    // Item 9 (2026-12-25) made them two equal cards on "Its brand and model",
+    // so the subtitle that named them is gone with the old screen.
+    expect(identify).toContain("Its brand and model")
+    expect(identify).toContain("Brand and model, by hand")
     expect(page).not.toContain("Brand and model — then we'll add the manual.")
   })
 })

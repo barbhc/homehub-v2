@@ -17,8 +17,8 @@
  */
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react"
 import { applyScannedIdentity, scannedFieldsChanged } from "@/lib/scanPrecedence"
-import { Camera, Check, ChevronDown, ChevronRight, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
-import { InlineError, SectionCard } from "@/components/layout"
+import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
+import { InlineError, PageHeader, SectionCard } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoomSelector } from "@/components/smart-add/RoomSelector"
@@ -30,7 +30,7 @@ import { downscaleImage } from "@/lib/downscaleImage"
 import { track } from "@/lib/analytics"
 import { LabelPhotoTips } from "@/components/smart-add/LabelPhotoTips"
 import { AddLaneChooser } from "@/components/smart-add/AddLaneChooser"
-import { lookupBrandForModel, lookupProduct } from "@/modules/inventory/services/productLookupService"
+import { lookupBrandForModel } from "@/modules/inventory/services/productLookupService"
 import { BrandAutocomplete } from "@/components/smart-add/BrandAutocomplete"
 import {
   mapApplianceTypeIdToCategory,
@@ -43,7 +43,8 @@ import {
 import { useCurrentHome, getRooms } from "@/modules/home"
 import { cn } from "@/lib/utils"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
-import { missingToAdd, KIND_CHIPS, KIND_CATEGORY, kindFromLookup, kindSuggestionLine } from "./identifyData"
+import { missingToAdd, KIND_CATEGORY, kindChipsToOffer, pickedKindLabel } from "./identifyData"
+import type { KindInput } from "../../../shared/care/library"
 
 
 export type IdentifyMode = "choice" | "appliance" | "simple"
@@ -60,6 +61,10 @@ export type IdentifyData = {
   locationId: string | null
   purchaseDate: string | null
   purchasePrice: number | null
+  /** Appliance lane, "What is it?": what she typed in "Something else? Type
+   *  it here" when no chip fits (item 9). Cleared by a chip, and a chip is
+   *  cleared by typing. Optional so callers that never ask leave it out. */
+  kindTyped?: string
 }
 
 type IdentifyStepProps = {
@@ -91,6 +96,9 @@ type IdentifyStepProps = {
   /** With `existingItemName`: what sits under the outlined button in place of
    *  "Saves to your …" (the step-through puts "Skip this one" there). */
   saveNote?: ReactNode
+  /** The home's items, so "What is it?" leaves out a kind already added
+   *  (item 9, Barb 2026-12-25). Absent = every chip shows, as before. */
+  ownedItems?: readonly KindInput[]
 }
 
 function mergeOcrCategory(raw: string | null | undefined): {
@@ -140,8 +148,23 @@ export function IdentifyStep({
   existingItemName,
   saveLabel,
   saveNote,
+  ownedItems,
 }: IdentifyStepProps) {
   const existing = existingItemName !== undefined
+  /**
+   * Item 9 (Sonia, 2026-12-14; Barb, 2026-12-25: "the first thing should be
+   * what is it? And then you can show scan the label or type it"). A new
+   * appliance is two screens: "What is it?" (required: a chip or her own
+   * words), then "Its brand and model" with two equal routes, Scan the label
+   * and Type it. An existing item's kind is known, so it never sees screen 1.
+   * Mock: project files what-is-it-first/final-*.png.
+   */
+  const asksKind = !existing && mode === "appliance"
+  const kindLabel = pickedKindLabel(data)
+  const [screen, setScreen] = useState<"kind" | "model">(() => (kindLabel ? "model" : "kind"))
+  /** "Type it" was chosen (or something is already typed): the fields show. */
+  const [typeOpen, setTypeOpen] = useState(() => data.brand.trim().length + data.model.trim().length > 0)
+  const kindChips = useMemo(() => kindChipsToOffer(ownedItems), [ownedItems])
   const [ocrLoading, setOcrLoading] = useState(false)
   const [ocrError, setOcrError] = useState<string | null>(null)
   // "success" | "empty" (readable call, nothing extractable) | "extract_failed"
@@ -158,9 +181,6 @@ export function IdentifyStep({
   /** What the last scan put in brand and model. "From your label" shows under
    *  a field only while it still holds that value, so an edit takes it away. */
   const [scanned, setScanned] = useState<{ brand: string; model: string }>({ brand: "", model: "" })
-  /** The chip a lookup pre-picked after a scan (item 8): its line says so, and
-   *  tapping any chip makes it her pick, not ours. */
-  const [kindSuggested, setKindSuggested] = useState<string | null>(null)
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
   const [otherWaysOpen, setOtherWaysOpen] = useState(false)
   const [nameTouched, setNameTouched] = useState(false)
@@ -324,7 +344,6 @@ export function IdentifyStep({
     setOcrOutcome(null)
     setOcrRawText(null)
     setScanned({ brand: "", model: "" })
-    setKindSuggested(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     const url = URL.createObjectURL(file)
     setLabelPreviewUrl(url)
@@ -428,8 +447,11 @@ export function IdentifyStep({
             ? data.name
             : (r.name ?? `${r.brand ?? ""} ${r.model ?? ""}`.trim()) || data.name || "Appliance",
       serialNumber: data.serialNumber || (r.serialNumber ?? ""),
-      itemCategory: data.itemCategory ?? itemCategory,
-      subType: data.subType ?? subType,
+      // Item 9: what she said it is wins over what a label suggests, chip or
+      // her own words.
+      itemCategory: data.itemCategory ?? (data.kindTyped?.trim() ? null : itemCategory),
+      subType: data.subType ?? (data.kindTyped?.trim() ? null : subType),
+      kindTyped: data.kindTyped,
       categoryFields: data.categoryFields,
       confidence: r.confidence ?? 0,
       locationId: data.locationId ?? null,
@@ -452,26 +474,6 @@ export function IdentifyStep({
     if (data.purchasePrice == null && next.purchasePrice != null) filled++
     onDataChange(next)
     setScanned({ brand: brandChanged ? next.brand : "", model: modelChanged ? next.model : "" })
-    // The label rarely says what the thing IS. One lookup on what it read
-    // suggests the kind (item 8): pre-picked, said out loud, one tap to change.
-    // Only a new item (an existing one's kind is known), only while nothing
-    // has picked a kind, and only if she hasn't changed brand or model since.
-    if (!existing && mode === "appliance" && next.itemCategory == null && next.brand.trim().length >= 2 && next.model.trim().length >= 2) {
-      void lookupProduct({ brand: next.brand, model: next.model })
-        .then((res) => {
-          if (requestId !== ocrRequestIdRef.current) return
-          const sub = kindFromLookup(res.data, mapOcrCategoryToTyped)
-          const cur = dataRef.current
-          if (!sub || cur.itemCategory != null || cur.brand !== next.brand || cur.model !== next.model) return
-          onDataChange({ ...cur, itemCategory: KIND_CATEGORY, subType: sub })
-          setKindSuggested(sub)
-          track("label_kind_suggested", { subType: sub })
-        })
-        .catch((e: unknown) => {
-          // No suggestion is the same as today: the chips stay blank for her to pick.
-          console.warn("[identify] kind lookup after a scan failed; no kind suggested:", e instanceof Error ? e.message : e)
-        })
-    }
     setOcrOutcome("success")
     setOcrFilled({ brand: brandChanged, model: modelChanged, serial: serialChanged, count: filled })
     track("label_ocr_succeeded", { filled, docType: r.docType ?? "unknown", engine: r.engine ?? null, ms })
@@ -575,7 +577,6 @@ export function IdentifyStep({
     setOcrOutcome(null)
     setOcrRawText(null)
     setScanned({ brand: "", model: "" })
-    setKindSuggested(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     setLabelPreviewUrl(null)
     pendingLabelFileRef.current = null
@@ -619,14 +620,156 @@ export function IdentifyStep({
     return <AddLaneChooser onPick={onModeChange} />
   }
 
+  const goBackToLanes = () => {
+    clearOcrState()
+    onModeChange("choice")
+  }
+  // ── Screen 1 of a new appliance: "What is it?" ────────────────────────────
+  if (asksKind && screen === "kind") {
+    const typed = data.kindTyped ?? ""
+    return (
+      <div className="@container flex flex-col gap-5 max-w-xl mx-auto" data-testid="identify-kind-screen">
+        <div className="flex flex-col gap-1">
+          <BackLink onClick={goBackToLanes} disabled={isCreating} />
+          <PageHeader title="What is it?" subtitle="Pick one, or type it. It names the item and finds its usual care." />
+        </div>
+        <SectionCard className="p-5 sm:p-6">
+          <div className="flex flex-col gap-4">
+          {kindChips.length > 0 && (
+            <div role="radiogroup" aria-label="What is it?" data-testid="identify-kind" className="flex flex-wrap gap-2">
+              {kindChips.map((k) => {
+                const on = data.itemCategory === KIND_CATEGORY && data.subType === k.subType
+                return (
+                  <button key={k.subType} type="button" role="radio" aria-checked={on}
+                    onClick={() => {
+                      const cur = dataRef.current
+                      // A chip and the typed words are one answer: picking
+                      // one clears the other (Barb, 2026-12-25).
+                      onDataChange(on
+                        ? { ...cur, itemCategory: null, subType: null }
+                        : { ...cur, itemCategory: KIND_CATEGORY, subType: k.subType, kindTyped: "" })
+                    }}
+                    className={cn("min-h-11 rounded-full border px-3.5 text-sm font-medium transition-colors",
+                      on ? "border-[var(--hh-teal)] bg-[var(--hh-teal-wash)] text-[var(--hh-teal)]" : "border-[var(--hh-line2)] bg-[var(--hh-surface)] text-foreground")}>
+                    {on && <Check className="mr-1 inline size-4 align-[-3px]" aria-hidden />}
+                    {k.label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {/* No "Something else" chip to tap first (Barb, 2026-12-25: "don't
+              make somebody have to click something else to type"). The field
+              is right there; its placeholder goes when she taps in. */}
+          <Input
+            aria-label={kindChips.length ? "Something else? Type it here" : "What is it? Type it here"}
+            data-testid="identify-kind-typed"
+            value={typed}
+            onChange={(e) => {
+              const cur = dataRef.current
+              const v = e.target.value
+              onDataChange(v.trim() && cur.itemCategory === KIND_CATEGORY
+                ? { ...cur, kindTyped: v, itemCategory: null, subType: null }
+                : { ...cur, kindTyped: v })
+            }}
+            placeholder={kindChips.length ? "Something else? Type it here" : "What is it? Type it here"}
+            maxLength={60}
+            className="h-12 rounded-full px-4 text-[0.9375rem]"
+          />
+          </div>
+        </SectionCard>
+        <div className="flex flex-col gap-2">
+          <Button onClick={() => setScreen("model")} disabled={!kindLabel} className="w-full"
+            aria-describedby="identify-kind-next">
+            Next
+          </Button>
+          <p id="identify-kind-next" className="text-center text-sm text-muted-foreground">
+            {kindLabel ? "Next: its brand and model" : "Pick one or type what it is."}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  const showCard = !asksKind || typeOpen || !!labelPreviewUrl || !!ocrError
+  const showButtons = !asksKind || typeOpen || !!labelPreviewUrl
+
   // ── Form lanes (appliance / simple) ───────────────────────────────────────
   return (
     <div className="@container flex flex-col gap-6 max-w-xl mx-auto">
+      {asksKind && (
+        <div className="flex flex-col gap-3" data-testid="identify-model-screen">
+          <div className="flex flex-col gap-1">
+            <BackLink onClick={() => setScreen("kind")} disabled={isCreating} />
+            <PageHeader title="Its brand and model" subtitle="They find its manual and the maker's schedule." />
+          </div>
+          {kindLabel && (
+            <p data-testid="identify-kind-pill" className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-full bg-[var(--hh-teal-wash)] pl-3 pr-1 text-sm font-semibold text-[var(--hh-teal)]">
+              <Check className="size-4" aria-hidden />
+              {kindLabel}
+              <button type="button" onClick={() => setScreen("kind")} className="hit-44 px-2 font-medium underline underline-offset-2">
+                Change<span className="sr-only"> what it is</span>
+              </button>
+            </p>
+          )}
+          {/* Two equal routes, side by side (Barb, 2026-12-25: "making it more
+              clear that you can either type in or scan a label"). After a
+              scan the "We read your label" box takes their place. */}
+          {!labelPreviewUrl && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <button type="button" onClick={handleSnapLabel} disabled={ocrLoading}
+                  className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--hh-line2)] bg-card p-4 text-left transition-colors disabled:opacity-60">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--hh-teal-wash)]">
+                    {ocrLoading
+                      ? <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
+                      : <Camera className="size-5 text-primary" aria-hidden />}
+                  </span>
+                  <span className="text-base font-semibold text-foreground">{ocrLoading ? "Reading label…" : "Scan the label"}</span>
+                  <span className="text-sm leading-snug text-muted-foreground">We&apos;ll read the brand and model</span>
+                </button>
+                <button type="button" onClick={() => setTypeOpen(true)} aria-pressed={typeOpen}
+                  className={cn("flex flex-col items-start gap-2 rounded-2xl border bg-card p-4 text-left transition-colors",
+                    typeOpen ? "border-2 border-primary bg-secondary" : "border-[var(--hh-line2)]")}>
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--hh-teal-wash)]">
+                    <Keyboard className="size-5 text-primary" aria-hidden />
+                  </span>
+                  <span className="text-base font-semibold text-foreground">Type it</span>
+                  <span className="text-sm leading-snug text-muted-foreground">Brand and model, by hand</span>
+                </button>
+              </div>
+              {!typeOpen && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    The label is usually inside the door or around the back.{" "}
+                    {/* "Choose a photo" lived in the old "If you can't scan the
+                        label" disclosure; a label shot already on the phone
+                        still needs a way in. */}
+                    <button type="button" onClick={handlePickFromLibrary} disabled={ocrLoading}
+                      className="hit-44 font-semibold text-primary underline underline-offset-2">
+                      Have a photo of it?
+                    </button>
+                  </p>
+                  {/* Replaces "If you can't scan the label → I don't have a
+                      model number". She has said what it is, so that is
+                      enough to save it; its page can take the model later. */}
+                  <button type="button"
+                    onClick={() => (onSaveWithoutManual ? onSaveWithoutManual() : onModeChange("simple"))}
+                    disabled={isCreating}
+                    className="hit-44 mt-2 min-h-11 self-center text-base font-semibold text-primary disabled:opacity-60">
+                    {isCreating ? "Saving…" : "No model number? Save it without one"}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
       {/* HH-74: no space-y here — SectionCard is already flex-col gap-6, and
           stacking margin-based spacing on top produced 44px between every
           section (24 gap + 20 margin), which is the "big gaps" she reported
           once the screen slimmed down. One spacing system, the card's own. */}
-      <SectionCard className="p-5 sm:p-6 transition-all duration-200">
+      <SectionCard className={cn("p-5 sm:p-6 transition-all duration-200", !showCard && "hidden")}>
         {mode === "appliance" && labelPreviewUrl && (
           <div className="space-y-2">
             {/* Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't
@@ -781,7 +924,7 @@ export function IdentifyStep({
           </>
         )}
 
-        {mode === "appliance" && (
+        {mode === "appliance" && (existing || typeOpen || labelPreviewUrl) && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -839,37 +982,6 @@ export function IdentifyStep({
                   </p>
                 )}
               </div>
-              {/* Optional, one tap. Hidden once something else (a label scan)
-                  has filed the item under a different kind of thing. */}
-              {!existing && (!data.itemCategory || (data.itemCategory === KIND_CATEGORY && KIND_CHIPS.some((k) => k.subType === data.subType))) && (
-                <div role="radiogroup" aria-labelledby="identify-kind-label" data-testid="identify-kind">
-                  <p id="identify-kind-label" className="text-sm font-medium text-foreground">What is it?</p>
-                  <p className="mb-2 text-xs text-muted-foreground" data-testid="identify-kind-hint">
-                    {(kindSuggested && data.itemCategory === KIND_CATEGORY && data.subType === kindSuggested && kindSuggestionLine(kindSuggested))
-                      || "Optional. Names it and finds its usual care."}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {[...KIND_CHIPS, { subType: "", label: "Something else" }].map((k) => {
-                      const on = k.subType ? data.itemCategory === KIND_CATEGORY && data.subType === k.subType : false
-                      return (
-                        <button key={k.label} type="button" role="radio" aria-checked={on}
-                          onClick={() => {
-                            const cur = dataRef.current
-                            setKindSuggested(null)
-                            onDataChange(k.subType && !on
-                              ? { ...cur, itemCategory: KIND_CATEGORY, subType: k.subType }
-                              : { ...cur, itemCategory: null, subType: null })
-                          }}
-                          className={cn("min-h-11 rounded-full border px-3.5 text-sm font-medium transition-colors",
-                            on ? "border-[var(--hh-teal)] bg-[var(--hh-teal-wash)] text-[var(--hh-teal)]" : "border-[var(--hh-line2)] bg-[var(--hh-surface)] text-foreground")}>
-                          {on && <Check className="mr-1 inline size-4 align-[-3px]" aria-hidden />}
-                          {k.label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* The lookup used to run here, on every keystroke, and report
@@ -890,7 +1002,7 @@ export function IdentifyStep({
                 saying the scan FILLS these fields rather than skipping them.
                 Typing stays first, and stays the only thing that arms the CTA —
                 the camera is an input to the model field, not a way around it. */}
-            {!labelPreviewUrl && (
+            {existing && !labelPreviewUrl && (
               <>
                 <div className="my-1 flex items-center gap-3" aria-hidden="true">
                   <span className="h-px flex-1 bg-border" />
@@ -955,7 +1067,7 @@ export function IdentifyStep({
               </>
             )}
 
-            {!labelPreviewUrl && (
+            {existing && !labelPreviewUrl && (
               <div>
                 <div className="flex items-center gap-3">
                   <button
@@ -1257,14 +1369,12 @@ export function IdentifyStep({
         <InlineError onRetry={onRetry}>{error}</InlineError>
       )}
 
-      <div className="flex gap-3">
-        {!existing && (
+      {showButtons && <div className="flex gap-3">
+        {/* A new appliance's Back is the link at the top of its screen (item 9). */}
+        {!existing && !asksKind && (
           <Button
             variant="outline"
-            onClick={() => {
-              clearOcrState()
-              onModeChange("choice")
-            }}
+            onClick={goBackToLanes}
             disabled={isCreating}
           >
             Back
@@ -1294,8 +1404,8 @@ export function IdentifyStep({
             existing ? "Save and find the manual" : mode === "appliance" ? "Add the manual" : "Add item"
           )}
         </Button>
-      </div>
-      {missingHint && (
+      </div>}
+      {showButtons && missingHint && (
         <p id="identify-missing" className="-mt-4 text-right text-sm text-muted-foreground">
           {missingHint}
         </p>
@@ -1305,7 +1415,7 @@ export function IdentifyStep({
           "Add the manual" would and ends at its page. Barb (2026-12-17): it
           must read as a real button, not background text — option A1, a
           full-width outlined button under the main row. */}
-      {mode === "appliance" && onSaveWithoutManual && (
+      {mode === "appliance" && onSaveWithoutManual && showButtons && (
         <div className="-mt-2 space-y-2">
           <Button
             variant="outline"
@@ -1329,6 +1439,17 @@ export function IdentifyStep({
 }
 
 /** "✓ From your label" under a field the last scan filled (item 8). */
+/** Item 9's screens carry Back at the top, where the mock puts it. */
+function BackLink({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled}
+      className="hit-44 -ml-1 inline-flex min-h-11 items-center gap-1 self-start text-base font-semibold text-primary disabled:opacity-60">
+      <ChevronLeft className="size-5" aria-hidden />
+      Back
+    </button>
+  )
+}
+
 function FromYourLabel() {
   return (
     <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-[var(--hh-teal)]">

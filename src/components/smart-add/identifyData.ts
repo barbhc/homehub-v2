@@ -1,4 +1,6 @@
 import type { IdentifyData, IdentifyMode } from "./IdentifyStep"
+import { kindOf, type KindInput } from "../../../shared/care/library"
+import { REPEATABLE_KINDS } from "../../../shared/care/dayOne"
 
 /** An empty identify step — where every add starts, and what "Start something
  *  else" resets to. Its own module so IdentifyStep.tsx exports only its
@@ -52,9 +54,9 @@ export const KIND_CHIPS: { subType: string; label: string }[] = [
   { subType: "dryer", label: "Dryer" },
   { subType: "dishwasher", label: "Dishwasher" },
   { subType: "refrigerator", label: "Fridge" },
+  { subType: "oven-range", label: "Oven or range" },
   { subType: "water-heater", label: "Water heater" },
   { subType: "hvac-furnace", label: "Furnace" },
-  { subType: "oven-range", label: "Oven or range" },
 ]
 export const KIND_CATEGORY = "major_appliance" as const
 
@@ -71,33 +73,28 @@ export const WHAT_IS_IT_CHIPS = ["dishwasher", "washing-machine", "dryer", "refr
 })
 
 /**
- * The "What is it?" chip a product lookup points at, or null (item 8, owner
- * approved 2026-12-23; Sonia, 2026-12-14: "it doesn't know what it is").
+ * The "What is it?" chips still worth showing when adding to this home (item 9,
+ * Barb 2026-12-25): "once somebody has added that item, don't show that item
+ * again ... that should be the exception, not the rule."
  *
- * A label rarely prints what the appliance IS, so a scan that read GE
- * JB645RKSS left the chips blank. The lookup that knows ("range") used to run
- * only after the item was saved. Now one call, after a scan, pre-picks the
- * matching chip and says so. Only a chip on this screen counts: a kind the
- * chips can't show would file the item where she can't see or undo it here.
+ * An item counts by its sub-type OR its name (kindOf), because many items were
+ * saved before sub-types were recorded: in her own home the washer, dryer,
+ * dishwasher and fridge carry only "Major appliance". Kinds people often own
+ * more than one of (REPEATABLE_KINDS) always stay.
  */
-export function kindFromLookup(
-  r: { safe: { category: string | null; subType: string | null }; identity: { rawCategory: string | null } | null } | null,
-  mapRaw: (raw: string | null) => { itemCategory: string | null; subType: string | null },
-): string | null {
-  if (!r) return null
-  const isChip = (s: string | null | undefined) => !!s && KIND_CHIPS.some((k) => k.subType === s)
-  if (r.safe.category === KIND_CATEGORY && isChip(r.safe.subType)) return r.safe.subType
-  const raw = r.identity?.rawCategory ?? r.safe.subType ?? null
-  if (!raw) return null
-  const m = mapRaw(raw)
-  return m.itemCategory === KIND_CATEGORY && isChip(m.subType) ? m.subType : null
+export function kindChipsToOffer(items: readonly KindInput[] | null | undefined): typeof KIND_CHIPS {
+  if (!items?.length) return KIND_CHIPS
+  const have = new Set(items.map((i) => kindOf(i)).filter(Boolean))
+  return KIND_CHIPS.filter((k) => {
+    const kind = kindOf({ sub_type: k.subType })
+    return !kind || REPEATABLE_KINDS.has(kind) || !have.has(kind)
+  })
 }
 
-/** "Looks like an oven or range, from its model number. Tap another if it isn't." */
-export function kindSuggestionLine(subType: string): string | null {
-  const chip = KIND_CHIPS.find((k) => k.subType === subType)
-  if (!chip) return null
-  const noun = chip.label.toLowerCase()
-  const article = /^[aeiou]/.test(noun) ? "an" : "a"
-  return `Looks like ${article} ${noun}, from its model number. Tap another if it isn't.`
+/** The chip's label for a picked sub-type, or the words she typed: what screen 2's pill says. */
+export function pickedKindLabel(d: Pick<IdentifyData, "itemCategory" | "subType" | "kindTyped">): string | null {
+  const chip = d.itemCategory === KIND_CATEGORY ? KIND_CHIPS.find((k) => k.subType === d.subType) : undefined
+  if (chip) return chip.label
+  const typed = (d.kindTyped ?? "").trim()
+  return typed || null
 }

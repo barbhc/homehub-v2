@@ -46,10 +46,28 @@ const EMPTY_FIELDS = {
   purchaseDate: null, purchasePrice: null,
 }
 
+/**
+ * Item 9 (Barb, 2026-12-25): a new appliance says what it is first. Typed, not
+ * a chip: the seeded home already has most chip kinds, so those are hidden.
+ */
+async function sayWhatItIs(page: Page, kind = "Air purifier") {
+  await page.getByPlaceholder("Something else? Type it here").fill(kind)
+  await page.getByRole("button", { name: "Next" }).click()
+  await expect(page.getByRole("heading", { name: "Its brand and model" })).toBeVisible({ timeout: 15_000 })
+}
+
+async function typeBrandAndModel(page: Page, brand: string, model: string, kind?: string) {
+  await sayWhatItIs(page, kind)
+  await page.getByRole("button", { name: /Type it/ }).click()
+  await page.locator("#identify-brand").fill(brand)
+  await page.locator("#identify-model").fill(model)
+}
+
 async function snapLabelPhoto(page: Page) {
   await page.goto("/inventory/add")
   // Flow A: the label photo is an assist inside the appliance lane.
   await page.getByRole("button", { name: /Appliance or device/ }).click()
+  await sayWhatItIs(page)
   // HH-123 (round 13): scanning the label came OUT of the disclosure and became
   // a first-class control under the model field, because burying it under
   // "Can't find the model?" framed the camera as what you do after failing.
@@ -212,8 +230,7 @@ test.describe("emulator e2e — the wizard ends at the manual", () => {
 
     await page.goto("/inventory/add")
     await page.getByRole("button", { name: /Appliance or device/ }).click()
-    await page.locator("#identify-brand").fill("Emu")
-    await page.locator("#identify-model").fill("PR1-9000")
+    await typeBrandAndModel(page, "Emu", "PR1-9000")
     // The appliance lane's CTA names its destination; the simple lane's is
     // "Add item". Round 11 dropped the "Next:" prefix so the button and the
     // title of the screen it opens are the same words.
@@ -238,7 +255,8 @@ test.describe("emulator e2e — the wizard ends at the manual", () => {
 
     // The handoff: parse enqueued, wizard gone, item page showing.
     await expect(page).toHaveURL(/\/items\//, { timeout: 30_000 })
-    await expect(page.getByText("Emu PR1-9000").filter(visible).first()).toBeVisible({ timeout: 15_000 })
+    // Item 9: the item is named for what she said it is; the model is shown on its page.
+    await expect(page.getByText(/PR1-9000/).filter(visible).first()).toBeVisible({ timeout: 15_000 })
 
     // EXACTLY one scan per add (HH-159). The item page used to re-enqueue the
     // wizard's manual on arrival — its parsed_at is still null and it is under
@@ -281,8 +299,9 @@ test.describe("emulator e2e — Back from the manual step (HH-130)", () => {
     const model = `HH130-${Date.now().toString(36).toUpperCase()}`
     await page.goto("/inventory/add")
     await page.getByRole("button", { name: /Appliance or device/ }).click()
-    await page.locator("#identify-brand").fill("Emu")
-    await page.locator("#identify-model").fill(model)
+    // Item 9 names the item for its kind; a per-run kind keeps the Items-list
+    // check below matching only this run's item.
+    await typeBrandAndModel(page, "Emu", model, `Gadget ${model}`)
     await page.getByRole("button", { name: /^Add the manual$/i }).filter(visible).first().click()
     await expect(page.getByRole("heading", { name: /^Add the manual$/i }).filter(visible).first())
       .toBeVisible({ timeout: 15_000 })
@@ -366,8 +385,7 @@ test.describe("emulator e2e — the same PDF twice is one manual (HH-154)", () =
 
     await page.goto("/inventory/add")
     await page.getByRole("button", { name: /Appliance or device/ }).click()
-    await page.locator("#identify-brand").fill("Emu")
-    await page.locator("#identify-model").fill(`HH154-${Date.now().toString(36).toUpperCase()}`)
+    await typeBrandAndModel(page, "Emu", `HH154-${Date.now().toString(36).toUpperCase()}`)
     await page.getByRole("button", { name: /^Add the manual$/i }).filter(visible).first().click()
     await expect(page.getByRole("heading", { name: /^Add the manual$/i }).filter(visible).first())
       .toBeVisible({ timeout: 15_000 })

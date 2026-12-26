@@ -49,10 +49,19 @@ export const APPLIANCES: Appliance[] = [
   { kind: "food_recycler", label: "Food recycler", room: "Kitchen", itemCategory: "small_appliance", more: true },
 ]
 
-/** The chips still worth offering: appliances whose kind no item in the home already is. */
-export function appliancesToOffer(items: { display_name?: string | null; category?: string | null; brand?: string | null; model?: string | null }[]): Appliance[] {
+/**
+ * Kinds a home often has more than one of, so adding one never hides the
+ * offer to add another (Barb, 2026-12-25: "there are a couple of things where
+ * they could have more than one item. Air purifier is one ... But that should
+ * be the exception, not the rule."). Her own home repeats air purifiers and
+ * ceiling fans; alarms go in every bedroom.
+ */
+export const REPEATABLE_KINDS: ReadonlySet<CareKind> = new Set<CareKind>(["air_purifier", "ceiling_fan", "smoke_alarm"])
+
+/** The chips still worth offering: appliances whose kind no item in the home already is, unless it repeats. */
+export function appliancesToOffer(items: { display_name?: string | null; category?: string | null; brand?: string | null; model?: string | null; sub_type?: string | null }[]): Appliance[] {
   const have = new Set(items.map((i) => kindOf(i)).filter(Boolean))
-  return APPLIANCES.filter((a) => !have.has(a.kind))
+  return APPLIANCES.filter((a) => REPEATABLE_KINDS.has(a.kind) || !have.has(a.kind))
 }
 
 export interface CareRow {

@@ -4,7 +4,7 @@
  * a brand with no model — and nothing on the screen said which.
  */
 import { describe, it, expect, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { IdentifyStep, type IdentifyData, type IdentifyMode } from "./IdentifyStep"
 import { DEFAULT_IDENTIFY_DATA, missingToAdd } from "./identifyData"
 
@@ -27,29 +27,32 @@ function Step({ mode, data }: { mode: IdentifyMode; data: IdentifyData }) {
   )
 }
 
+/** Item 9: the kind comes first, so these start on "Its brand and model". */
+const KIND = { itemCategory: "major_appliance", subType: "washing-machine" } as const
 const cta = () => screen.getByRole("button", { name: "Add the manual" })
 
 describe("IdentifyStep — a disabled add button says what is missing", () => {
   it("brand typed, no model: names the model", () => {
-    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, brand: "LG" }} />)
+    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, ...KIND, brand: "LG" }} />)
     expect(cta()).toBeDisabled()
     expect(screen.getByText("Add the model to continue.")).toBeInTheDocument()
     expect(cta()).toHaveAccessibleDescription("Add the model to continue.")
   })
 
   it("a one-letter brand: says it needs two", () => {
-    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, brand: "L", model: "WM4000" }} />)
+    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, ...KIND, brand: "L", model: "WM4000" }} />)
     expect(screen.getByText("The brand needs at least 2 letters.")).toBeInTheDocument()
   })
 
   it("the untouched screen adds no line — its empty fields already ask", () => {
-    render(<Step mode="appliance" data={DEFAULT_IDENTIFY_DATA} />)
+    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, ...KIND }} />)
+    fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
     expect(cta()).toBeDisabled()
     expect(screen.queryByText(/to continue\./)).toBeNull()
   })
 
   it("a complete form: enabled, no line", () => {
-    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, brand: "LG", model: "WM4000" }} />)
+    render(<Step mode="appliance" data={{ ...DEFAULT_IDENTIFY_DATA, ...KIND, brand: "LG", model: "WM4000" }} />)
     expect(cta()).toBeEnabled()
     expect(screen.queryByText(/to continue\./)).toBeNull()
   })

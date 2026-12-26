@@ -302,46 +302,55 @@ beforeEach(() => {
 
 // ═════════════════════════════════════════════════════════════════════════════
 describe("The add-item flow (docs/add-item-flow.md)", () => {
-  it("HH-110 · Screen 2: the appliance lane has two fields — no stepper, no details disclosure (plus the optional kind chips, below)", () => {
+  it("item 9 (Barb 2026-12-25; supersedes HH-110's two fields and HH-123's typing-first) · Screen 2a: 'What is it?' comes first, chips plus a type-in field, and is required", () => {
     // PR #167 said this in its body while the disclosure, the stepper and Back
     // were all still on screen (CLAUDE.md, "Claiming something is done" #1).
-    const { container } = render(withSwr(h(IdentifyStep, {
-      mode: "appliance", data: DEFAULT_IDENTIFY_DATA, onModeChange: () => {}, onDataChange: () => {},
-      onConfirm: () => {}, isCreating: false, error: null,
-    })))
-    const fields = Array.from(container.querySelectorAll("input, textarea, select"))
-      .filter((el) => (el as HTMLInputElement).type !== "file" && (el as HTMLInputElement).type !== "hidden")
-    expect(fields.map((el) => el.id)).toEqual(["identify-brand", "identify-model"])
-    // HH-123: scanning is a first-class choice, visible without opening anything.
-    expect(screen.getByRole("button", { name: /Scan the label/ })).toBeInTheDocument()
-    expect(screen.queryByText(/Add more details/)).toBeNull()
-    expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull()
-    expect(container.querySelector('nav[aria-label="Progress"]')).toBeNull()
-  })
-
-  it("owner 2026-11-20 (supersedes HH-110's 'nothing else') · an optional 'What is it?' names the appliance by its type", () => {
     const onDataChange = vi.fn()
-    const data = { ...DEFAULT_IDENTIFY_DATA, brand: "LG", model: "WM4000HWA" }
-    const view = render(withSwr(h(IdentifyStep, {
-      mode: "appliance", data, onModeChange: () => {}, onDataChange,
-      onConfirm: () => {}, isCreating: false, error: null,
-    })))
+    const props = { mode: "appliance" as const, onModeChange: () => {}, onDataChange, onConfirm: () => {}, isCreating: false, error: null }
+    const view = render(withSwr(h(IdentifyStep, { ...props, data: DEFAULT_IDENTIFY_DATA })))
+    expect(screen.getByRole("heading", { name: "What is it?" })).toBeInTheDocument()
     const group = screen.getByRole("radiogroup", { name: "What is it?" })
     expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(
-      ["Washer", "Dryer", "Dishwasher", "Fridge", "Water heater", "Furnace", "Oven or range", "Something else"])
+      ["Washer", "Dryer", "Dishwasher", "Fridge", "Oven or range", "Water heater", "Furnace"])
+    // No "Something else" chip to tap first: a field is right there (not rendered as a chip).
+    expect(screen.queryByRole("radio", { name: "Something else" })).toBeNull()
+    expect(screen.getByPlaceholderText("Something else? Type it here")).toBeInTheDocument()
+    // Required: Next waits for an answer and says so.
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled()
+    expect(screen.getByText("Pick one or type what it is.")).toBeInTheDocument()
+    // Not yet asked: brand and model belong to the next screen (not rendered).
+    expect(document.getElementById("identify-brand")).toBeNull()
+    expect(screen.queryByText(/Add more details/)).toBeNull()
+    expect(screen.queryByText(/Step \d+ of \d+/)).toBeNull()
+    expect(view.container.querySelector('nav[aria-label="Progress"]')).toBeNull()
+    // A chip clears the typed words; typing clears the chip.
     fireEvent.click(within(group).getByRole("radio", { name: "Washer" }))
-    expect(onDataChange).toHaveBeenLastCalledWith(expect.objectContaining({ itemCategory: "major_appliance", subType: "washing-machine" }))
-    // Picked, it shows as picked; tapping it again, or Something else, clears it.
-    view.rerender(withSwr(h(IdentifyStep, {
-      mode: "appliance", data: { ...data, itemCategory: "major_appliance", subType: "washing-machine" }, onModeChange: () => {}, onDataChange,
-      onConfirm: () => {}, isCreating: false, error: null,
-    })))
+    expect(onDataChange).toHaveBeenLastCalledWith(expect.objectContaining({ itemCategory: "major_appliance", subType: "washing-machine", kindTyped: "" }))
+    view.rerender(withSwr(h(IdentifyStep, { ...props, data: { ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "washing-machine" } })))
     expect(screen.getByRole("radio", { name: "Washer" })).toHaveAttribute("aria-checked", "true")
-    fireEvent.click(screen.getByRole("radio", { name: "Something else" }))
-    expect(onDataChange).toHaveBeenLastCalledWith(expect.objectContaining({ itemCategory: null, subType: null }))
-    // Still optional: the two fields are the only fields.
-    expect(Array.from(view.container.querySelectorAll("input")).filter((el) => el.type !== "file" && el.type !== "hidden").map((el) => el.id))
-      .toEqual(["identify-brand", "identify-model"])
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled()
+    fireEvent.change(screen.getByPlaceholderText("Something else? Type it here"), { target: { value: "Air purifier" } })
+    expect(onDataChange).toHaveBeenLastCalledWith(expect.objectContaining({ kindTyped: "Air purifier", itemCategory: null, subType: null }))
+  })
+
+  it("item 9 · Screen 2b: 'Its brand and model' offers Scan the label and Type it as equals; Type it opens the two fields", () => {
+    render(withSwr(h(IdentifyStep, {
+      mode: "appliance", data: { ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "oven-range" },
+      onModeChange: () => {}, onDataChange: () => {}, onConfirm: () => {}, onSaveWithoutManual: () => {}, isCreating: false, error: null,
+    })))
+    expect(screen.getByRole("heading", { name: "Its brand and model" })).toBeInTheDocument()
+    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Oven or range")
+    expect(screen.getByRole("button", { name: /Scan the label/ })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "No model number? Save it without one" })).toBeInTheDocument()
+    // Fields and the save buttons wait for a route (not rendered).
+    expect(document.getElementById("identify-brand")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add the manual" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
+    const fields = Array.from(document.querySelectorAll("input, textarea, select"))
+      .filter((el) => (el as HTMLInputElement).type !== "file" && (el as HTMLInputElement).type !== "hidden")
+    expect(fields.map((el) => el.id)).toEqual(["identify-brand", "identify-model"])
+    expect(screen.getByRole("button", { name: "Add the manual" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save without a manual" })).toBeInTheDocument()
   })
 
   it("HH-128 · Screen 3: a zero-byte file is refused before any upload — with the reason, not 'try again'", () => {
@@ -379,6 +388,9 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     render(withSwr(h(MemoryRouter, { initialEntries: ["/inventory/add"] },
       h(Routes, null, h(Route, { path: "/inventory/add", element: h(SmartAddItem) })))))
     fireEvent.click(screen.getByRole("button", { name: /Appliance or device/ }))
+    fireEvent.change(screen.getByPlaceholderText("Something else? Type it here"), { target: { value: "Air purifier" } })
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    fireEvent.click(screen.getByRole("button", { name: /Type it/ }))
     fireEvent.change(document.getElementById("identify-brand")!, { target: { value: "Coway" } })
     fireEvent.change(document.getElementById("identify-model")!, { target: { value: "AP-1512HH" } })
     fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))

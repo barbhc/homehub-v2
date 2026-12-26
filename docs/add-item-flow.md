@@ -140,38 +140,72 @@ stored a photo: a phone had NO editor for an existing item's brand or model
 
 ## Screen 2 — Identify it (appliance lane)
 
-- **Two fields, then one optional question.** No stepper anywhere in the flow.
-  — HH-110. SUPERSEDED IN PART 2026-11-20: under the model field an optional
-  **"What is it?"** offers one-tap kinds (Washer, Dryer, Dishwasher, Fridge,
-  Water heater, Furnace, Oven or range, Something else). The lookup runs only
-  after the item exists, and when it missed, an appliance was created as "LG
-  WM4000HWA", filed under Other, offered the name "Other" and missed its
-  typical care. A picked kind names the item for its type ("Washer") and files
-  it; the lookup still fills a blank. It is never required, it hides once a
-  label scan has filed the item under another kind, and the brand and model
-  stay the only fields. Owner's walk comment: "Make sure and use the item name.
-  I don't know if this is the Washer by just the model number." Mock:
-  https://claude.ai/artifact/Cz4hWKhTjR5YenPBdaJjeU. The item page never offers
-  "Other" as a name (`lateNameSuggestion`).
+**Two screens: "What is it?", then "Its brand and model"** (item 9; Sonia,
+2026-12-14; Barb, 2026-12-25: "the first thing should be what is it? And then
+you can show scan the label or type it for brand and model"). Final mock:
+project files `what-is-it-first/final-*.png`, with `requirements.md`.
+SUPERSEDES "Two fields, then one optional question" (HH-110 as amended
+2026-11-20), HH-123's typing-first order with the scan under an "or" rule, and
+item 8's kind suggestion. The kind is now **required** in this lane.
+
+- **Screen 2a, "What is it?"** ("Pick one, or type it. It names the item and
+  finds its usual care."). Chips: Washer, Dryer, Dishwasher, Fridge, Oven or
+  range, Water heater, Furnace. Under them a field, **"Something else? Type it
+  here"**; there is **no "Something else" chip** to tap first (Barb,
+  2026-12-25: "don't make somebody have to click something else to type").
+  A chip clears the typed words, and typing clears the chip. **Next** stays
+  disabled with "Pick one or type what it is." until one is given, then says
+  "Next: its brand and model". Back returns to the lane chooser.
+- **A kind the home already has is not offered again** (Barb, 2026-12-25:
+  "once somebody has added that item, don't show that item again ... that
+  should be the exception, not the rule"). An item counts by its sub-type or
+  its name (`kindOf`), because many items were saved before sub-types were
+  recorded. Kinds a home often has several of stay offered
+  (`REPEATABLE_KINDS` in `shared/care/dayOne.ts`: air purifier, ceiling fan,
+  smoke alarm; her own home repeats air purifiers and ceiling fans). The item
+  this visit made does not count, so Back and Change still offer its kind. A
+  failed read of the home's items shows every chip. Home's "What's in your
+  home?" chips follow the same rule (`appliancesToOffer`).
+- **Screen 2b, "Its brand and model"** ("They find its manual and the maker's
+  schedule."). The kind as a pill with **Change** (back to 2a; so is Back). Two
+  equal cards side by side: **Scan the label** ("We'll read the brand and
+  model") and **Type it** ("Brand and model, by hand"). Type it opens the Brand
+  and Model fields; a scan opens them filled, under the "We read your label"
+  box. Before either: "The label is usually inside the door or around the
+  back." with **"Have a photo of it?"** (the photo library, which used to live
+  in the "If you can't scan the label" disclosure), and **"No model number?
+  Save it without one"**, which saves the item with only its kind and ends at
+  its page (it replaces "If you can't scan the label → I don't have a model
+  number", which went to the simple lane). Add the manual and Save without a
+  manual appear once the fields do, unchanged.
+- **Her words name the item.** A typed kind names it as she wrote it ("Air
+  purifier"), and files it when it maps to a known type
+  (`mapOcrCategoryToTyped`). A scan never changes the kind she gave, chip or
+  words.
+- `?lane=appliance&kind=` (Home's Add My Exact Models) arrives on 2b, the kind
+  already said. The existing-item screen (`/items/:id/model`) never shows 2a;
+  its layout is unchanged.
+- The item page never offers "Other" as a name (`lateNameSuggestion`).
 - A disabled button **says why**: once something is typed and the button still
   cannot go, one line under it names what is missing ("Add the model to
   continue."). The untouched screen shows no such line — its empty fields
   already say what they want. Same rule in the simple lane
   (`missingToAdd` in `identifyData.ts`). — audit 2026-10-15
-- The subtitle names **both routes** before either is used: type the brand and
-  model, or scan the label. — HH-123
-- Scanning is a **first-class choice** under an "or" rule — never buried under
-  "Can't find the model?", which framed the camera as what you do after
-  failing. — HH-123
+- Both routes are named before either is used, and scanning is a
+  **first-class choice**, never buried under "Can't find the model?", which
+  framed the camera as what you do after failing. — HH-123. Since item 9 the
+  two are equal cards on 2b; the "or" rule and subtitle remain only on the
+  existing-item screen.
 - A label photo **overwrites** brand and model, and the two move **as a pair**.
   Taking one field from the photo and one from memory manufactures a product
   that does not exist. — HH-139
 - The label **never sets the item's name** in this lane. — HH-112, HH-125
 - **Nothing in this lane is a typed name.** There is no name field here; the
   hidden "Brand Model" IdentifyStep keeps is only for switching to the simple
-  lane. So the item is created named for its TYPE when the category is known
-  (a label scan read it) — *Air purifier*, never *Coway AP-1512HH* — and
-  otherwise with the exact "Brand Model" placeholder the lookup renames. Only
+  lane. So the item is created named for its TYPE — *Air purifier*, never
+  *Coway AP-1512HH*. Since item 9 the type is always known (a chip or her
+  words), so the "Brand Model" placeholder the lookup renames no longer arises
+  from this lane. Only
   the simple lane's visible Name field is the user's name. — HH-112 (audit
   2026-09-29: the hidden name had been reaching `composeItemName` as typed)
 - **The words are the homeowner's, not the trade's.** The screen says *label*,
@@ -192,7 +226,7 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   the real control at 375/390/430 and fails if either line wraps; do not judge
   this from a mockup, whose phone fits materially more characters per line than
   the device does. — owner, 2026-08-27
-- Rarer routes stay folded under **"If you can't scan the label"**, and that
+- (Existing-item screen only since item 9.) Rarer routes stay folded under **"If you can't scan the label"**, and that
   disclosure holds ONLY the two real alternatives — choose an existing photo,
   or no model number at all. SUPERSEDES "More ways to identify it", which named
   a promise it did not keep: the owner opened it expecting more input methods
@@ -210,9 +244,8 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   it finds waits on the item page. SUPERSEDES the per-keystroke lookup and both
   of its cards; HH-114's suggestions-never-auto-applied rule moves to the item
   page below, and HH-138's vocabulary rule retires with the card it governed.
-  — owner, 2026-08-27 (round 18). AMENDED 2026-12-23 (item 8, below): ONE
-  lookup may run after a label scan, for the kind only. Typing still never
-  triggers it, and it shows no card.
+  — owner, 2026-08-27 (round 18). (Item 8's one lookup after a scan, for the
+  kind, was removed by item 9: the kind is asked first.)
 - **A read says what it read** (item 8, owner approved 2026-12-23; Sonia,
   2026-12-14: "It's extracted something. I haven't confirmed that this is it...
   it doesn't know what it is"). A successful scan shows a tinted box with the
@@ -222,15 +255,6 @@ stored a photo: a phone had NO editor for an existing item's brand or model
   label"** until it is edited. SUPERSEDES the 12px "Got the brand and model from
   your photo." line (and "Re-snap photo", now "Retake"). "Use this shot as the
   item's photo" is unchanged. Mock: project files `label-reads-model/1-*.png`.
-- **The kind is suggested from the model** when the label doesn't name it.
-  After a scan that left "What is it?" blank, one `lookupProduct` on what was
-  read pre-picks the matching chip and says so: "Looks like an oven or range,
-  from its model number. Tap another if it isn't." Only a kind the chips show
-  (`kindFromLookup`); a miss, an answer after she changed brand or model, or a
-  kind she already picked changes nothing. Tapping any chip makes it hers. Not
-  on the existing-item screen (its kind is known). The lookup is cached per
-  brand and model, so the one after the item is created costs nothing more.
-
 - **"Save without a manual" saves the item and ends at its page.** A
   full-width outlined button under the Back / "Add the manual" row, with the
   line "You can add the manual later from its page." It saves exactly what
@@ -894,6 +918,15 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
   from an offer is reported against what the MANUAL said.
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
+
+### Superseded by item 9, "What is it?" first (Barb, 2026-12-25)
+
+| Rule | Why it no longer applies |
+|---|---|
+| HH-110 (amended 2026-11-20): two fields, then an optional "What is it?" under the model field, with a "Something else" chip | Sonia couldn't tell what the scan was for, and the kind was easy to skip. "What is it?" is its own first screen, required, with a type-in field instead of the chip. |
+| HH-123: typing first, the scan under an "or" rule, and a subtitle naming both | The two routes are equal cards on "Its brand and model". |
+| Item 8 (2026-12-23): after a scan, one lookup suggests the kind ("Looks like an oven or range…") | The kind is given before the scan, so there is nothing to suggest. |
+| "If you can't scan the label → I don't have a model number" on a new appliance | "No model number? Save it without one" saves the item with its kind; the photo library is "Have a photo of it?". |
 
 ### Superseded by the pre-launch usability fixes (owner, 2026-12-23)
 
