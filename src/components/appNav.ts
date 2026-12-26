@@ -5,14 +5,16 @@ import { SETTINGS_PATH } from "@/lib/settingsPaths"
 // (src/duo/DuoTabColumn.tsx) shares the bottom bar's list, rules and tour ids
 // rather than copying them (docs/duo/iphone-duo-spec.md 2.4).
 
-// Mobile bottom tabs are FIXED at five (Home · Tasks · Items · Ask · Settings)
-// at every level — per the redesign spec, the level changes in-screen content,
-// not the tab bar. Settings is a trailing icon on desktop (mobileOnly here).
+// The phone's bottom tabs are FIXED at four (Home · Tasks · Items · Settings) at
+// every level: the level changes in-screen content, not the tab bar. Ask is the
+// assistant button there (owner 2026-12-26, components/assistant), so it is
+// notBottomTab; the desktop header and the iPhone Duo's side column keep it.
+// Settings is a trailing icon on desktop (mobileOnly here).
 export const nav = [
   { to: "/home",          label: "Home",        icon: HomeIcon,           tourId: "nav-home" },
   { to: "/maintenance",   label: "Tasks",       icon: ListChecksIcon,     tourId: "nav-tasks" },
   { to: "/inventory",     label: "Items",       icon: PackageIcon,        tourId: "nav-inventory" },
-  { to: "/chat",          label: "Ask",         icon: SparklesIcon,       tourId: "nav-ask" },
+  { to: "/chat",          label: "Ask",         icon: SparklesIcon,       tourId: "nav-ask",         notBottomTab: true },
   { to: "/settings",      label: "Settings",    icon: Settings2Icon,      tourId: "nav-settings",    mobileOnly: true },
 ] as const
 

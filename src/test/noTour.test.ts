@@ -19,7 +19,7 @@ describe("the five-step tour is gone", () => {
     expect(pkg).not.toContain('"driver.js"')
   })
   it("the tip says where the tabs are, in the approved words", () => {
-    expect(NAV_TIP_TITLE).toBe("Tasks, Items and Ask are down here.")
+    expect(NAV_TIP_TITLE).toBe("Tasks and Items are down here.")
   })
   it("Home has no notifications card", () => {
     expect(home).not.toMatch(/PushOptInNudge/)

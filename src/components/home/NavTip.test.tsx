@@ -46,7 +46,7 @@ describe("NavTip", () => {
     render(<NavTip />)
     await settle()
     const tip = screen.getByTestId("nav-tip")
-    expect(tip).toHaveTextContent("Tasks, Items and Ask are down here.")
+    expect(tip).toHaveTextContent("Tasks and Items are down here.")
     expect(tip).toHaveTextContent("Everything on your list is in Tasks; what you own is in Items.")
     // Not rendered: nothing dims the screen.
     expect(document.querySelector(".driver-overlay, [data-slot$='-overlay']")).toBeNull()

@@ -6,7 +6,7 @@
  * the real bundled table, so 94110 is what ships.
  */
 import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from "vitest"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 
 const getHomeProfile = vi.hoisted(() => vi.fn())
@@ -99,6 +99,27 @@ describe("nothing changes until a zip is entered", () => {
     await typeZip("94110")
     await screen.findByTestId("zip-facts")
     expect(upsertHomeProfile).not.toHaveBeenCalled()
+  })
+})
+
+describe("the Saved line", () => {
+  it("leaving the page while it shows stops its timer", async () => {
+    await open(profile())
+    const set = vi.spyOn(globalThis, "setTimeout")
+    const clear = vi.spyOn(globalThis, "clearTimeout")
+    try {
+      save()
+      await screen.findByText("Saved")
+      const at = set.mock.calls.findIndex(([, ms]) => ms === 2500)
+      expect(at).toBeGreaterThanOrEqual(0)
+      const timer = set.mock.results[at].value
+      expect(clear).not.toHaveBeenCalledWith(timer)
+      cleanup()
+      expect(clear).toHaveBeenCalledWith(timer)
+    } finally {
+      set.mockRestore()
+      clear.mockRestore()
+    }
   })
 })
 

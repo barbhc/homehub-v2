@@ -109,8 +109,9 @@ because I closed the onboarding"). Then Home asked about notifications before th
 app had done anything for her ("It's a really big screen. I'm gonna ignore it.").
 Mock: project files `tour-timing/` (`1-light.png`, `1-dark.png`, `requirements.md`).
 
-- One tip above the phone tab bar, pointing at Tasks: **"Tasks, Items and Ask are
-  down here."** "Everything on your list is in Tasks; what you own is in Items."
+- One tip above the phone tab bar, pointing at Tasks: **"Tasks and Items are
+  down here."** (it said "Tasks, Items and Ask" until the assistant button replaced
+  the Ask tab, 2026-12-26: `design/assistant-button.md`) "Everything on your list is in Tasks; what you own is in Items."
   and **Got it** (`NavTip`, `lib/navTip.ts`). No dimming, no navigation, never the
   add screen.
 - Once per account: Got it or any tab tap stores `tour_completed` (the old tour's

@@ -11,6 +11,8 @@ import { useUserLevel } from "@/hooks/useUserLevel"
 import { Button } from "@/components/ui/button"
 import { DURATION, EASE } from "@/lib/motion"
 import { shouldFadeTab, tabOf } from "@/lib/tabFade"
+import { AssistantButton } from "@/components/assistant/AssistantButton"
+import { assistantHiddenOn } from "@/lib/assistant"
 import { NOTIFICATION_SETTINGS_PATH } from "@/lib/notifyGate"
 import { settingsPane } from "@/lib/settingsPaths"
 // The tab list and its active rules live in appNav.ts, shared with the iPhone
@@ -72,12 +74,12 @@ export function AppLayout() {
   // One subscription to the home's reads for the whole app (scanStatus.tsx).
   return (
     <ScanTrayProvider homeId={home?.home_id ?? null}>
-      <AppShell />
+      <AppShell homeId={home?.home_id ?? null} />
     </ScanTrayProvider>
   )
 }
 
-function AppShell() {
+function AppShell({ homeId }: { homeId: string | null }) {
   const location = useLocation()
   const scan = scanCount(useScanTray())
   const navigate = useNavigate()
@@ -95,6 +97,10 @@ function AppShell() {
   const navType = useNavigationType()
   const leftSection = duoPose === "open" && detailOf(location.pathname) ? leftSectionFor(location, navType) : null
   const columnPath = leftSection ? LIST_PATH[leftSection] : location.pathname
+
+  // The phone's assistant button, in place of the Ask tab. The Duo's side
+  // column still has Ask, so it gets no button.
+  const hasAssistant = !sideColumn && !assistantHiddenOn(location.pathname)
 
   // Mobile tabs are fixed; desktop grows with level.
   const visibleNav = nav
@@ -263,7 +269,11 @@ function AppShell() {
           </Link>
         </header>
       )}
-      <main ref={mainRef} data-duo-main className="flex-1 pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))] md:pb-0 pt-safe-top">
+      <main ref={mainRef} data-duo-main className={cn("flex-1 md:pb-0 pt-safe-top", hasAssistant
+        // Room for the last row to scroll clear of the assistant button (56px,
+        // 16px above the tab bar).
+        ? "pb-[calc(var(--hh-tabbar-h)+80px+env(safe-area-inset-bottom))]"
+        : "pb-[calc(var(--hh-tabbar-h)+4px+env(safe-area-inset-bottom))]")}>
         <Outlet />
       </main>
 
@@ -282,6 +292,8 @@ function AppShell() {
         <DuoTabColumn key={duoPose} side={duoPose === "compactL" ? "left" : "right"} pathname={columnPath} scanCount={scan.count} />
       )}
 
+      {!sideColumn && <AssistantButton homeId={homeId} pathname={location.pathname} />}
+
       {/* Mobile bottom nav — translucent, iOS-native (redesign shell).
           Its height is --hh-tabbar-h (index.css) plus the home-indicator inset;
           bars that sit ON it (Mark done, the Deep Clean footer) read the same
@@ -289,7 +301,7 @@ function AppShell() {
       {!sideColumn && (
       <nav className="fixed bottom-0 inset-x-0 z-50 min-h-[var(--hh-tabbar-clear)] border-t border-[var(--hh-line)] backdrop-blur-xl md:hidden pb-[env(safe-area-inset-bottom)] hh-frost-bg" style={{ background: "color-mix(in srgb, var(--hh-bg) 85%, transparent)" }}>
         <div className="flex items-start justify-around px-1.5 pt-2.5">
-          {visibleNav.filter((n) => !("desktopOnly" in n && n.desktopOnly)).map(({ to, label, icon: Icon, tourId }) => {
+          {visibleNav.filter((n) => !("notBottomTab" in n && n.notBottomTab)).map(({ to, label, icon: Icon, tourId }) => {
             const isActive =
               to === "/inventory"
                 ? inItems(location.pathname)
