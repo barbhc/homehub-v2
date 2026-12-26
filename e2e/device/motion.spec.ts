@@ -59,11 +59,13 @@ async function openTasks(page: Page) {
 }
 
 /** A vertical touch drag of `dy` px starting at (x, y), over `steps` moves. */
-async function touchDrag(cdp: CDPSession, x: number, y: number, dy: number, opts: { steps?: number; release?: boolean } = {}) {
+async function touchDrag(cdp: CDPSession, x: number, y: number, dy: number, opts: { steps?: number; release?: boolean; paceMs?: number } = {}) {
   const steps = opts.steps ?? 8
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
   for (let i = 1; i <= steps; i++) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (dy * i) / steps }] })
+    // Paced moves scroll the page the way a finger does.
+    if (opts.paceMs) await new Promise((r) => setTimeout(r, opts.paceMs))
   }
   if (opts.release !== false) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
 }
@@ -159,22 +161,24 @@ for (const reduced of [false, true]) {
       await page.goto("/inventory")
       const list = page.getByText(ITEM_NAME).filter(visible).first()
       await list.waitFor({ timeout: 20_000 })
-      const itemsRoot = () => page.locator("main > div").first()
+      // Anywhere under <main>: the page's root sits inside the Duo wrapper
+      // (data-duo-page), so "main > div" is not the element that fades.
+      const faded = page.locator("main .hh-fade-in")
       expect(await page.evaluate(() => (window as unknown as { __skeletonSeen: boolean }).__skeletonSeen), "cold load showed the skeleton").toBe(true)
-      await expect(itemsRoot()).toHaveClass(/hh-fade-in/)
+      await expect(faded).toHaveCount(1)
 
       // Warm: leave and come back — the list is in SWR's memory, no skeleton, no content fade.
       await page.locator("nav.fixed").getByRole("link", { name: "Home" }).click()
       await page.getByRole("button", { name: "Mark done" }).filter(visible).first().waitFor({ timeout: 20_000 })
       await page.locator("nav.fixed").getByRole("link", { name: "Items" }).click()
       await list.waitFor()
-      await expect(itemsRoot()).not.toHaveClass(/hh-fade-in/)
+      await expect(faded).toHaveCount(0)
 
       // Warm start of Home (persisted snapshot on the first frame): a reload paints with no content fade.
       await page.goto("/home")
       await page.getByRole("button", { name: "Mark done" }).filter(visible).first().waitFor({ timeout: 20_000 })
       await expect(page.getByTestId("home-skeleton")).toHaveCount(0)
-      await expect(page.locator("main > div").first()).not.toHaveClass(/hh-fade-in/)
+      await expect(faded).toHaveCount(0)
     })
 
     test("scroll edge: no hairline at the top; it fades in once content passes under the header", async ({ page }) => {
@@ -249,10 +253,12 @@ for (const reduced of [false, true]) {
 
         // Normal scrolling: a real touch scroll still moves the page, and fetches nothing.
         before = await writes(page)
-        await cdp.send("Input.synthesizeScrollGesture", { x: 195, y: 600, yDistance: -300, gestureSourceType: "touch", speed: 1200 })
+        await touchDrag(cdp, 195, 600, -300, { steps: 15, paceMs: 16 })
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(40)
         // …and back down from part-way: a scroll, not a pull.
-        await cdp.send("Input.synthesizeScrollGesture", { x: 195, y: 300, yDistance: 400, gestureSourceType: "touch", speed: 1200 })
+        await page.waitForTimeout(700) // let the fling end
+        expect(await page.evaluate(() => window.scrollY), "still part-way down").toBeGreaterThan(40)
+        await touchDrag(cdp, 195, 250, 450, { steps: 15, paceMs: 16 })
         await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
         await page.waitForTimeout(1500)
         expect(await writes(page), "scrolling fetched nothing").toBe(before)
