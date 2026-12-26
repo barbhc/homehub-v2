@@ -496,13 +496,16 @@ test.describe("journey walks", () => {
 
     // The hand-off: the wizard is gone and the item page owns the outcome.
     //
+    // The item is named in her words: she typed "Dryer" (item 9), so that is
+    // its name, not the old "LG DLGX3901B" placeholder.
+    //
     // Anchor on the item page's HEADING, not its text. "LG DLGX3901B" also
     // appears in the manual step's "Find it for me" card, so a getByText match
     // passed instantly against the screen we were leaving and the screenshot
     // caught the wizard mid-transition — a green step with the wrong picture,
     // which is the exact failure the gallery exists to catch.
     await page.waitForURL(/\/items\//, { timeout: 30_000 })
-    const itemHeading = page.getByRole("heading", { name: "LG DLGX3901B" }).filter(visible).first()
+    const itemHeading = page.getByRole("heading", { name: "Dryer", exact: true }).filter(visible).first()
     await expect(itemHeading).toBeVisible({ timeout: 20_000 })
     // Owner 2026-11-20 (supersedes HH-161's pill): nothing floats over the
     // page. The read is counted on the Items tab, which says it aloud; the
