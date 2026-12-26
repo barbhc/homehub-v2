@@ -1,5 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react"
-import { useSearchParams } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
+import { useDuoPose } from "@/duo/useDuoPose"
 import { ChevronLeftIcon, SparklesIcon, WrenchIcon, BookOpenIcon, PlusIcon, ClockIcon } from "lucide-react"
 import { FilterBar } from "@/components/chat/FilterBar"
 import { ChatThread } from "@/components/chat/ChatThread"
@@ -67,6 +68,16 @@ function AskForHome() {
   // the iOS shell the keyboard does not shrink the page, so the composer sat
   // under it; the page's bottom padding grows to at least this much instead.
   const keyboardInset = useKeyboardInset()
+  const navigate = useNavigate()
+  const duoPose = useDuoPose()
+  const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
+  // Back to the page the assistant button was tapped on; a cold link to /chat
+  // has no such page (React Router's idx is 0), so it goes Home.
+  const leave = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate("/home")
+  }
   const pageRef = useRef<HTMLDivElement>(null)
   const keyboardPad = useKeyboardPadding(pageRef)
 
@@ -518,8 +529,7 @@ function AskForHome() {
         <>
           {/* Compact filter strip (mobile — desktop uses the topic header below) */}
           {/* Mobile thread header: a way OUT. The thread replaced the Ask
-              landing with no back control, and the tab bar's Ask tab returns to
-              this same thread — a tester described feeling trapped in the
+              landing with no back control — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
               conversation itself is already persisted server-side. */}
           <div data-duo-edge="" className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
@@ -608,7 +618,26 @@ function AskForHome() {
         /* ── EMPTY LAYOUT ──
            Mobile: vertically centered hero. Desktop: top-aligned launcher
            that sits naturally at the top of the right pane (no dead space). */
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-5 pb-16 lg:justify-start lg:px-8 lg:pt-12 lg:pb-10">
+        <>
+        {/* The way out on a phone: no tab is Ask's any more (the assistant
+            button opens it), so without this the page had no Back. Outside the
+            scroller, so it is always in reach. The Duo's side column still has
+            Ask, and keeps its layout. */}
+        {!sideColumn && (
+          <div className="flex shrink-0 items-center px-2 pt-1 md:hidden">
+            <button
+              type="button"
+              onClick={leave}
+              className="inline-flex min-h-11 items-center gap-0.5 px-2 text-[0.9375rem] font-semibold"
+              style={{ color: "var(--hh-teal)" }}
+            >
+              <ChevronLeftIcon className="size-5" strokeWidth={2.4} aria-hidden /> Back
+            </button>
+          </div>
+        )}
+        {/* safe: content taller than the screen starts at the top instead of
+            being cut off above it, where no scroll can reach. */}
+        <div className="flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-6 overflow-y-auto px-5 pb-16 lg:justify-start lg:px-8 lg:pt-12 lg:pb-10">
           {/* Headline — mobile hero (desktop branding lives in the rail) */}
           <div className="flex flex-col items-center text-center lg:hidden">
             <span className="mb-3 flex size-12 items-center justify-center rounded-2xl" style={{ background: "var(--hh-teal-wash)" }}>
@@ -708,6 +737,7 @@ function AskForHome() {
             ))}
           </div>
         </div>
+        </>
       )}
       </div>
 

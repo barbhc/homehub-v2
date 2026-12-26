@@ -59,6 +59,7 @@ export function NavTip() {
     <aside
       aria-label="Tip"
       data-testid="nav-tip"
+      data-takes-corner=""
       className="fixed inset-x-4 z-40 md:hidden"
       style={{ bottom: "calc(var(--hh-tabbar-clear) + 8px)" }}
     >

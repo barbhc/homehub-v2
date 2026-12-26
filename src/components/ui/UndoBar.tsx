@@ -47,6 +47,7 @@ export function UndoBar({
       // drops to the home-bar inset when there is no tab bar.
       data-duo-span=""
       data-duo-undo=""
+      data-takes-corner=""
       className="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
       // Clears the tab bar, and the home indicator under it — and a page's own
       // bottom bar when it has one (--hh-page-bar-h, published by usePageBar).

@@ -764,3 +764,10 @@ code {
 .hh-scroll-edge[data-scrolled]::after {
   opacity: 1;
 }
+
+/* The phone's assistant button (components/assistant) steps aside while the
+   Undo bar or the first-visit tip has the bottom right corner: two things there
+   would cover each other, and those two leave by themselves or on a tap. */
+body:has([data-takes-corner]) .hh-assistant-btn {
+  visibility: hidden;
+}

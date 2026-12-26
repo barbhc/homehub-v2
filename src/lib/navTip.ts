@@ -18,7 +18,7 @@
  */
 export const TIP_ANCHOR = 'nav:not([data-duo-column]):not(header nav) a[data-tour="nav-tasks"]'
 
-export const NAV_TIP_TITLE = "Tasks, Items and Ask are down here."
+export const NAV_TIP_TITLE = "Tasks and Items are down here."
 export const NAV_TIP_BODY = "Everything on your list is in Tasks; what you own is in Items."
 
 /** The anchor's on-screen element, or null when it isn't visibly laid out. */

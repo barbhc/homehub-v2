@@ -97,7 +97,9 @@ describe("AppLayout — which tab is lit", () => {
 // only in the Duo's compact poses. Everywhere else (pose null) the desktop
 // header and the bottom bar are byte-for-byte what main rendered before the
 // Duo work — captured from main into the two files below, never regenerated
-// to make this pass.
+// to make this pass. The bottom bar was re-captured once, on purpose: the owner
+// replaced its Ask tab with the assistant button (2026-12-26,
+// design/assistant-button.md). The header's file is untouched.
 describe("AppLayout — off the Duo, the header and bottom bar are main's", () => {
   for (const width of [390, 1440]) {
     it(`pose null at ${width}px: header and bottom-bar markup unchanged`, async () => {
@@ -118,4 +120,20 @@ describe("AppLayout — off the Duo, the header and bottom bar are main's", () =
       await expect(bottom).toMatchFileSnapshot("./__snapshots__/AppLayout.main.bottom-bar.html")
     })
   }
+})
+
+// Owner 2026-12-26 (design/assistant-button.md): on a phone the assistant
+// button replaces the Ask tab. The desktop header keeps Ask.
+describe("AppLayout — the assistant button replaces the phone's Ask tab", () => {
+  it("bottom bar is Home, Tasks, Items, Settings; Ask is not rendered there, and stays in the header", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <Routes><Route element={<AppLayout />}><Route path="/home" element={<div />} /></Route></Routes>
+      </MemoryRouter>,
+    )
+    const bottom = [...container.querySelectorAll("nav")].find((n) => !n.closest("header"))!
+    expect([...bottom.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Home", "Tasks", "Items", "Settings"])
+    expect(container.querySelector('header a[href="/chat"]')).not.toBeNull()
+    expect(screen.getByRole("button", { name: "Ask Homehub" })).toBeInTheDocument()
+  })
 })
