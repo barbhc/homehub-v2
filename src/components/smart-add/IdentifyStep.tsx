@@ -185,7 +185,6 @@ export function IdentifyStep({
   const [otherWaysOpen, setOtherWaysOpen] = useState(false)
   const [nameTouched, setNameTouched] = useState(false)
   const [labelPreviewUrl, setLabelPreviewUrl] = useState<string | null>(null)
-  const [labelPhotoUse, setLabelPhotoUse] = useState<"unset" | "yes" | "no">("unset")
 
   // Name-first inference (simple lane) + room hint: infer category + room from
   // the typed name / applied subType and surface them as one-tap chips.
@@ -222,10 +221,6 @@ export function IdentifyStep({
   const extraImageRef = useRef<HTMLInputElement>(null)
   // Library lane: same OCR pipeline, but the photo already exists — no capture attr.
   const libraryImageRef = useRef<HTMLInputElement>(null)
-  // Ask-before-attach: the processed label shot is HELD here until the user says
-  // it should be the item's picture. Suggest, never assume — a nameplate
-  // close-up silently becoming the product photo was beta feedback.
-  const pendingLabelFileRef = useRef<File | null>(null)
   // Monotonic request id — protects against stale OCR responses overwriting
   // newer extractions when users retry quickly.
   const ocrRequestIdRef = useRef(0)
@@ -353,13 +348,10 @@ export function IdentifyStep({
     track("label_ocr_attempted", { bytes: file.size })
     let result: Awaited<ReturnType<typeof extractFromImage>>
     try {
-      // One downscale, two consumers: the OCR payload and the pending item photo
-      // (camera originals are 4–12MB; sending them raw is what silently killed
-      // this call pre-fix). The photo only becomes the item's picture if the
-      // user opts in below — carried forward automatically once they have.
+      // Camera originals are 4–12MB; sending them raw is what silently killed
+      // this call pre-fix. The label shot never becomes the item's picture
+      // here (Barb, 2026-12-26, layout C: the offer left this screen).
       const small = await downscaleImage(file)
-      pendingLabelFileRef.current = small
-      onLabelPhoto?.(labelPhotoUse === "yes" ? small : null)
       result = await extractFromImage(small)
     } catch (err) {
       // extractFromImage never throws; this guards the downscale/canvas layer
@@ -579,8 +571,6 @@ export function IdentifyStep({
     setScanned({ brand: "", model: "" })
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     setLabelPreviewUrl(null)
-    pendingLabelFileRef.current = null
-    setLabelPhotoUse("unset")
     onLabelPhoto?.(null)
   }
 
@@ -773,36 +763,34 @@ export function IdentifyStep({
         {mode === "appliance" && labelPreviewUrl && (
           <div className="space-y-2">
             {/* Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't
-                confirmed that this is it"). A read used to be one 12px grey
-                line. Now it is a box that says it read the label and asks her
-                to check it, and each field it filled says "From your label". */}
+                confirmed that this is it") made a read say so. Barb (2026-12-26)
+                found that box crowded and picked layout C: one small header
+                row (photo, "From your label", "Check they match.", Retake)
+                above the fields, with no per-field marks, no From library and
+                no "use as the item's photo" offer. Mock: project files
+                what-is-it-first/after-scan/C-header-row-*.png. */}
             {!ocrLoading && ocrOutcome === "success" ? (
-              <div data-testid="scan-result" className="flex items-center gap-3 rounded-xl bg-[var(--hh-teal-wash)] px-3 py-3">
+              <div data-testid="scan-result" className="flex items-center gap-3">
                 <img
                   src={labelPreviewUrl}
                   alt="Label preview"
-                  className="h-14 w-14 rounded-lg object-cover border border-border shrink-0"
+                  className="size-10 rounded-lg object-cover border border-border shrink-0"
                 />
                 <div className="flex-1 min-w-0">
                   <p className="text-[0.9375rem] font-semibold text-foreground">
-                    {missingRequired.length ? "We read part of your label" : ocrFilled.count > 0 ? "We read your label" : "Photo read"}
+                    {missingRequired.length ? "We read part of your label" : ocrFilled.count > 0 ? "From your label" : "Photo read"}
                   </p>
                   <p className="text-sm leading-snug text-muted-foreground">
                     {missingRequired.length
                       ? scanSummary
                       : ocrFilled.count > 0
-                        ? "Check the brand and model match it."
+                        ? "Check they match."
                         : "Everything you'd typed was kept."}
                   </p>
-                  <span className="flex items-center gap-4">
-                    <button type="button" onClick={handleSnapLabel} className="hit-44 text-sm font-semibold text-primary">
-                      Retake
-                    </button>
-                    <button type="button" onClick={handlePickFromLibrary} className="hit-44 text-sm font-semibold text-primary">
-                      From library
-                    </button>
-                  </span>
                 </div>
+                <button type="button" onClick={handleSnapLabel} className="hit-44 shrink-0 self-start pt-0.5 text-[0.9375rem] font-semibold text-primary">
+                  Retake
+                </button>
               </div>
             ) : (
             <div className="flex items-center gap-3">
@@ -850,38 +838,6 @@ export function IdentifyStep({
                 </div>
               )}
             </div>
-            )}
-            {/* The label photo is NOT the item photo, and asking implied it
-                might be: "if the photo I take should always be a label, I would
-                never want that to be my photo used to identify the item." So
-                it stays out by default and the offer is a single quiet link,
-                not a question you have to answer to move on. */}
-            {!ocrLoading && labelPhotoUse !== "yes" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLabelPhotoUse("yes")
-                  onLabelPhoto?.(pendingLabelFileRef.current)
-                }}
-                className="hit-44 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-              >
-                Use this shot as the item's photo
-              </button>
-            )}
-            {!ocrLoading && labelPhotoUse === "yes" && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span>Using this as the item's photo.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLabelPhotoUse("no")
-                    onLabelPhoto?.(null)
-                  }}
-                  className="hit-44 underline underline-offset-2 hover:text-foreground"
-                >
-                  Undo
-                </button>
-              </div>
             )}
             {!ocrLoading && ocrOutcome === "empty" && <LabelPhotoTips variant="after-empty" />}
             {!ocrLoading && (ocrOutcome === "empty" || ocrOutcome === "extract_failed") && ocrRawText && (
@@ -947,8 +903,6 @@ export function IdentifyStep({
                 />
                 {missingRequired.includes("brand") ? (
                   <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
-                ) : scanned.brand && data.brand === scanned.brand ? (
-                  <FromYourLabel />
                 ) : null}
               </div>
               <div>
@@ -974,9 +928,7 @@ export function IdentifyStep({
                 />
                 {missingRequired.includes("model") ? (
                   <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
-                ) : scanned.model && data.model === scanned.model ? (
-                  <FromYourLabel />
-                ) : (
+                ) : scanned.model && data.model === scanned.model ? null : (
                   <p className="text-xs text-muted-foreground mt-1">
                     Usually on a label inside the door or around the back
                   </p>
@@ -1450,11 +1402,3 @@ function BackLink({ onClick, disabled }: { onClick: () => void; disabled: boolea
   )
 }
 
-function FromYourLabel() {
-  return (
-    <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-[var(--hh-teal)]">
-      <Check className="size-3.5" aria-hidden />
-      From your label
-    </p>
-  )
-}

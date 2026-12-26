@@ -2,8 +2,9 @@
  * Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't confirmed
  * that this is it... it doesn't know what it is."). Owner approved the mock
  * 2026-12-23 (project files label-reads-model/1-*.png). Must be true:
- *  - a read says "We read your label" / "Check the brand and model match it."
- *  - each field the scan filled says "From your label", until she edits it
+ *  - a read says so in one small header row: "From your label" / "Check they
+ *    match." with Retake (Barb, 2026-12-26, layout C replaced item 8's box and
+ *    its per-field "From your label" marks)
  *
  * Item 9 (Barb, 2026-12-25) superseded the kind suggestion: she says what it
  * is BEFORE the scan, so a scan never sends a lookup or changes her kind.
@@ -58,21 +59,20 @@ beforeEach(() => {
 })
 
 describe("after a scan: what it read, said plainly", () => {
-  it("shows the result box and a mark under each field it filled", async () => {
+  it("shows one header row, and nothing else of the old box", async () => {
     const { container } = render(<Harness />)
     await scan(container)
-    expect(screen.getByText("We read your label")).toBeVisible()
-    expect(screen.getByText("Check the brand and model match it.")).toBeVisible()
-    expect(screen.getAllByText("From your label")).toHaveLength(2)
-    // The old one-line caption is gone (not rendered).
-    expect(screen.queryByText(/Got the brand and model from your photo/)).toBeNull()
-  })
-
-  it("an edit takes that field's mark away", async () => {
-    const { container } = render(<Harness />)
-    await scan(container)
-    fireEvent.change(screen.getByLabelText(/^Model/), { target: { value: "JB645RKSS2" } })
-    expect(screen.getAllByText("From your label")).toHaveLength(1)
+    const row = screen.getByTestId("scan-result")
+    expect(row).toHaveTextContent("From your label")
+    expect(row).toHaveTextContent("Check they match.")
+    expect(screen.getByRole("button", { name: "Retake" })).toBeVisible()
+    // Layout C: none of these are rendered any more.
+    expect(screen.queryByText("We read your label")).toBeNull()
+    expect(screen.queryByRole("button", { name: "From library" })).toBeNull()
+    expect(screen.queryByText(/Use this shot as the item/)).toBeNull()
+    expect(screen.getAllByText(/From your label/)).toHaveLength(1)
+    expect(screen.getByLabelText(/^Brand/)).toHaveValue("GE")
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("JB645RKSS")
   })
 
   it("a part-read says what's missing instead", async () => {

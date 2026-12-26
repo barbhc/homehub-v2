@@ -106,8 +106,10 @@ test.describe("emulator e2e — smart add label OCR states", () => {
     // Item 8 (owner, 2026-12-23): a read says it read the label and asks her to
     // check it, and each field it filled says so. It replaced "Got the brand
     // and model from your photo." (which had replaced "Filled 4 fields…").
-    await expect(page.getByText("We read your label")).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText("From your label")).toHaveCount(2)
+    // Layout C (Barb, 2026-12-26) replaced that box with one header row.
+    await expect(page.getByTestId("scan-result")).toContainText("From your label", { timeout: 10_000 })
+    await expect(page.getByText("From your label")).toHaveCount(1)
+    await expect(page.getByText(/Use this shot as the item/)).toHaveCount(0)
     await expect(page.locator("#identify-brand")).toHaveValue("Coway")
     await expect(page.locator("#identify-model")).toHaveValue("AP-1512HH")
     // Round 11: the appliance lane has no Name field, and OCR deliberately does

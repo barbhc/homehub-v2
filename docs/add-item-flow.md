@@ -170,8 +170,8 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   schedule."). The kind as a pill with **Change** (back to 2a; so is Back). Two
   equal cards side by side: **Scan the label** ("We'll read the brand and
   model") and **Type it** ("Brand and model, by hand"). Type it opens the Brand
-  and Model fields; a scan opens them filled, under the "We read your label"
-  box. Before either: "The label is usually inside the door or around the
+  and Model fields; a scan opens them filled, under one "From your label"
+  header row. Before either: "The label is usually inside the door or around the
   back." with **"Have a photo of it?"** (the photo library, which used to live
   in the "If you can't scan the label" disclosure), and **"No model number?
   Save it without one"**, which saves the item with only its kind and ends at
@@ -246,15 +246,18 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   page below, and HH-138's vocabulary rule retires with the card it governed.
   — owner, 2026-08-27 (round 18). (Item 8's one lookup after a scan, for the
   kind, was removed by item 9: the kind is asked first.)
-- **A read says what it read** (item 8, owner approved 2026-12-23; Sonia,
-  2026-12-14: "It's extracted something. I haven't confirmed that this is it...
-  it doesn't know what it is"). A successful scan shows a tinted box with the
-  photo, **"We read your label"** / "Check the brand and model match it.",
-  Retake and From library. A part-read says "We read part of your label" and
-  names what is missing. Each field the scan filled says **"✓ From your
-  label"** until it is edited. SUPERSEDES the 12px "Got the brand and model from
-  your photo." line (and "Re-snap photo", now "Retake"). "Use this shot as the
-  item's photo" is unchanged. Mock: project files `label-reads-model/1-*.png`.
+- **A read says what it read, in one row** (item 8, owner approved
+  2026-12-23; Sonia, 2026-12-14: "It's extracted something. I haven't
+  confirmed that this is it"). AMENDED 2026-12-26, Barb ("This area looks very
+  crowded and overwhelming"), layout C: a successful scan shows ONE header row
+  in the card above the fields: a small photo, **"From your label"** / "Check
+  they match.", and **Retake**. A part-read says "We read part of your label"
+  and names what is missing. SUPERSEDES item 8's tinted box, its "From
+  library" link, the per-field "✓ From your label" marks, and the "Use this
+  shot as the item's photo" offer: a label shot no longer becomes the item's
+  picture from this screen (the item page's own photo control sets one). Mock:
+  project files `what-is-it-first/after-scan/C-header-row-*.png`.
+
 - **"Save without a manual" saves the item and ends at its page.** A
   full-width outlined button under the Back / "Add the manual" row, with the
   line "You can add the manual later from its page." It saves exactly what
@@ -926,6 +929,7 @@ Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
 | HH-110 (amended 2026-11-20): two fields, then an optional "What is it?" under the model field, with a "Something else" chip | Sonia couldn't tell what the scan was for, and the kind was easy to skip. "What is it?" is its own first screen, required, with a type-in field instead of the chip. |
 | HH-123: typing first, the scan under an "or" rule, and a subtitle naming both | The two routes are equal cards on "Its brand and model". |
 | Item 8 (2026-12-23): after a scan, one lookup suggests the kind ("Looks like an oven or range…") | The kind is given before the scan, so there is nothing to suggest. |
+| Item 8's after-scan box: photo, "We read your label", Retake, From library, "Use this shot as the item's photo", and a "From your label" mark under each field | Barb, 2026-12-26: "crowded and overwhelming". One header row (layout C) says it, with Retake. |
 | "If you can't scan the label → I don't have a model number" on a new appliance | "No model number? Save it without one" saves the item with its kind; the photo library is "Have a photo of it?". |
 
 ### Superseded by the pre-launch usability fixes (owner, 2026-12-23)
