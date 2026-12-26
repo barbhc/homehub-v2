@@ -38,6 +38,7 @@ import { weekAgendaKey } from "@/hooks/useWeekAgenda"
 import { InlineError, LoadErrorState } from "@/components/layout/LoadStates"
 import { onTaskWritten } from "./tasks/shared"
 import { useHeldDone } from "./tasks/useHeldDone"
+import { cn } from "@/lib/utils"
 import { dens, dueLabel, priorityTier } from "@/lib/redesign/tokens"
 import type { ScheduleType } from "@/integrations/types"
 import { usePushMode } from "@/hooks/usePushMode"
@@ -596,8 +597,12 @@ export function RefinedTaskDetail({
       </div>
 
       <div
-        className="flex-1 px-5 pb-40 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,1fr)] lg:items-start lg:gap-[22px] lg:pb-12"
-        style={{ paddingInline: d.pad, display: "flex", flexDirection: "column", gap: d.stack }}
+        // Two columns at lg: the task, and a rail with Mark done and the
+        // schedule. `display: flex` used to sit in the inline style, which beats
+        // any class, so the desktop page was one ragged column (pre-launch
+        // check B6). Docked, the manual takes the width and it is one column.
+        className={cn("flex flex-1 flex-col px-5 pb-40 lg:pb-12", !dockOpen && "lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(270px,1fr)] lg:items-start lg:gap-[22px]!")}
+        style={{ paddingInline: d.pad, gap: d.stack }}
       >
         {/* ── MAIN COLUMN ── */}
         <div className="flex min-w-0 flex-col" style={{ gap: d.stack }}>
