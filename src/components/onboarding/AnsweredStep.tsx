@@ -101,7 +101,7 @@ function Offer({ answer, task, onKeep, onAskAnother }: { answer: FrontAnswer; ta
               <span>Also add a task: {task.title}, {task.cadenceLabel.toLowerCase()}</span>
             </button>
           )}
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button className="h-12 px-5 text-base" onClick={() => onKeep(withTask)}>{word ? `Add my ${word}` : "Save this answer"}</Button>
             <button type="button" onClick={() => setGone(true)} className="min-h-11 px-3 text-[0.9375rem] font-semibold" style={{ color: "var(--hh-ink-soft)" }}>No thanks</button>
           </div>
