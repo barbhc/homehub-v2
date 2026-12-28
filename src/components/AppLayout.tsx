@@ -116,7 +116,7 @@ function AppShell({ homeId }: { homeId: string | null }) {
   return (
     <div className="min-h-screen flex flex-col" style={{ background: "var(--hh-bg)" }}>
       {/* Desktop top nav (redesign shell) */}
-      <header data-app-header className="hidden border-b border-[var(--hh-line)] md:block" style={{ background: "var(--hh-surface)" }}>
+      <header className="hidden border-b border-[var(--hh-line)] md:block" style={{ background: "var(--hh-surface)" }}>
         {/* Larger Text: like the phone's tab bar, the header's own labels stop at
             1.5x, and the bar wraps onto a second row rather than run off an
             iPad's edge. */}
