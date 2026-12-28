@@ -88,7 +88,9 @@ function looksLikeRawApiError(message: string): boolean {
     message.includes("request_id") ||
     /^\d{3}\s*\{/.test(message.trim()) ||
     message.includes("invalid x-api-key") ||
-    message.includes("overloaded_error")
+    message.includes("overloaded_error") ||
+    // A callable that failed without words sends its bare code: "INTERNAL", "deadline-exceeded".
+    /^[a-z/_-]+$/i.test(message.trim())
   )
 }
 

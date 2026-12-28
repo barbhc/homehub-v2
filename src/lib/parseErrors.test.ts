@@ -36,6 +36,10 @@ describe("humanizeParseError", () => {
     expect(humanizeParseError(raw)).toBe(PARSE_ERR.pdfUnreadable)
   })
 
+  it.each(["INTERNAL", "internal", "deadline-exceeded", "functions/unavailable"])("never shows a bare server code (%s)", (code) => {
+    expect(humanizeParseError(code)).toBe(PARSE_ERR.generic)
+  })
+
   it("collapses any other raw API blob to the generic line instead of leaking it", () => {
     const raw = '429 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
     const out = humanizeParseError(raw)
