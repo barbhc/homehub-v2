@@ -906,7 +906,7 @@ export function TaskReviewSheet({
           {alreadySaved ? "Nothing changes until you save" : "Nothing is saved yet"}
         </span>
         <button type="button" aria-expanded={savingOpen} onClick={() => setSavingOpen((v) => !v)}
-          className="-mr-1 inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-[0.8125rem] font-bold" style={{ color: "var(--hh-teal)" }}>
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 pl-1 text-[0.8125rem] font-bold" style={{ color: "var(--hh-teal)" }}>
           What saving does
           <ChevronDownIcon className={cn("size-4 transition-transform", savingOpen && "rotate-180")} aria-hidden />
         </button>
