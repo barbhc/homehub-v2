@@ -19,9 +19,8 @@ import { isAllowedUrl } from "../../../shared/parse/ssrf"
 
 type OpenPanel = "none" | "url" | "search"
 
-/** This step's own controls, for the link field's blur rule. The drop zone is a
- *  clickable div, so it is marked rather than found by role. */
-const STEP_CONTROL = "button, a, [data-step-control]"
+/** This step's own controls, for the link field's blur rule. */
+const STEP_CONTROL = "button, a"
 
 /**
  * A link that looks FINISHED, for the two ways a link is chosen without being
@@ -364,30 +363,30 @@ export function ManualStep({
         <>
           {/* Desktop only: dragging a downloaded PDF is genuinely fastest with a
               mouse, and a dashed rectangle is meaningless on a touchscreen. */}
-          <div
-            data-step-control=""
+          <button
+            type="button"
             onDrop={handleDrop}
             onDragOver={handleDragOver}
             onDragLeave={() => setDragging(false)}
             onClick={() => inputRef.current?.click()}
             className={cn(
-              "hidden cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 py-10 transition-colors md:flex",
+              "hidden w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-card px-6 py-10 transition-colors md:flex",
               dragging ? "border-primary bg-primary/5" : "border-input hover:bg-muted/40"
             )}
           >
-            <div
+            <span
               className={cn(
                 "flex size-11 items-center justify-center rounded-full transition-colors",
                 dragging ? "bg-primary/15" : "bg-muted"
               )}
             >
               <UploadIcon className={cn("size-5", dragging ? "text-primary" : "text-muted-foreground")} />
-            </div>
-            <p className="text-base font-semibold">
+            </span>
+            <span className="text-base font-semibold">
               {dragging ? "Drop it" : "Drop a PDF here"}
-            </p>
-            <p className="text-xs text-muted-foreground">or click to browse · up to {maxMB} MB</p>
-          </div>
+            </span>
+            <span className="text-xs text-muted-foreground">or click to browse · up to {maxMB} MB</span>
+          </button>
 
           {/* HH-115: order alone was too weak a signal when all three options
               were the same shape. Upload is now a tall bordered card with an

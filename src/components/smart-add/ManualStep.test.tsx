@@ -280,12 +280,12 @@ describe("a link can be TYPED, key by key (2026-09-30)", () => {
     expect(card()).toBeInTheDocument()
   })
 
-  it("the desktop drop zone (a clickable div) counts as the step's own control too", async () => {
+  it("the desktop drop zone counts as the step's own control too", async () => {
     const user = userEvent.setup()
     render(<ManualStep {...props} />)
     await openLinkPanel(user)
     await user.keyboard(URL)
-    const zone = screen.getByText("Drop a PDF here").closest<HTMLElement>("[data-step-control]")!
+    const zone = screen.getByText("Drop a PDF here").closest("button")!
 
     fireEvent.pointerDown(zone)
     fireEvent.blur(field())
@@ -294,6 +294,16 @@ describe("a link can be TYPED, key by key (2026-09-30)", () => {
 
     expect(card()).toBeNull()
     expect(field()).toHaveValue(URL)
+  })
+
+  it("the desktop drop zone opens the file picker from the keyboard", async () => {
+    const user = userEvent.setup()
+    const { container } = render(<ManualStep {...props} />)
+    const picker = vi.spyOn(container.querySelector<HTMLInputElement>('input[type="file"]')!, "click").mockImplementation(() => {})
+    await user.tab()
+    expect(screen.getByRole("button", { name: /Drop a PDF here/ })).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(picker).toHaveBeenCalledTimes(1)
   })
 
   it("a press OUTSIDE the step (the dialog's own buttons) lands first — then the complete link is chosen", async () => {
