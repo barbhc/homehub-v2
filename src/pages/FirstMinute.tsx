@@ -31,7 +31,7 @@
  * home type is skipped when the home has one, the list offers only what the
  * zip brings that the home doesn't have, and the answers go onto that home.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
 import { useSWRConfig } from "swr"
 import { CheckIcon, ChevronLeftIcon, XIcon } from "lucide-react"
@@ -145,8 +145,10 @@ export default function FirstMinute() {
     return () => window.removeEventListener(APPLE_REDIRECT_ERROR_EVENT, onError)
   }, [])
 
+  // Before the browser can deliver a tap: "Try again" reads this for the home a
+  // failed save already made, and a stale one would make a second home.
+  useLayoutEffect(() => { draftRef.current = draft }, [draft])
   useEffect(() => {
-    draftRef.current = draft
     if (!done.current) saveDraft(draft)
   }, [draft])
 
