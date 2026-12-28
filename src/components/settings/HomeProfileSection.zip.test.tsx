@@ -110,8 +110,10 @@ describe("the Saved line", () => {
     try {
       save()
       await screen.findByText("Saved")
-      const at = set.mock.calls.findIndex(([, ms]) => ms === 2500)
-      expect(at).toBeGreaterThanOrEqual(0)
+      // The timer starts in an effect, which can land just after the text does.
+      const started = () => set.mock.calls.findIndex(([, ms]) => ms === 2500)
+      await waitFor(() => expect(started()).toBeGreaterThanOrEqual(0))
+      const at = started()
       const timer = set.mock.results[at].value
       expect(clear).not.toHaveBeenCalledWith(timer)
       cleanup()
