@@ -157,7 +157,7 @@ describe("the hand-off card — one job (S2, S3)", () => {
     expect(within(card).getByText("We read the manual")).toBeInTheDocument()
     expect(card.textContent).not.toMatch(/Sharp microwave/)
     fireEvent.click(within(card).getByRole("button", { name: "Review 6 tips & steps" }))
-    expect(await screen.findByText("6 things from the manual")).toBeInTheDocument()
+    expect(await screen.findByText(/^6 things from the manual\./)).toBeInTheDocument()
   })
 
   it("S3.2 — no other card, and round 14's sentence is nowhere (not rendered)", async () => {
@@ -202,7 +202,7 @@ describe("it opens by itself only when the page watched the read finish (HH-48, 
   it("watched → a read AGAIN with NO maintenance opens the same way", async () => {
     svc.readPreviewDraft.mockResolvedValue(SHARP)
     view([manual("m-watched-sharp", { parsed_at: "2026-09-01T00:00:00.000Z" })], new Set(["m-watched-sharp"]), "Sharp microwave")
-    expect(await screen.findByText("6 things from the manual")).toBeInTheDocument()
+    expect(await screen.findByText(/^6 things from the manual\./)).toBeInTheDocument()
   })
 
   it("watched → a FIRST read with nothing for Tasks does NOT open the review (HH-137)", async () => {
@@ -259,7 +259,7 @@ describe("one review, and only Save saves (HH-120, HH-134)", () => {
   it("nothing is committed until Save — then the draft is committed, feedback-free, and the page refreshes", async () => {
     svc.readPreviewDraft.mockResolvedValue(SHARP)
     const { onReviewSaved } = view([manual("m-save", { parsed_at: "2026-09-01T00:00:00.000Z" })], new Set(["m-save"]), "Sharp microwave")
-    await screen.findByText("6 things from the manual")
+    await screen.findByText(/^6 things from the manual\./)
     expect(svc.commitReviewedDraft).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Save all 6" }))
@@ -345,7 +345,7 @@ describe("a first read with nothing for Tasks: 'Keep these' (HH-137)", () => {
     view([manual("m-keep-asked")], NONE, "Sharp microwave")
     await screen.findByTestId("handoff-card")
     act(() => { requestReview("m-keep-asked") })
-    expect(await screen.findByText("6 things from the manual")).toBeInTheDocument()
+    expect(await screen.findByText(/^6 things from the manual\./)).toBeInTheDocument()
   })
 })
 

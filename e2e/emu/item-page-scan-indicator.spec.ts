@@ -308,12 +308,13 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       const dialog = page.getByRole("dialog")
       await expect(dialog).toHaveCount(1, { timeout: 20_000 })
       expect(page.url()).toBe(url)
-      await expect(dialog.getByText("12 things from the manual")).toBeVisible()
+      await expect(dialog.getByText(/^12 things from the manual\./)).toBeVisible()
 
       // ── S5: headless Chromium has refused notifications ───────────────────
       // S5.1 — no bell anywhere in the review.
       await expect(bells(dialog)).toHaveCount(0)
       // S5.3 — the Tasks line unchanged; the second line says why.
+      await dialog.getByRole("button", { name: "What saving does" }).click()
       await expect(dialog.getByText("6 will show up in Tasks")).toBeVisible()
       await expect(dialog.getByText("None will notify you. Notifications are off on this phone.")).toBeVisible()
       // S5.2 — the Essential row keeps its chip and says so, muted — as a
@@ -339,7 +340,7 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       // S5.2, opened: a tap anywhere on the row opens it (never Settings), and
       // "Turn on in Settings" sits beside the reminder switch.
       await essential.click()
-      const remind = dialog.getByRole("checkbox", { name: /Remind me when it/ })
+      const remind = dialog.getByRole("switch", { name: /Remind me when it/ })
       await expect(remind).toBeVisible()
       expect(page.url()).toBe(url)
       const toSettings = dialog.getByRole("link", { name: "Turn on in Settings" })
@@ -388,7 +389,7 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       // ── S3b: the review ─────────────────────────────────────────────────────
       await review.click()
       const dialog = page.getByRole("dialog")
-      await expect(dialog.getByText("6 things from the manual")).toBeVisible()
+      await expect(dialog.getByText(/^6 things from the manual\./)).toBeVisible()
       // S3b.1 — Cleaning then Setup; no Maintenance section (not rendered).
       // Read by each section's own sub-line: a section header's text also
       // carries its count ("Cleaning4"), so a heading match would be brittle.
@@ -401,8 +402,9 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       // S3b.2 — the summary: one sentence per fact. This context's first
       // review would also have said "Cleaning, usage and setup stay on the
       // item page." — the same fact twice (owner, #228 review).
+      await dialog.getByRole("button", { name: "What saving does" }).click()
       await expect(dialog.getByText("Nothing here goes into Tasks.")).toBeVisible()
-      await expect(dialog.getByText("Nothing is saved until you press Save.")).toBeVisible()
+      await expect(dialog.getByText("Nothing is saved yet")).toBeVisible()
       await expect(dialog.getByText(/notify/)).toHaveCount(0)
       await expect(dialog.getByText("Cleaning, usage and setup stay on the item page.")).toHaveCount(0)
       // S3b.3 — zero bells of any kind.
@@ -508,8 +510,9 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await expect(page.getByRole("heading", { name, exact: true })).toBeVisible({ timeout: 20_000 })
       await page.getByTestId("handoff-card").getByRole("button", { name: "Review 6 upkeep tasks" }).click()
       const dialog = page.getByRole("dialog")
-      await expect(dialog.getByText("12 things from the manual")).toBeVisible()
+      await expect(dialog.getByText(/^12 things from the manual\./)).toBeVisible()
       // S4.1 — six, not the eight a cadence count gives.
+      await dialog.getByRole("button", { name: "What saving does" }).click()
       await expect(dialog.getByText("6 will show up in Tasks")).toBeVisible()
       // S4.2 — one of those notifies, and one bell on a row says so.
       await expect(dialog.getByText("1 of those will also notify your phone.")).toBeVisible()
@@ -556,7 +559,7 @@ function describeAt(label: "390px" | "desktop", viewport: { width: number; heigh
       await writeStage(db, manualId, { stage: "done", requestId: "req-watch-1", pdfPages: 12, summary: { chunks: 0, tasks: SHARP.length } },
         { previewDraft: asDraft(SHARP) })
       // The page's next section — not a drawer, and the card it replaces is gone.
-      await expect(page.getByText("6 things from the manual")).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByText(/^6 things from the manual\./)).toBeVisible({ timeout: 20_000 })
       await expect(page.getByRole("dialog")).toHaveCount(0)
       await expect(page.getByTestId("handoff-card")).toHaveCount(0)
       await expect(page.getByText("Reading the manual")).toHaveCount(0)

@@ -16,6 +16,7 @@
  * The bell's ABSENCE carries as much meaning as its presence, so these assert
  * both directions.
  */
+import { openSaving } from "@/test/reviewHelpers"
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, within, fireEvent } from "@testing-library/react"
 import { TaskReviewSheet } from "./TaskReviewSheet"
@@ -108,6 +109,7 @@ describe("the column as a whole", () => {
     renderSheet()
     // Essential-only is the default (owner, 27 Aug), so one of four.
     expect(screen.getAllByLabelText("Notifies you")).toHaveLength(1)
+    openSaving()
     expect(screen.getByText(/of those will also notify your phone/)).toBeInTheDocument()
   })
 })
@@ -154,6 +156,5 @@ describe("what the screenshots caught", () => {
     // "adjust it on the next step" survived the two-screen deletion: still
     // grammatical, still plausible, pointing at nothing.
     expect(screen.queryByText(/next step/)).toBeNull()
-    expect(screen.getByText(/change it below/)).toBeInTheDocument()
   })
 })

@@ -10,6 +10,7 @@
  * here means NOT RENDERED (a tucked row is not in the DOM at all), which is
  * what "not listed until tapped" means.
  */
+import { openSaving, pickHowOften, pickRepeats } from "@/test/reviewHelpers"
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { TaskReviewSheet } from "./TaskReviewSheet"
@@ -96,16 +97,18 @@ describe("forgettable filters get a usual interval (must-be-true 1, 2, 6)", () =
 
   it("the count includes them: 4 will show up in Tasks", () => {
     review()
+    openSaving()
     expect(screen.getByText("4 will show up in Tasks")).toBeInTheDocument()
   })
 
   it("can be set back to 'when needed' before saving — and then stops calling itself typical", () => {
     review()
     fireEvent.click(row("Clean the Drain Pump Filter"))
-    fireEvent.click(screen.getByRole("button", { name: /^As needed$/ }))
+    pickHowOften("When needed")
     fireEvent.click(screen.getByRole("button", { name: /^Done$/ }))
     expect(row("Clean the Drain Pump Filter")).toHaveTextContent("when needed")
     expect(row("Clean the Drain Pump Filter")).not.toHaveTextContent("Typical for")
+    openSaving()
     expect(screen.getByText("3 will show up in Tasks")).toBeInTheDocument()
   })
 
@@ -113,6 +116,7 @@ describe("forgettable filters get a usual interval (must-be-true 1, 2, 6)", () =
     review()
     fireEvent.click(skipOf("Clean the Drain Pump Filter")!)
     expect(bringBackOf("Clean the Drain Pump Filter")).not.toBeNull()
+    openSaving()
     expect(screen.getByText("3 will show up in Tasks")).toBeInTheDocument()
   })
 
@@ -136,6 +140,7 @@ describe("the task level (must-be-true 3, 4)", () => {
     expect(skipOf("Run the Tub Clean Cycle")).not.toBeNull()
     fireEvent.click(bringBackOf("Check That the Washer Is Level")!)
     expect(skipOf("Check That the Washer Is Level")).not.toBeNull()
+    openSaving()
     expect(screen.getByText("5 will show up in Tasks")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Save all 13" })).toBeInTheDocument()
   })
@@ -145,6 +150,7 @@ describe("the task level (must-be-true 3, 4)", () => {
     expect(bringBackOf("Run the Tub Clean Cycle")).not.toBeNull()
     expect(bringBackOf("Clean the Drain Pump Filter")).not.toBeNull()
     expect(skipOf("Check the Water Inlet Hoses for Cracks")).not.toBeNull()
+    openSaving()
     expect(screen.getByText("1 will show up in Tasks")).toBeInTheDocument()
   })
 
@@ -226,7 +232,7 @@ describe("what counts as correcting the parser (review_save feedback)", () => {
   it("setting an offered interval back to the manual's 'when needed' is not a correction", async () => {
     const onSave = review()
     fireEvent.click(row("Clean the Drain Pump Filter"))
-    fireEvent.click(screen.getByRole("button", { name: /^As needed$/ }))
+    pickHowOften("When needed")
     fireEvent.click(screen.getByRole("button", { name: /^Done$/ }))
     fireEvent.click(screen.getByRole("button", { name: "Save all 12" }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
@@ -236,7 +242,7 @@ describe("what counts as correcting the parser (review_save feedback)", () => {
   it("choosing a different cadence IS one, reported against what the manual said", async () => {
     const onSave = review()
     fireEvent.click(row("Clean the Drain Pump Filter"))
-    fireEvent.click(screen.getByRole("button", { name: /^Quarterly$/ }))
+    pickRepeats("Every 3 months")
     fireEvent.click(screen.getByRole("button", { name: /^Done$/ }))
     fireEvent.click(screen.getByRole("button", { name: "Save all 12" }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))

@@ -37,7 +37,7 @@ vi.mock("@/modules/inventory/services/ocrService", async (orig) => ({
 
 
 function Harness({ existing }: { existing?: boolean }) {
-  // Item 9: the kind is said first, so a new item arrives on "Its brand and model".
+  // Item 9: the kind is said first, so a new item arrives on "Brand and model".
   const [data, setData] = useState<IdentifyData>({ ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "oven-range" })
   return (
     <IdentifyStep mode="appliance" data={data} onDataChange={setData} onModeChange={vi.fn()} onConfirm={vi.fn()}

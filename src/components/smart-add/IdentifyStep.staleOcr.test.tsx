@@ -47,7 +47,7 @@ function mount(onDataChange: (d: IdentifyData) => void, onModeChange: (m: "choic
   const utils = render(
     <IdentifyStep
       mode="appliance"
-      // Item 9: kind already said, so it opens on "Its brand and model".
+      // Item 9: kind already said, so it opens on "Brand and model".
       data={{ ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "dishwasher" }}
       onModeChange={onModeChange}
       onDataChange={onDataChange}
@@ -78,7 +78,7 @@ describe("a label scan abandoned by leaving the lane", () => {
 
     // Back out of the lane — the chooser, then another lane, is where the
     // person goes next.
-    // Item 9: Back from "Its brand and model" is "What is it?", and Back from
+    // Item 9: Back from "Brand and model" is "What is it?", and Back from
     // there leaves the lane.
     fireEvent.click(screen.getByRole("button", { name: /^back$/i }))
     expect(onModeChange).not.toHaveBeenCalled()

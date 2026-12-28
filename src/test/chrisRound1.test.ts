@@ -75,7 +75,7 @@ describe("HH-83 — the walkthrough offers no finish button", () => {
   // only report progress; the ✕ Exit is the way out, and it saves nothing.
   it("renders progress, not a save path, while a guide card is open", () => {
     const src = read("../components/manuals/TaskReviewSheet.tsx")
-    expect(src).toContain("nothing is saved until the end")
+    expect(src).toContain("Nothing is saved until the end")
     expect(src).toMatch(/guideRow \? \(/)
   })
 })
@@ -202,9 +202,12 @@ describe("round 9 redesign — the picks, pinned", () => {
     expect(src).toContain("they&rsquo;ll be on the item page if you ever need them")
   })
 
-  it("HH-84: the walkthrough's schedule block is a labelled peer section", () => {
-    const src = read("../components/manuals/TaskReviewSheet.tsx")
-    expect(src).toContain("On a schedule?</div>")
+  it("HH-84: the schedule block is a labelled peer section", () => {
+    // Its own section since round 1; "How often?" since 2026-12-28, when the
+    // schedule toggle and the cadence chips became one question.
+    const src = read("../components/manuals/HowOften.tsx")
+    expect(src).toContain("How often?</div>")
+    expect(read("../components/manuals/TaskReviewSheet.tsx")).not.toContain("On a schedule?")
     // The old buried strip: 11.5px muted text with the toggle inside it.
     // (Any size: the strip was 11.5px, now written in rem and floored to 12px.)
     expect(src).not.toMatch(/text-\[[\d.]+(px|rem)\] text-muted-foreground">\n\s*<span>\n\s*\{onSched/)
@@ -259,17 +262,11 @@ describe("round 10 — the overnight fallout, pinned", () => {
     expect(sheet).toMatch(/setupOpen \? "Already set up\? Hide them"/)
   })
 
-  it("HH-100: the custom-cadence door is the LAST chip", () => {
-    // NB: the first "]" after the anchor is the TYPE's ("{...}[]"), which ends
-    // the slice before the array even starts — search for the newline-] that
-    // closes the literal instead.
-    const start = sheet.indexOf("const CADENCES")
-    const list = sheet.slice(start, sheet.indexOf("\n]", start))
-    expect(list.lastIndexOf("every_n_days")).toBeGreaterThan(list.lastIndexOf("as_needed"))
-  })
-
-  it("HH-98: the save button carries both numbers when they differ", () => {
-    expect(sheet).toContain("on a schedule")
+  it("HH-100: the custom-cadence door is the LAST choice in the Repeats menu", () => {
+    const src = read("../components/manuals/HowOften.tsx")
+    const start = src.indexOf("const REPEATS")
+    const list = src.slice(start, src.indexOf("\n]", start))
+    expect(list.lastIndexOf("every_n_days")).toBeGreaterThan(list.lastIndexOf("seasonal"))
   })
 
   it("HH-97: no leading chip; the marker is meta text naming Clean", () => {
@@ -292,10 +289,10 @@ describe("round 10 — the overnight fallout, pinned", () => {
     expect(read("../components/home/tasks/HiddenCleaningLink.tsx")).toContain("Link to={CLEANING_PATH}")
   })
 
-  it("HH-99: the last-done control speaks the sheet's chip language", () => {
-    expect(sheet).toContain("I&rsquo;ve been doing this already")
-    // The bare checkbox is gone; it presses like the cadence chips.
-    expect(sheet).not.toContain('type="checkbox"\n          checked={open}')
+  it("HH-99: the last-done control is a row like Repeats and Remind me, not a bare checkbox", () => {
+    const src = read("../components/manuals/HowOften.tsx")
+    expect(src).toContain("Last done")
+    expect(src).not.toContain('type="checkbox"')
   })
 })
 

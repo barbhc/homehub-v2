@@ -23,7 +23,7 @@ import { test, expect } from "@playwright/test"
  * 768pt, where the page is still the phone layout (one tree, `lg` is 1024), the
  * card is phone-width and stacks; the desktop tree gives it a wide row.
  *
- * Guard shape follows desktop-gap.spec.ts: real page, seeded emulator, both
+ * Guard shape follows scan-fit.spec.ts: real page, seeded emulator, both
  * regimes pinned so neither the stack nor the row can silently regress.
  */
 

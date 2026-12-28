@@ -418,8 +418,8 @@ test.describe("journey walks", () => {
     await snap(page, "J2", "what-is-it", "What is it? first (item 9): kind chips this home doesn't already have, a 'Something else? Type it here' field instead of a chip, Next enabled once one is given",
       next)
     await next.click()
-    // Its brand and model: the kind as a pill with Change, then two equal routes.
-    await expect(page.getByRole("heading", { name: "Its brand and model" })).toBeVisible()
+    // Brand and model: the kind as a pill with Change, then two equal routes.
+    await expect(page.getByRole("heading", { name: "Brand and model" })).toBeVisible()
     await expect(page.getByTestId("identify-kind-pill")).toContainText("Dryer")
     const scanCard = page.getByRole("button", { name: /Scan the label/ }).filter(visible).first()
     const typeCard = page.getByRole("button", { name: /Type it/ }).filter(visible).first()
@@ -430,7 +430,7 @@ test.describe("journey walks", () => {
     expect(Math.abs(sb.y - tb.y)).toBeLessThan(2)
     expect(Math.abs(sb.height - tb.height)).toBeLessThan(2)
     await expect(page.getByRole("button", { name: "No model number? Save it without one" })).toBeVisible()
-    await snap(page, "J2", "scan-or-type", "Its brand and model: Dryer pill with Change, Scan the label and Type it side by side, the label hint, and 'No model number? Save it without one'",
+    await snap(page, "J2", "scan-or-type", "Brand and model: Dryer pill with Change, Scan the label and Type it side by side, the label hint, and 'No model number? Save it without one'",
       typeCard)
     await typeCard.click()
     await page.locator("#identify-brand").fill("LG")
@@ -551,6 +551,8 @@ test.describe("journey walks", () => {
     // the push sweep never sends it — so nothing here goes into Tasks, and with
     // nothing there, there is no notify line. (This walk used to assert "shows
     // up in Tasks" for it — the false promise D1 found.)
+    // Closed until asked for (Barb, 2026-12-27).
+    await page.getByRole("button", { name: "What saving does" }).click()
     const summary = page.getByText("Nothing here goes into Tasks.").first()
     await expect(summary).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText(/will show up in Tasks|will notify/i)).toHaveCount(0)
@@ -587,7 +589,7 @@ test.describe("journey walks", () => {
 
     // The walkthrough is the route tasks from older parses take into the new
     // vocabulary, so it must be reachable from here.
-    await expect(page.getByRole("button", { name: /Go through them one by one/ })).toBeVisible()
+    await expect(page.getByRole("radio", { name: "One by one" })).toBeVisible()
 
     // HONEST COVERAGE NOTE, unchanged in substance from before: the seeded
     // dishwasher's only task is CLEANING, so there is genuinely nothing to

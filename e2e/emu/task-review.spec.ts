@@ -33,7 +33,12 @@ test.describe("emulator e2e — task review", () => {
     // page never lists (isAgendaEligible) and the push sweep never sends — so
     // nothing here goes into Tasks, and with nothing there, no notify line.
     // (This walk used to assert "shows up in Tasks" here: the false promise.)
-    await expect(page.getByText("Nothing here goes into Tasks.").first()).toBeVisible({ timeout: 10_000 })
+    // Closed until asked for (Barb, 2026-12-27).
+    const saving = page.getByRole("button", { name: "What saving does" })
+    await expect(saving).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByTestId("what-saving-does")).toHaveCount(0)
+    await saving.click()
+    await expect(page.getByText("Nothing here goes into Tasks.").first()).toBeVisible()
     await expect(page.getByText(/will show up in Tasks|will notify/i)).toHaveCount(0)
 
     // It is a Cleaning row, in a Cleaning section — one vocabulary, and the
@@ -53,7 +58,7 @@ test.describe("emulator e2e — task review", () => {
     // As item CLEANING it lives on the item page and can never notify, so the
     // review offers no reminder switch for it — it says why instead (HH-161,
     // "a bell is never drawn that cannot be rung").
-    await expect(page.getByRole("checkbox", { name: /Remind me when it/ })).toHaveCount(0)
+    await expect(page.getByRole("switch", { name: /Remind me when it/ })).toHaveCount(0)
     await expect(page.getByText(/Cleaning lives on the item page — it never notifies you/)).toBeVisible()
 
     // Refile it as Maintenance: now it goes into Tasks, and the summary's
@@ -62,13 +67,16 @@ test.describe("emulator e2e — task review", () => {
 
     // The cadence editor moved here from the deleted second screen; prove it
     // still works, since losing it was the near-miss of this change.
-    await page.getByRole("button", { name: /^Quarterly$/ }).filter({ visible: true }).first().click()
+    await page.getByRole("button", { name: /^Repeats:/ }).click()
+    await page.getByRole("menuitemradio", { name: "Every 3 months" }).click()
+    await expect(page.getByRole("button", { name: "Repeats: Every 3 months" })).toBeVisible()
 
     // Turning the reminder on is the other half — a Recommended task can get a
     // bell without being inflated to Essential.
-    const remind = page.getByRole("checkbox", { name: /Remind me when it/ })
+    const remind = page.getByRole("switch", { name: /Remind me when it/ })
     await expect(remind).not.toBeChecked()
-    await remind.check()
+    await remind.click()
+    await expect(remind).toBeChecked()
 
     await page.getByRole("button", { name: /^Done$/ }).click()
     await expect(page.getByText("1 will show up in Tasks").first()).toBeVisible()
@@ -107,12 +115,10 @@ test.describe("emulator e2e — task review", () => {
 
     // Cleaning → Maintenance and Monthly → Quarterly survived the round trip...
     await expect(page.getByRole("button", { name: /Maintenance keeps it working/ })).toHaveAttribute("aria-pressed", "true")
-    await expect(
-      page.getByRole("button", { name: /^Quarterly$/ }).filter({ visible: true }).first()
-    ).toHaveAttribute("aria-pressed", "true")
+    await expect(page.getByRole("button", { name: "Repeats: Every 3 months" })).toBeVisible()
 
     // ...and so did the bell, which is stored separately from the tier.
-    await expect(page.getByRole("checkbox", { name: /Remind me when it/ })).toBeChecked()
+    await expect(page.getByRole("switch", { name: /Remind me when it/ })).toBeChecked()
 
     // Put the seed's kind back. Later specs in this run share the emulator,
     // and as Maintenance this row would join the Tasks agenda they count.

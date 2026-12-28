@@ -617,7 +617,7 @@ export default function SmartAddItem() {
   return (
     <PageContainer>
       {/* A new appliance's two screens carry their own titles and Back
-          ("What is it?", then "Its brand and model"; item 9). */}
+          ("What is it?", then "Brand and model"; item 9). */}
       {!(step === "identify" && identifyMode === "appliance") && (
         <PageHeader title={step === "manual" ? "Add the manual" : "Add an item"} subtitle={stepSubtitle} />
       )}

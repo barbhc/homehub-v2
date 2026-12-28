@@ -27,7 +27,7 @@ describe("matchManualToTypical — the plan's table (PD2)", () => {
     expect(archetypeOf("Replace water inlet hoses")).toBe("filter.replace.water")
     const m = one("Replace water inlet hoses", [fridgeWater])
     expect(m?.by).toBe("similarity")
-    expect(defaultChoiceFor(m!.by)).toBe("keep_both")
+    expect(defaultChoiceFor(m!)).toBe("keep_both")
   })
 
   it("'Clean the door gasket' and 'Run a cleaning cycle' do not match 'Clean the dishwasher filter' (0.33)", () => {
@@ -69,9 +69,19 @@ describe("matchManualToTypical — the plan's table (PD2)", () => {
   })
 })
 
-describe("defaultChoiceFor (D11)", () => {
-  it("archetype → Replace; similarity → Keep Both", () => {
-    expect(defaultChoiceFor("archetype")).toBe("replace")
-    expect(defaultChoiceFor("similarity")).toBe("keep_both")
+describe("defaultChoiceFor (D11, amended 2026-12-28)", () => {
+  it("the same kind of job → Replace", () => {
+    expect(defaultChoiceFor(one("Replace water filter", [fridgeWater])!)).toBe("replace")
+  })
+  it("the same title said more plainly → Replace: keeping both would list one task twice", () => {
+    expect(defaultChoiceFor(one("Clean the filter", [dishFilter])!)).toBe("replace")
+  })
+  it("a title that says something MORE than the typical task → Keep Both", () => {
+    const m = one("Clean the dishwasher filter housing", [dishFilter])
+    expect(m?.by).toBe("similarity")
+    expect(defaultChoiceFor(m!)).toBe("keep_both")
+  })
+  it("one shared word is never enough", () => {
+    expect(defaultChoiceFor({ by: "similarity", rowTitle: "Filter", typical: dishFilter })).toBe("keep_both")
   })
 })

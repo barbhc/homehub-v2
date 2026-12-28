@@ -62,10 +62,11 @@ describe("Replace or Keep Both in the review (PR D)", () => {
     expect(within(water).getByRole("radio", { name: "Replace" })).toHaveAttribute("aria-checked", "true")
     expect(within(water).getByRole("radio", { name: "Keep Both" })).toHaveAttribute("aria-checked", "false")
 
-    // "Clean the filter" only shares wording with "Clean the dishwasher filter".
+    // "Clean the filter" is "Clean the dishwasher filter" said more plainly, so
+    // it starts on Replace too (approved 2026-12-28, was Keep Both).
     const dish = panelFor("Clean the dishwasher filter")
-    expect(dish).toHaveTextContent("Same as your typical task “Clean the dishwasher filter”?")
-    expect(within(dish).getByRole("radio", { name: "Keep Both" })).toHaveAttribute("aria-checked", "true")
+    expect(dish).toHaveTextContent("Replaces your typical task “Clean the dishwasher filter”")
+    expect(within(dish).getByRole("radio", { name: "Replace" })).toHaveAttribute("aria-checked", "true")
     expect(within(dish).getByRole("radiogroup")).toBeInTheDocument()
 
     // The row with no match asks nothing.
@@ -77,19 +78,19 @@ describe("Replace or Keep Both in the review (PR D)", () => {
   it("Save sends the defaults as the fourth argument", async () => {
     const onSave = renderSheet()
     expect(await save(onSave)).toEqual([
-      { title: "Clean the filter", templateId: "t-dish", choice: "keep_both" },
+      { title: "Clean the filter", templateId: "t-dish", choice: "replace" },
       { title: "Replace water filter", templateId: "t-water", choice: "replace" },
     ])
   })
 
   it("toggling changes the line and what Save sends", async () => {
     const onSave = renderSheet()
-    fireEvent.click(within(panelFor("Clean the dishwasher filter")).getByRole("radio", { name: "Replace" }))
+    fireEvent.click(within(panelFor("Clean the dishwasher filter")).getByRole("radio", { name: "Keep Both" }))
     fireEvent.click(within(panelFor("Replace the water filter")).getByRole("radio", { name: "Keep Both" }))
-    expect(panelFor("Clean the dishwasher filter")).toHaveTextContent("Replaces your typical task “Clean the dishwasher filter”")
+    expect(panelFor("Clean the dishwasher filter")).toHaveTextContent("Same as your typical task “Clean the dishwasher filter”?")
     expect(panelFor("Replace the water filter")).toHaveTextContent("Same as your typical task “Replace the water filter”?")
     expect(await save(onSave)).toEqual([
-      { title: "Clean the filter", templateId: "t-dish", choice: "replace" },
+      { title: "Clean the filter", templateId: "t-dish", choice: "keep_both" },
       { title: "Replace water filter", templateId: "t-water", choice: "keep_both" },
     ])
   })
@@ -98,7 +99,7 @@ describe("Replace or Keep Both in the review (PR D)", () => {
     const onSave = renderSheet()
     fireEvent.click(screen.getByLabelText("Skip Replace water filter"))
     expect(panels()).toHaveLength(1)
-    expect(await save(onSave)).toEqual([{ title: "Clean the filter", templateId: "t-dish", choice: "keep_both" }])
+    expect(await save(onSave)).toEqual([{ title: "Clean the filter", templateId: "t-dish", choice: "replace" }])
   })
 
   it("a matched row re-filed as cleaning shows nothing and sends nothing", async () => {
@@ -120,7 +121,8 @@ describe("Replace or Keep Both in the review (PR D)", () => {
   it("no typicalTasks (the stored-task review): not rendered at all, and Save sends none", async () => {
     const onSave = renderSheet(null)
     expect(screen.queryAllByTestId("typical-replace")).toHaveLength(0)
-    expect(screen.queryAllByRole("radiogroup")).toHaveLength(0)
+    // Only the Whole list / One by one switch.
+    expect(screen.queryAllByRole("radiogroup")).toHaveLength(1)
     expect(await save(onSave)).toEqual([])
   })
 })
