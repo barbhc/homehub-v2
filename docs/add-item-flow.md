@@ -468,6 +468,11 @@ is easy to look up). Mock: project files `multi-select/3-easy-first-*.png`.
   a statement, each picture a switch that starts on. Then the steps above. Hard
   ones (a water heater, furnace, central air) are not asked about.
 
+**From an answer** ("Fix or figure something out"): "Add my dishwasher" adds that
+one item with the answer saved as its note, after the account. Its common task
+is added only when ticked; the tick starts off. Then the same "Add the brand and
+model" page.
+
 ## The item page — where the value arrives
 
 ### The phone page's layout — A (owner, 2026-12-22)

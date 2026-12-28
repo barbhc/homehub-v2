@@ -23,6 +23,7 @@ export function FrontPage({ inApp = false, onBack, eyebrow, footer, footerSide =
   /** Instead of Back: the step bar of "See what my home needs". */
   eyebrow?: ReactNode
   title: string
+  titleHidden?: boolean
   subtitle?: string
   picture?: ReactNode
   left?: ReactNode

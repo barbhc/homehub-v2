@@ -18,10 +18,12 @@ export function PageTitle({ children, className }: { children: ReactNode; classN
  * the answer. On a phone the picture is left out and the answer follows the
  * title.
  */
-export function SplitPage({ eyebrow, title, subtitle, picture, left, children, className }: {
+export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, picture, left, children, className }: {
   /** Above the title: Back, or whose step this is. */
   eyebrow?: ReactNode
   title: string
+  /** The page already says it (a reply under what was typed); screen readers still get a heading. */
+  titleHidden?: boolean
   subtitle?: string
   /** Wide screens only. Leave it out only when `left` fills the side. */
   picture?: ReactNode
@@ -34,10 +36,10 @@ export function SplitPage({ eyebrow, title, subtitle, picture, left, children, c
     <div data-testid="split-page" className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14", className)}>
       <div className="flex min-w-0 flex-col gap-5">
         {eyebrow}
-        <div>
+        {titleHidden ? <h1 className="sr-only">{title}</h1> : <div>
           <PageTitle>{title}</PageTitle>
           {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-snug" style={{ color: "var(--hh-sub)" }}>{subtitle}</p>}
-        </div>
+        </div>}
         {left}
         {picture && <div className="hidden lg:block">{picture}</div>}
       </div>

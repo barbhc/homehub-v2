@@ -15,12 +15,14 @@
  *      and own-or-rent when the home type answered it and nothing is stored.
  *   4. Add each picked task, skipping any a failed attempt already added.
  *   5. Add each thing she listed, with its common task (firstMinuteItems.ts).
+ *   6. Save the answer she kept, on the thing it is about or on the home.
  */
 import { collection, getDocs } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import { createHome, getPrimaryHome } from "./homeService"
 import { getHomeProfile, upsertHomeProfile, type HomeProfile, type HomeProfileUpsert } from "./homeProfileService"
 import type { DraftProfile, PendingTask } from "./firstMinuteDraft"
+import { createCareNote } from "@/modules/care/services/careNoteService"
 import { addLibraryTask } from "@/modules/care/services/careSuggestionService"
 import { entryByKey, type ExistingTask } from "../../../../shared/care/library"
 import { assertServed } from "@/lib/assertServed"
@@ -36,6 +38,7 @@ export type CommitInput = {
   patch: DraftProfile
   tasks: PendingTask[]
   items?: PendingItem[]
+  note?: string
   createdHomeId: string | null
   addedKeys: string[]
   createdItems?: Record<string, string>
@@ -91,7 +94,20 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
 
   const added = await addTasks(homeId, input.tasks, input.addedKeys)
   if (added.failed.length) return fail(added.message, homeId, added.addedKeys)
-  return addTheItems(homeId, homeId, input.items ?? [], input.createdItems ?? {}, added.addedKeys)
+  return withNote(await addTheItems(homeId, homeId, input.items ?? [], input.createdItems ?? {}, added.addedKeys), homeId, input.note, input.items)
+}
+
+/** Not a task or a thing, but tracked with them so Try again never saves it twice. */
+const NOTE_KEY = "answer_note"
+
+async function withNote(r: CommitResult, createdHomeId: string | null, note: string | undefined, items: PendingItem[] = []): Promise<CommitResult> {
+  if (r.kind !== "saved" || !note || r.addedKeys.includes(NOTE_KEY)) return r
+  const itemId = items[0] ? r.createdItems?.[items[0].id] ?? null : null
+  const saved = await createCareNote({ home_id: r.homeId, scope: itemId ? "item_unit" : "home", item_unit_id: itemId, room_id: null, content: note, source: "user" })
+  if (!saved.error) return { ...r, addedKeys: [...r.addedKeys, NOTE_KEY] }
+  console.warn(`[first minute] could not save the kept answer (home ${r.homeId}):`, saved.error.message)
+  reportFirstMinute("note", saved.error.message)
+  return { kind: "failed", message: "Couldn’t save the answer. Everything else was saved. Try again.", createdHomeId, addedKeys: r.addedKeys, createdItems: r.createdItems }
 }
 
 async function addTheItems(homeId: string, createdHomeId: string | null, items: PendingItem[], created: Record<string, string>, addedKeys: string[]): Promise<CommitResult> {
@@ -107,11 +123,11 @@ async function addTheItems(homeId: string, createdHomeId: string | null, items: 
  * Its own profile answers are left alone.
  */
 export async function addToExistingHome(
-  homeId: string, tasks: PendingTask[], addedKeys: string[], items: PendingItem[] = [], createdItems: Record<string, string> = {},
+  homeId: string, tasks: PendingTask[], addedKeys: string[], items: PendingItem[] = [], createdItems: Record<string, string> = {}, note?: string,
 ): Promise<CommitResult> {
   const added = await addTasks(homeId, tasks, addedKeys)
   if (added.failed.length) return { kind: "failed", message: added.message, createdHomeId: null, addedKeys: added.addedKeys }
-  return addTheItems(homeId, null, items, createdItems, added.addedKeys)
+  return withNote(await addTheItems(homeId, null, items, createdItems, added.addedKeys), null, note, items)
 }
 
 /** Their own home, with nothing set up yet? "unknown" when the profile can't be read. */

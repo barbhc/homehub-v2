@@ -20,8 +20,8 @@ export function functionUrl(name: string): string {
 }
 
 /** Typed callable helper: `const fn = callable<Req, Res>("name"); await fn(data)`. */
-export function callable<Req, Res>(name: string) {
-  const fn = httpsCallable<Req, Res>(functions, name)
+export function callable<Req, Res>(name: string, options?: { timeout: number }) {
+  const fn = httpsCallable<Req, Res>(functions, name, options)
   return async (data: Req): Promise<Res> => {
     const result = await fn(data)
     return result.data

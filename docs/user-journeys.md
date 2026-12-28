@@ -40,7 +40,12 @@ flowchart LR
     T -->|Add → account| M["Add the brand and model"\n/onboarding/models → /items/models, one item at a time]
     M --> G
     P -->|Start with one appliance → account| E
-    P -->|Fix or figure something out → account| Q[Ask /chat]
+    P -->|Fix or figure something out| F["What's going on?" → one answer, no account]
+    F -->|Add my dishwasher / Save this answer → account| G
+    F -->|Ask another question → account| Q[Ask /chat]
+    P -->|Something else| X["What brings you here?" → one suggestion]
+    X -->|Start there| P
+    X -->|nothing fits → account| Y[Closest thing Homehub does, or Home]
     P -->|See what my home needs| C["Where's home?" zip · Skip\n/onboarding/first, no account]
     C -->|zip| D["What your area means for upkeep"\n/onboarding/first · facts + home type]
     C -->|unknown zip| C2[Pick a climate] --> D
