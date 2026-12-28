@@ -88,7 +88,7 @@ describe("the draft read fails", () => {
     act(() => requestReview("m-f1-pill"))
 
     await waitFor(() => expect(svc.readPreviewDraft).toHaveBeenCalledTimes(2))
-    expect(await screen.findByText("1 thing from the manual")).toBeInTheDocument()
+    expect(await screen.findByText(/^1 thing from the manual\./)).toBeInTheDocument()
     expect(screen.queryByRole("alert")).toBeNull()
   })
 })

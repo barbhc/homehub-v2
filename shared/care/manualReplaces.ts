@@ -9,18 +9,18 @@
  * Two ways to match, strongest first:
  *  - `archetype`: the row's own words name the same kind of job as the library
  *    entry (`archetypeByRule`, the library's classifier without its similarity
- *    fallback). Defaults to Replace.
+ *    fallback).
  *  - `similarity`: the wording is close — `titleSimilarity >= TITLE_MATCH_THRESHOLD`,
  *    the SAME function and threshold `commitDraft` uses to decline a near-
  *    duplicate (non-negotiable 1). These are exactly the rows the server would
- *    otherwise drop at Save without a word. Defaults to Keep Both (D11):
- *    "Replace water inlet hoses" scores 0.67 against "Replace the water filter".
+ *    otherwise drop at Save without a word. Which answer each starts on:
+ *    `defaultChoiceFor`.
  *
  * One-to-one, greedy, strongest pair first — the shape of
  * `planTaskReconciliation`'s fuzzy pass: two rows never claim one typical task,
  * and one row never claims two.
  */
-import { titleSimilarity, TITLE_MATCH_THRESHOLD } from "../parse/parseCore.js"
+import { titleSimilarity, titleTokens, TITLE_MATCH_THRESHOLD } from "../parse/parseCore.js"
 import { archetypeByRule, entryByKey } from "./library.js"
 
 export interface TypicalTask {
@@ -48,8 +48,22 @@ export interface TypicalChoiceEntry {
   choice: TypicalChoice
 }
 
-/** D11: only a same-kind-of-job match is presumed to be a replacement. */
-export const defaultChoiceFor = (by: ReplaceMatch["by"]): TypicalChoice => (by === "archetype" ? "replace" : "keep_both")
+/**
+ * Which answer a matched row starts on.
+ *
+ * Replace for the same kind of job, and for the same title said more plainly:
+ * every word of the manual's title is in the typical task's ("Clean the filter"
+ * and "Clean the dishwasher filter"), so keeping both would leave the same task
+ * on the item twice (approved 2026-12-28). Any other close wording starts on
+ * Keep Both (D11): "Replace water inlet hoses" scores 0.67 against "Replace the
+ * water filter" and is a different job.
+ */
+export function defaultChoiceFor(m: Pick<ReplaceMatch, "by" | "rowTitle" | "typical">): TypicalChoice {
+  if (m.by === "archetype") return "replace"
+  const typical = titleTokens(m.typical.title)
+  const row = [...titleTokens(m.rowTitle)]
+  return row.length >= 2 && row.every((t) => typical.has(t)) ? "replace" : "keep_both"
+}
 
 /**
  * Is this one pair a match at all, and how? The pairwise test the matcher is
@@ -66,7 +80,7 @@ export function pairMatch(rowTitle: string, typical: Pick<TypicalTask, "title" |
 export function matchManualToTypical(rowTitles: readonly string[], typical: readonly TypicalTask[]): ReplaceMatch[] {
   if (rowTitles.length === 0 || typical.length === 0) return []
   // By rule only (pairMatch): the similarity fallback inside archetypeOf
-  // would turn a close-wording match into a same-job one and default it to Replace.
+  // would turn a close-wording match into a same-job one.
   const pairs: { i: number; j: number; by: ReplaceMatch["by"]; sim: number }[] = []
   for (let i = 0; i < rowTitles.length; i++) {
     for (let j = 0; j < typical.length; j++) {

@@ -1,15 +1,15 @@
 import { useState, useMemo, useCallback, useRef } from "react"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
+import { ChoicePills } from "@/components/ui/choice-pills"
+import { ItemPicture } from "@/components/ItemPicture"
 import { cn } from "@/lib/utils"
-import { Loader2Icon, BellRingIcon, BellOffIcon, CalendarCheckIcon, PackageIcon, XIcon, Undo2Icon, ArrowRightIcon, ChevronLeftIcon, CheckIcon, WrenchIcon, SprayCanIcon, LightbulbIcon, HammerIcon } from "lucide-react"
+import { Loader2Icon, BellRingIcon, BellOffIcon, CalendarCheckIcon, PackageIcon, XIcon, Undo2Icon, ArrowRightIcon, ChevronDownIcon, ChevronLeftIcon, ListChecksIcon, WrenchIcon, SprayCanIcon, LightbulbIcon, HammerIcon } from "lucide-react"
 import {
   isScheduledTask,
   willNotify,
   showsInTasks,
   notifiesPhone,
-  remindsByDefault,
-  asTier,
   sortWithinBucket,
   isRecurring,
   REVIEW_BUCKET_ORDER,
@@ -17,11 +17,8 @@ import {
 } from "../../../shared/tasks/reviewBuckets"
 import { NotificationSettingsLink } from "./NotificationSettingsLink"
 import { cadenceLabel } from "../../../shared/tasks/cadenceLabel"
-import { RepeatEveryInput } from "@/components/care/RepeatEveryInput"
-import { earliestLastDone } from "../../../shared/care/lastDone"
 import { localToday } from "../../../shared/dates/calendar"
 import { isThinManual, thinManualWarning } from "../../../shared/parse/pdfShape"
-import { isFirstReview, markFirstReviewSeen } from "@/lib/firstReview"
 import type {
   PreviewChunk, PreviewResult, PreviewTask, PriorityTier, ScheduleType,
 } from "@/modules/knowledge/types/previewTypes"
@@ -32,7 +29,9 @@ import {
 import { TASK_LEVEL_COPY, type TaskLevel } from "../../../shared/tasks/taskLevel"
 import type { KindInput } from "../../../shared/care/library"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
-import { NextDueLine, SeasonAsk } from "@/components/care/NextDue"
+import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { NextDueLine } from "@/components/care/NextDue"
+import { HowOften } from "./HowOften"
 import { planFor, type CadenceFacts } from "@/modules/care/services/cadenceChangeService"
 import { cadenceChanged, lastDoneClaim, type CadenceChangePlan } from "../../../shared/tasks/cadenceChange"
 import {
@@ -111,32 +110,6 @@ const SETUP_LEVELS: { id: PriorityTier; label: string; hint: string }[] = [
  *  "recommended" by the parser is one you still have to do. */
 const setupLevelOf = (tier: PriorityTier): PriorityTier => (tier === "optional" ? "optional" : "essential")
 
-/**
- * Every cadence the DATA MODEL supports, because a picker that can't express
- * what the manual says forces a wrong answer. A tester's air-fryer manual said
- * "clean after each use"; this list offered Monthly or nothing, so the only
- * ways out were to accept a monthly lie or drop the task off schedule — and he
- * reported exactly that. `after_each_use` and `every_n_days` were supported by
- * the parser, the store, and the item-page editor the whole time; only this
- * sheet, the one place the user is actually DECIDING, left them out.
- */
-const CADENCES: { id: ScheduleType; label: string }[] = [
-  { id: "after_each_use", label: "After each use" },
-  { id: "weekly", label: "Weekly" },
-  { id: "monthly", label: "Monthly" },
-  { id: "quarterly", label: "Quarterly" },
-  { id: "semiannual", label: "Twice a year" },
-  { id: "annual", label: "Yearly" },
-  { id: "seasonal", label: "Seasonal" },
-  { id: "as_needed", label: "As needed" },
-  // HH-100: the escape hatch sits AFTER the presets it escapes from — wedged
-  // mid-list it read as one more cadence rather than the custom door.
-  { id: "every_n_days", label: "Something else…" },
-]
-
-/** Default for "Every N days" — 14 covers the every-two-weeks request that has
- *  no preset, and is a sane starting point to edit from. */
-const DEFAULT_INTERVAL_DAYS = 14
 /** Per-ROW label, so an every_n_days task can say "Every 5 years" rather than
  *  the enum name or "Every 1825 days". */
 const cadOf = (r: { schedule: ScheduleType; intervalDays: number | null }) =>
@@ -327,12 +300,18 @@ export function TaskReviewSheet({
   // and every row carries its own cadence and bell — which is what step 2
   // existed to collect. `focus` survives only to decide what the summary counts.
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [guideIndex, setGuideIndex] = useState<number | null>(null)
-  const [walked, setWalked] = useState(false)
-  /** Round 18: the first review a person ever opens explains what Save does,
-   *  against rows they can see. Read once on mount so dismissing it does not
-   *  depend on a write having landed. */
-  const [showFirstRun] = useState(() => isFirstReview())
+  /**
+   * One by one: the rows in the order the list shows them, fixed when the walk
+   * starts (re-filing a task moves it in the list, and a walk whose order moved
+   * with it would skip or repeat one), and where the walk has got to. `walking`
+   * is the switch; going back to the whole list keeps the place and every
+   * choice made.
+   */
+  const [walk, setWalk] = useState<{ ids: string[]; at: number } | null>(null)
+  const [walking, setWalking] = useState(false)
+  /** "What saving does" is closed every time (Barb, 2026-12-27: the green box
+   *  "sits above the actual tasks to review"). */
+  const [savingOpen, setSavingOpen] = useState(false)
   /** HH-85: the setup section starts tucked away; one tap reveals it. */
   const [setupOpen, setSetupOpen] = useState(false)
   /** D4: on a fresh read with upkeep to decide, Cleaning and Usage arrive
@@ -342,12 +321,14 @@ export function TaskReviewSheet({
   const [usageOpen, setUsageOpen] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  /** Wide screens show the list on the left and the open task on the right. */
+  const wide = useIsDesktop()
 
   // A new draft (or focus) starts the review over — in the render that brings
   // it, so no frame shows the old rows against the new draft.
   if (useDepsChanged([initial, focus])) {
     setRows(initial)
-    setExpandedId(null); setGuideIndex(null); setWalked(false); setSaveError(null)
+    setExpandedId(null); setWalk(null); setWalking(false); setSavingOpen(false); setSaveError(null)
   }
   // New matches (a new read, or the item's typical tasks arriving) start the
   // answers over at their defaults.
@@ -360,7 +341,7 @@ export function TaskReviewSheet({
     const m = replaceMatches.get(r.id)
     return m && r.included && displayKind(r) === "maintenance" ? m : null
   }
-  const choiceOf = (r: ReviewRow, m: ReplaceMatch): TypicalChoice => typicalChoice[r.id] ?? defaultChoiceFor(m.by)
+  const choiceOf = (r: ReviewRow, m: ReplaceMatch): TypicalChoice => typicalChoice[r.id] ?? defaultChoiceFor(m)
 
   const patch = useCallback((id: string, next: Partial<ReviewRow>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...next } : r)))
@@ -458,14 +439,16 @@ export function TaskReviewSheet({
     patch(r.id, next)
   }
 
-  const toggleSchedule = (r: ReviewRow) => {
-    if (isScheduledTask(taskLikeOf(r))) patch(r.id, { schedule: "as_needed", scheduleSuggested: false })
-    else patch(r.id, { schedule: "monthly", scheduleSuggested: true })
-  }
-
   /** Expanding must not throw the reader to the top — hold the card where the
    *  finger left it, then pull the taller card into view if it overflows. */
   const expandAnchored = (id: string, el: HTMLElement | null) => {
+    // Beside the list there is nothing to anchor: the row stays where it is.
+    // Mid-walk, a tap on a row takes the walk there.
+    if (wide) {
+      if (walking && walk) setWalk({ ...walk, at: Math.max(0, walk.ids.indexOf(id)) })
+      else setExpandedId(id)
+      return
+    }
     const root = scrollRef.current
     if (!root || !el) { setExpandedId(id); return }
     const before = el.getBoundingClientRect().top - root.getBoundingClientRect().top
@@ -492,26 +475,47 @@ export function TaskReviewSheet({
     }
     const err = await onSave(keptTasks, keptChunks, edits, typicalChoices)
     if (err) setSaveError(err)
-    // The explanation retires on the first successful SAVE, not on a "Got it".
-    // It answers "what saving these does", so the moment it stops being news is
-    // the moment you have done it once — and the dismiss button it used to
-    // carry was the last thing in this box wearing a control's styling.
-    else markFirstReviewSeen()
   }
 
   // ── rendering ──────────────────────────────────────────────────────────────
-  const guideRow = guideIndex != null ? rows[guideIndex] : null
+  const inOrder = REVIEW_BUCKET_ORDER.flatMap((bucket) =>
+    sortWithinBucket(bucket, rows.filter((r) => bucketOfRow(r) === bucket) as never) as ReviewRow[])
+  const guideRow = walking && walk ? rows.find((r) => r.id === walk.ids[walk.at]) ?? null : null
+  const openRow = guideRow ?? rows.find((r) => r.id === expandedId) ?? null
 
-  /** Keep / Skip in the one-at-a-time walk: on to the next row, or out of the
-   *  walk after the last one. A handler of its own, not a callback handed to
-   *  `expandedCard` — that runs during render, and a callback reading the
-   *  scroll ref from inside it is a ref read during render as far as
-   *  react-hooks/refs can tell. */
-  const guideNext = () => {
-    const next = guideIndex! + 1
-    if (next >= rows.length) { setGuideIndex(null); setWalked(true) } else setGuideIndex(next)
-    scrollRef.current?.scrollTo?.({ top: 0 })
+  /** Bring the walk to a row: the phone starts each card at its top; beside the
+   *  list, the row comes into view on the left. */
+  const walkTo = (ids: string[], at: number) => {
+    setWalk({ ids, at })
+    if (!wide) { scrollRef.current?.scrollTo?.({ top: 0 }); return }
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector(`[data-row-id="${CSS.escape(ids[at])}"]`)?.scrollIntoView?.({ block: "nearest" })
+    })
   }
+
+  /** The switch. "One by one" picks up where it left off. */
+  const setView = (view: "list" | "walk") => {
+    setExpandedId(null)
+    setWalking(view === "walk")
+    if (view === "walk") walkTo(walk?.ids ?? inOrder.map((r) => r.id), walk?.at ?? 0)
+    else scrollRef.current?.scrollTo?.({ top: 0 })
+  }
+
+  /** Keep / Skip in the one-at-a-time walk: on to the next row, or back to the
+   *  whole list after the last one, where Save is. */
+  const guideNext = () => {
+    if (!walk) return
+    if (walk.at + 1 >= walk.ids.length) {
+      setWalk(null); setWalking(false)
+      scrollRef.current?.scrollTo?.({ top: 0 })
+    } else walkTo(walk.ids, walk.at + 1)
+  }
+
+  const guideBack = () => { if (walk && walk.at > 0) walkTo(walk.ids, walk.at - 1) }
+
+  /** Where a task with no date lives, mid-sentence. A long model number would
+   *  not read as a page's name. */
+  const pageName = itemName.length <= 24 ? `the ${itemName} page` : "the item page"
 
   /**
    * PR D, mock r4-m2-replace as the owner amended it: on the row's own
@@ -532,32 +536,8 @@ export function TaskReviewSheet({
             ? <>Replaces your typical task &ldquo;{m.typical.title}&rdquo;</>
             : <>Same as your typical task &ldquo;{m.typical.title}&rdquo;?</>}
         </p>
-        {/* A radio group's keyboard: one tab stop (the selected option), and
-            the arrow keys move the choice and the focus together. */}
-        <div role="radiogroup" aria-label={`${r.title}: replace your typical task, or keep both`}
-          onKeyDown={(e) => {
-            if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return
-            e.preventDefault()
-            const next = choice === "replace" ? "keep_both" : "replace"
-            setTypicalChoice((prev) => ({ ...prev, [r.id]: next }))
-            e.currentTarget.querySelector<HTMLButtonElement>(`[data-choice='${next}']`)?.focus()
-          }}
-          className="mt-2 flex max-w-[22rem] overflow-hidden rounded-full border border-border">
-          {options.map((o) => {
-            const on = choice === o.id
-            return (
-              <button key={o.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-choice={o.id}
-                onClick={() => setTypicalChoice((prev) => ({ ...prev, [r.id]: o.id }))}
-                className={cn(
-                  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 px-3 text-[0.875rem] font-bold transition-colors",
-                  on ? "bg-[var(--hh-teal-fill)] text-primary-foreground" : "bg-card text-foreground",
-                )}>
-                {on && <CheckIcon className="size-4 shrink-0" aria-hidden />}
-                {o.label}
-              </button>
-            )
-          })}
-        </div>
+        <ChoicePills look="filled" label={`${r.title}: replace your typical task, or keep both`} className="mt-2 max-w-[22rem]"
+          options={options} value={choice} onChange={(id) => setTypicalChoice((prev) => ({ ...prev, [r.id]: id }))} />
       </div>
     )
   }
@@ -565,7 +545,22 @@ export function TaskReviewSheet({
   const expandedCard = (r: ReviewRow, opts?: { guided?: boolean }) => {
     const onSched = isScheduledTask(taskLikeOf(r))
     return (
-      <div data-expanded="true" className="rounded-2xl border-[1.5px] p-4 mb-2 bg-card" style={{ borderColor: "var(--hh-teal)" }}>
+      <div data-expanded="true" key={r.id}
+        className={cn("rounded-2xl border-[1.5px] bg-card", wide ? "flex max-h-full flex-col overflow-hidden" : "mb-2 p-4")}
+        style={{ borderColor: "var(--hh-teal)" }}>
+        {/* Beside the list the card scrolls and its two buttons stay put. */}
+        <div className={wide ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-1" : undefined}>
+        {/* Back, because the walkthrough was one-way: "There's no way to go
+            back and review a previous task you can only move forward." */}
+        {opts?.guided && walk && (
+          <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center">
+            <button type="button" disabled={walk.at === 0} onClick={guideBack}
+              className="hit-44 inline-flex items-center gap-0.5 justify-self-start py-1 text-[0.8125rem] font-semibold text-muted-foreground disabled:opacity-40">
+              <ChevronLeftIcon className="size-4" aria-hidden /> Previous
+            </button>
+            <span className="text-[0.8125rem] font-bold tabular-nums">{walk.at + 1} of {walk.ids.length}</span>
+          </div>
+        )}
         <div className="flex items-start gap-2">
           <div className="flex-1 text-[1.0625rem] font-extrabold tracking-[-0.02em] leading-tight text-balance">{r.title}</div>
         </div>
@@ -600,8 +595,12 @@ export function TaskReviewSheet({
           className="mt-3 flex items-center gap-2 rounded-xl px-2.5 py-2 text-[0.75rem]"
           style={{ background: "var(--hh-teal-wash)", color: "var(--hh-teal)" }}
         >
-          <span className="font-semibold">Goes to</span>
-          <b className="font-extrabold">{REVIEW_BUCKET_COPY[bucketOfRow(r)].title}</b>
+          {bucketOfRow(r) === "maintenance" && !onSched
+            ? <span className="font-semibold">Stays on <b className="font-extrabold">{pageName}</b></span>
+            : <>
+                <span className="font-semibold">Goes to</span>
+                <b className="font-extrabold">{REVIEW_BUCKET_COPY[bucketOfRow(r)].title}</b>
+              </>}
           {bellOn(r) && <BellRingIcon className="size-[13px] shrink-0" aria-label="will remind you" />}
         </div>
 
@@ -642,28 +641,6 @@ export function TaskReviewSheet({
           </div>
         ) : (
           <>
-            {/* HH-84: "the schedule section of this page is buried and it's
-                one of the most important things." It was an 11.5px strip
-                wedged between two big labelled sections. It is now the third
-                labelled section, peer to WHAT IS IT? and HOW IMPORTANT?, with
-                the answer at reading size. */}
-            <div className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground mt-4 mb-2">On a schedule?</div>
-            <div className="flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5">
-              <span className="text-[0.8125rem] leading-snug">
-                {onSched
-                  // Round 18: this said "adjust it on the next step". There is
-                  // no next step — the cadence chips are directly below. Caught
-                  // by looking at the built screen, not by any test: the
-                  // sentence is still grammatical, still true-sounding, and
-                  // points at a screen that no longer exists.
-                  ? <>Repeats <b className="font-bold">{cadOf(r).toLowerCase()}</b> — change it below</>
-                  : <><b className="font-bold">Not scheduled</b> — {r.schedule === "setup" ? "a one-time step" : "you'll do it when needed"}</>}
-              </span>
-              <button type="button" onClick={() => toggleSchedule(r)}
-                className="hit-44 ml-auto rounded-full border border-primary px-2.5 py-1.5 text-[0.75rem] font-semibold text-primary whitespace-nowrap">
-                {onSched ? "Take off schedule" : "Put on a schedule"}
-              </button>
-            </div>
             {displayKind(r) === "setup" ? (
               <>
                 <div className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground mt-4 mb-2">Is it required?</div>
@@ -704,143 +681,43 @@ export function TaskReviewSheet({
               </>
             )}
 
-            {/* HOW OFTEN. This lived in step 2 until round 18; deleting that screen
-                without moving it would have left the review with no cadence
-                editor at all. It sits directly above the reminder because they
-                are one decision — "how does this task behave?" — and because the
-                cadence is what decides whether the reminder can be offered. */}
-            {r.schedule !== "setup" && (
-              <>
-                <div className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground mt-4 mb-2">How often?</div>
-                {/* gap-y 14px, not 6: wrapped 31px chips need a 44px pitch for two
-                    44pt taps not to overlap. 13 is the arithmetic minimum;
-                    14 leaves the pixel sub-pixel rounding takes. */}
-                <div className="flex flex-wrap gap-x-1.5 gap-y-3.5">
-                  {CADENCES.map((c) => (
-                    <button key={c.id} type="button" aria-pressed={r.schedule === c.id}
-                      onClick={() => patch(r.id, {
-                        schedule: c.id,
-                        scheduleSuggested: false,
-                        intervalDays: c.id === "every_n_days" ? r.intervalDays ?? DEFAULT_INTERVAL_DAYS : null,
-                      })}
-                      className={`hit-44 rounded-full border px-3 py-1.5 text-[0.75rem] font-bold transition-colors ${
-                        r.schedule === c.id
-                          ? "border-primary bg-primary/10 text-foreground"
-                          : "border-border bg-background text-muted-foreground"}`}>
-                      {c.id === "every_n_days" && r.schedule === c.id
-                        ? cadenceLabel(r.schedule, r.intervalDays)
-                        : c.label}
-                    </button>
-                  ))}
-                </div>
-                {/* HH-100's escape hatch. It lived inside step 2's cadence
-                    popover; moving the picker without it would have left
-                    "Something else…" setting a silent 14 days with no way to
-                    change the number. */}
-                {/* HH-164: the box keeps its own draft and unit (RepeatEveryInput)
-                    — deriving them from the days on every keystroke snapped a
-                    cleared box to "1" and re-picked the unit mid-word. */}
-                {r.schedule === "every_n_days" && (
-                  <div className="mt-2.5 flex items-center gap-2">
-                    <label htmlFor={`interval-${r.id}`} className="text-[0.75rem] text-muted-foreground">Every</label>
-                    <RepeatEveryInput
-                      days={r.intervalDays ?? DEFAULT_INTERVAL_DAYS}
-                      onChange={(intervalDays) => patch(r.id, { intervalDays })}
-                      inputProps={{
-                        id: `interval-${r.id}`,
-                        className: "w-16 rounded-md border border-border bg-background px-2 py-1 text-[0.8125rem]",
-                      }}
-                      selectProps={{ className: "rounded-md border border-border bg-background px-2 py-1 text-[0.8125rem]" }}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* "When did you last do this?" also lived only in step 2. It sits
-                under the cadence because it is the same conversation: the
-                cadence says how often, this says from when. */}
-            {onSched && <LastDoneControl row={r} patch={patch} />}
-
-            {/* The date this change lands on, before Save (owner, 2026-10-28:
-                "from when you last did it"); a seasonal task with no season
-                asks for one instead of guessing. */}
-            {(() => {
-              const plan = planOfRow(r)
-              if (!plan) return null
-              return plan.kind === "needs-season"
-                ? <SeasonAsk className="mt-3" value={r.season} onChange={(season) => patch(r.id, { season })} />
-                : <NextDueLine className="mt-2.5" plan={plan} />
-            })()}
-
-            {/* The reminder, asked separately from priority. Only offered when the
-                task is actually scheduled — off the schedule there is no due date
-                to remind against, and offering the switch would promise a
-                notification that can never fire. Round 18 draws the ABSENCE
-                rather than a disabled switch: a control you cannot use, with an
-                excuse next to it, is worse than a sentence saying why. */}
-            {!onSched && r.schedule !== "setup" && (
-              <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-border bg-background px-2.5 py-2.5">
-                <BellOffIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[0.78125rem] font-semibold">No notification</span>
-                  <span className="block text-[0.75rem] text-muted-foreground">
-                    Nothing to notify about until it has a date. Give it a cadence above and the switch appears.
-                  </span>
-                </span>
-              </div>
-            )}
-            {/* HH-161 (S4.4): a cleaning job keeps its cadence and lives on the
-                item page — the push sweep never sends it, whatever a switch
-                says, so there is no switch. Said, not disabled (round 18). */}
-            {onSched && !showsInTasks(taskLikeOf(r), ROW_SCOPE) && (
-              <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-border bg-background px-2.5 py-2.5">
-                <BellOffIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[0.78125rem] font-semibold">No notification</span>
-                  <span className="block text-[0.75rem] text-muted-foreground">
-                    Cleaning lives on the item page — it never notifies you.
-                  </span>
-                </span>
-              </div>
-            )}
-            {onSched && showsInTasks(taskLikeOf(r), ROW_SCOPE) && (
-              <div className="mt-3 rounded-xl border border-border bg-background px-2.5 py-2.5">
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={remindsOfRow(r)}
-                    onChange={(e) => patch(r.id, { remindEnabled: e.target.checked })}
-                    className="size-[18px] shrink-0 accent-[var(--hh-teal)]"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[0.78125rem] font-semibold">Remind me when it&apos;s due</span>
-                    <span className="block text-[0.75rem] text-muted-foreground">
-                      {r.remindEnabled == null
-                        // The TIER, not the bucket — see remindsByDefault. Passing
-                        // a bucket here is what would have silently switched every
-                        // on-screen bell off once the buckets were renamed.
-                        ? remindsByDefault(asTier(r.tier))
-                          ? "On by default for Essential — you can turn it off"
-                          : "Off by default — turn it on if you want one"
-                        : remindsOfRow(r) ? "You turned this on" : "You turned this off"}
-                    </span>
-                  </span>
-                  {bellOn(r) && <BellRingIcon className="size-4 shrink-0" style={{ color: "var(--hh-teal)" }} />}
-                </label>
-                {/* S5: the switch still records the choice — it is what brings
-                    the bell back — but this phone will not ring it. The way to
-                    fix that sits HERE, beside the switch, where tapping it is
-                    deliberate (owner, #228 review). */}
-                {notificationsBlocked && remindsOfRow(r) && (
-                  <RemindersOff className="mt-1.5 pl-[28px]" withSettingsLink />
-                )}
-              </div>
+            {/* A one-time step has no timing to ask about. Everything else gets
+                the three choices, with Repeats, Last done and Remind me under
+                "On a schedule" (HowOften). */}
+            {r.schedule === "setup" ? (
+              <p className="mt-3 text-[0.8125rem] leading-snug text-muted-foreground">A one-time step. No date, no reminder.</p>
+            ) : (
+              <HowOften row={r} patch={patch} page={pageName}
+                // Offered only where a reminder can fire. A cleaning job keeps
+                // its cadence and lives on the item page; the push sweep never
+                // sends it (HH-161, S4.4), so it has no switch at all.
+                reminder={onSched && showsInTasks(taskLikeOf(r), ROW_SCOPE)
+                  ? {
+                      on: remindsOfRow(r),
+                      rings: bellOn(r),
+                      // S5: the switch still records the choice — it is what
+                      // brings the bell back — but this phone will not ring it.
+                      // The way to fix that sits HERE, beside the switch, where
+                      // tapping it is deliberate (owner, #228 review).
+                      note: notificationsBlocked && remindsOfRow(r)
+                        ? <RemindersOff className="px-3 pb-3" withSettingsLink />
+                        : undefined,
+                    }
+                  : null}>
+                {/* The date this change lands on, before Save (owner,
+                    2026-10-28: "from when you last did it"). A seasonal task
+                    with no season asks for one instead of guessing. */}
+                {(() => {
+                  const plan = planOfRow(r)
+                  return plan && plan.kind !== "needs-season" ? <NextDueLine className="mt-2.5" plan={plan} /> : null
+                })()}
+              </HowOften>
             )}
           </>
         )}
 
-        <div className="flex gap-2 mt-3.5">
+        </div>
+        <div className={cn("flex gap-2", wide ? "shrink-0 border-t p-4" : "mt-3.5")}>
           <button type="button" onClick={() => { patch(r.id, { included: false }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
             className="hit-44 inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-border py-2.5 text-[0.78125rem] font-bold text-muted-foreground">Skip <XIcon className="size-3.5" aria-hidden /></button>
           <button type="button" onClick={() => { patch(r.id, { included: true }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
@@ -896,10 +773,14 @@ export function TaskReviewSheet({
     // PR D: a row that asks Replace or Keep Both carries the question INSIDE
     // its card, under the row — but outside the row's button, because a
     // control inside a button is not a control (and the whole row opens).
-    const ask = replaceAsk(r)
+    // Beside the list, the open row is marked rather than replaced by its card,
+    // and the card asks its question.
+    const isOpen = wide && openRow?.id === r.id
+    const ask = isOpen ? null : replaceAsk(r)
     const rowButton = (
-      <button key={r.id} type="button"
+      <button key={r.id} type="button" data-row-id={r.id} aria-current={isOpen ? "true" : undefined}
         onClick={(e) => expandAnchored(r.id, e.currentTarget)}
+        style={isOpen ? { borderColor: "var(--hh-teal)", background: "var(--hh-teal-wash)" } : undefined}
         className={ask
           ? "w-full text-left rounded-xl px-3 py-2.5 flex items-center gap-2 bg-card"
           : `w-full text-left rounded-xl border px-3 py-2.5 mb-1.5 flex items-center gap-2 transition-colors hover:border-primary ${
@@ -982,340 +863,290 @@ export function TaskReviewSheet({
 
 
   const inline = presentation === "inline"
-  const Frame = inline ? InlineFrame : SheetFrame
-  const Head = inline ? InlineHeader : SheetHeader
+  if (inline && !open) return null
   const Title = inline ? InlineTitle : SheetTitle
 
-  if (inline && !open) return null
+  const header = (
+    <div className={cn("flex items-start gap-2 border-b pb-2.5", wide ? "px-4 pt-3.5" : inline ? "" : "px-4 pt-3")}>
+      <div className="min-w-0 flex-1">
+        <Title className="text-[1.0625rem] font-extrabold tracking-[-0.02em]">{itemName}</Title>
+        {/* HH-35: a sentence, so not mono, and at a readable size. It says what
+            is here and that every row can be changed (it was a loose line above
+            the list, which Barb found "looks like it's floating").
+            `alreadySaved` is the only fork: "review tasks" on the item page is
+            looking at live rows, not a proposal. */}
+        <div className="text-[0.78125rem] text-muted-foreground">
+          {guideRow
+            ? "Deciding each task"
+            : `${rows.length} ${alreadySaved ? "task" : "thing"}${rows.length === 1 ? "" : "s"} ${alreadySaved ? "on this item" : "from the manual"}. Tap any to change it.`}
+        </div>
+      </div>
+      {wide && !inline && (
+        <SheetClose className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md opacity-70 transition-opacity hover:bg-muted hover:opacity-100">
+          <XIcon className="size-4" aria-hidden />
+          <span className="sr-only">Close</span>
+        </SheetClose>
+      )}
+    </div>
+  )
 
-  return (
-    <Frame open={open} onOpenChange={onOpenChange}>
-        <Head className={inline ? "pb-2 border-b" : "px-4 pt-3 pb-2 border-b"}>
-          <Title className="text-[1.0625rem] font-extrabold tracking-[-0.02em]">{itemName}</Title>
-          {/* HH-35: was 10.5px mono. Mono is right for serials/counts/dates
-              (design/README.md) but this is a sentence, and at 10.5px it was
-              under the readable floor for secondary text. */}
-          <div className="text-[0.78125rem] text-muted-foreground">
-            {/* One screen, so there is no step to number. It says WHAT is here,
-                and the summary below says what will happen to it. `alreadySaved`
-                is the only fork: "review tasks" on the item page is looking at
-                live rows, not a proposal. */}
-            {guideRow
-              ? `Deciding each task · ${(guideIndex ?? 0) + 1} of ${rows.length}`
-              : alreadySaved
-                ? `${rows.length} task${rows.length === 1 ? "" : "s"} on this item`
-                : `${rows.length} thing${rows.length === 1 ? "" : "s"} from the manual`}
+  /**
+   * One closed line where the green box was (Barb, 2026-12-27: "very text heavy
+   * and sits above the actual tasks to review … only show if the user is
+   * interested in what saving these tasks do"), then the switch.
+   *
+   * HH-134 governs the left half: until Save has run nothing here is saved, and
+   * the screen says so without being asked. The numbers are the explanation,
+   * counted off the rows exactly as the rows draw themselves (HH-161).
+   */
+  const top = (
+    <div className="mb-4">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[0.8125rem] text-muted-foreground">
+          {alreadySaved ? "Nothing changes until you save" : "Nothing is saved yet"}
+        </span>
+        <button type="button" aria-expanded={savingOpen} onClick={() => setSavingOpen((v) => !v)}
+          className="-mr-1 inline-flex min-h-11 shrink-0 items-center gap-1 px-1 text-[0.8125rem] font-bold" style={{ color: "var(--hh-teal)" }}>
+          What saving does
+          <ChevronDownIcon className={cn("size-4 transition-transform", savingOpen && "rotate-180")} aria-hidden />
+        </button>
+      </div>
+      {savingOpen && (
+        <div data-testid="what-saving-does" className="mb-3 flex flex-col gap-2 rounded-xl px-3 py-2.5 text-[0.8125rem] leading-snug"
+          style={{ background: "var(--hh-teal-wash)" }}>
+          {/* The number the Tasks page will list, by the same agenda rule
+              (showsInTasks). It used to count every row with a cadence, so two
+              cleaning jobs the Tasks page never shows made "6" read "8". */}
+          <div className="flex items-start gap-2">
+            <CalendarCheckIcon className="mt-[3px] size-[14px] shrink-0" style={{ color: "var(--hh-teal)" }} aria-hidden />
+            <span>
+              {counts.inTasks === 0
+                ? <>Nothing here goes into Tasks.</>
+                : <>
+                    <b className="font-bold">{counts.inTasks} will show up in Tasks</b>
+                    {" "}when {counts.inTasks === 1 ? "it needs" : "they need"} doing.
+                  </>}
+            </span>
           </div>
-        </Head>
-
-        {/* HH-35: px-3 put body copy 12px from the edge while the rows inside
-            sat further in — which is what read as "text too close to the sides".
-            One inset for the sheet and its contents. */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3">
-          {/* Shown before ANY step, because it changes what the whole review
-              means: a tester downloaded only the cover page, we accepted it in
-              silence, and the generic tasks we produced were indistinguishable
-              from manual-derived ones. Only appears when we actually counted
-              the pages — an unreadable page tree says nothing rather than
-              crying wolf on a real manual. */}
-          {isThinManual(previewData.pdfPages) && (
-            <div className="mb-3 rounded-xl border px-3.5 py-3 text-[0.78125rem]"
-              style={{ borderColor: "var(--hh-clay)", background: "var(--hh-clay-soft)", color: "var(--hh-clay)" }}>
-              {thinManualWarning(previewData.pdfPages!)}
+          {/* Only about the first: with nothing going into Tasks there is
+              nothing to notify about (S3b.2). A phone that refused
+              notifications is named as the reason there are none (S5.3). */}
+          {counts.inTasks > 0 && (
+            <div className="flex items-start gap-2">
+              {counts.bells > 0
+                ? <BellRingIcon className="mt-[3px] size-[14px] shrink-0" style={{ color: "var(--hh-teal)" }} aria-hidden />
+                : <BellOffIcon className="mt-[3px] size-[14px] shrink-0 text-muted-foreground" aria-hidden />}
+              <span>
+                {notificationsBlocked
+                  ? <>None will notify you. Notifications are off on this phone.</>
+                  : counts.bells === 0
+                    ? <>None will notify your phone.</>
+                    : <><b className="font-bold">{counts.bells} of those will also notify your phone.</b></>}
+                {!notificationsBlocked && <> Tap a task to change that.</>}
+              </span>
             </div>
           )}
-          {guideRow ? (
-            <>
-              {/* Back, because the walkthrough was one-way: "There's no way to go
-                  back and review a previous task you can only move forward."
-                  A decision you cannot revisit is a decision you have to get
-                  right first time, which is the opposite of what a review is. */}
-              <div className="flex items-center justify-between">
-                <button
-                  type="button"
-                  disabled={guideIndex === 0}
-                  onClick={() => {
-                    setGuideIndex(Math.max(0, guideIndex! - 1))
-                    scrollRef.current?.scrollTo?.({ top: 0 })
-                  }}
-                  className="hit-44 inline-flex items-center gap-0.5 text-[0.78125rem] font-semibold text-muted-foreground px-1.5 py-1 disabled:opacity-40"
-                >
-                  <ChevronLeftIcon className="size-3.5" aria-hidden /> Previous
-                </button>
-                <button type="button" onClick={() => { setGuideIndex(null); setWalked(true) }}
-                  className="hit-44 inline-flex items-center gap-1 text-[0.78125rem] font-semibold text-muted-foreground px-1.5 py-1"><XIcon className="size-3.5" aria-hidden /> Exit</button>
-              </div>
-              <div className="text-center text-[0.75rem] font-mono font-bold text-muted-foreground tracking-wider mb-1.5">
-                {guideIndex! + 1} of {rows.length}
-              </div>
-              <div className="h-1 bg-muted rounded mb-3 overflow-hidden">
-                {/* scaleX from the left edge, not width: the same fill without
-                    a layout pass every frame (audit 2026-10-15). */}
-                <div
-                  className="h-full w-full origin-left bg-primary transition-transform"
-                  style={{ transform: `scaleX(${guideIndex! / rows.length})` }}
-                />
-              </div>
-              {expandedCard(guideRow, { guided: true })}
-            </>
-          ) : (
-            <>
-              {/* ONE box, not two. It used to be a first-run explainer in
-                  teal followed by a white summary, and between them they said
-                  the same three facts twice — once as sentences, once as
-                  numbers. The owner: "that's a bit duplicative of above… it's
-                  just a lot of reading before you even get to the tasks."
-
-                  So the numbers ARE the explanation. On a first review each
-                  line carries its clause; afterwards the clauses drop and the
-                  counts remain, because the counts change every time and the
-                  explanation does not.
-
-                  STYLING. It was tinted AND bordered, and in this app a teal
-                  border means "this is a control" — every other one is a
-                  <button>, including the "Got it" that used to sit inside this
-                  box. So a paragraph was wearing a button's costume, which is
-                  why it read as belonging to a different screen. The sheet's own
-                  note idiom is tinted and borderless (see "Goes to" on the
-                  expanded card), and the body sits at 13px rather than 11.5px —
-                  the rest of this sheet runs 13.5-17px, so the most important
-                  explanation on it was also the smallest text.
-
-                  HH-134 still governs the last line: until Save has run, nothing
-                  here is saved, and the screen may not imply otherwise. */}
-              <div className="mb-3.5 flex flex-col gap-2 rounded-xl px-3 py-2.5"
-                style={{ background: "var(--hh-teal-wash, rgba(27,107,90,.07))" }}>
-                {showFirstRun && !alreadySaved && (
-                  <span className="text-[0.875rem] font-extrabold" style={{ color: "var(--hh-teal)" }}>
-                    What saving these does
-                  </span>
-                )}
-                {/* HH-161 (S4.1): the number the Tasks page will list — the
-                    same rows, by the same agenda rule (showsInTasks). It used
-                    to count every row with a cadence, so two cleaning jobs the
-                    Tasks page never shows made "6" read "8". */}
-                <div className="flex items-start gap-2 text-[0.8125rem] leading-snug">
-                  <CalendarCheckIcon className="mt-[3px] size-[14px] shrink-0" style={{ color: "var(--hh-teal)" }} />
-                  <span>
-                    {counts.inTasks === 0
-                      ? <>Nothing here goes into Tasks.</>
-                      : <>
-                          <b className="font-bold">{counts.inTasks} will show up in Tasks</b>
-                          {" "}when {counts.inTasks === 1 ? "it needs" : "they need"} doing.
-                        </>}
-                  </span>
-                </div>
-                {/* The second channel, only about the first: with nothing
-                    going into Tasks there is nothing to notify about, so the
-                    line is left out rather than stating a zero (S3b.2). It
-                    counts the bells on screen (S4.2), and a phone that refused
-                    notifications is named as the reason there are none (S5.3). */}
-                {counts.inTasks > 0 && (
-                  <div className="flex items-start gap-2 text-[0.8125rem] leading-snug">
-                    {counts.bells > 0
-                      ? <BellRingIcon className="mt-[3px] size-[14px] shrink-0" style={{ color: "var(--hh-teal)" }} />
-                      : <BellOffIcon className="mt-[3px] size-[14px] shrink-0 text-muted-foreground" />}
-                    <span>
-                      {notificationsBlocked
-                        ? <>None will notify you. Notifications are off on this phone.</>
-                        : counts.bells === 0
-                          ? <>None will notify your phone.</>
-                          : <><b className="font-bold">{counts.bells} of those will also notify your phone.</b></>}
-                      {showFirstRun && !alreadySaved && !notificationsBlocked && <> Tap a task to change that.</>}
-                    </span>
-                  </div>
-                )}
-                {/* With nothing going into Tasks, "Nothing here goes into
-                    Tasks." has already said this — two sentences for one fact
-                    (owner, #228 review, S3b.2). It stays where it adds
-                    something: beside a count of what DOES go into Tasks. */}
-                {showFirstRun && !alreadySaved && counts.inTasks > 0 && (
-                  <div className="flex items-start gap-2 text-[0.8125rem] leading-snug">
-                    {/* Not a bell: this line is about WHERE rows live, and a
-                        review with nothing to notify about draws no bell of
-                        any kind (HH-161 S3b.3). */}
-                    <PackageIcon className="mt-[3px] size-[14px] shrink-0 text-muted-foreground" />
-                    <span>Cleaning, usage and setup stay on the item page.</span>
-                  </div>
-                )}
-                <span className="text-[0.78125rem] text-muted-foreground">
-                  {alreadySaved
-                    ? "Tap any one to change how it’s filed, how often, or whether it notifies you."
-                    : "Nothing is saved until you press Save."}
-                </span>
-              </div>
-
-              {/* HH-140: outlined, not filled — the walkthrough is the slower
-                  alternative to the list already on screen, and the footer owns
-                  the one filled button. */}
-              {/* Two routes, said as two. The walkthrough was the only offer on
-                  screen, so the list below it read as something to look at
-                  rather than something to touch — and every row is editable.
-                  The owner asked for both to be visible: take the guided pass,
-                  or fix the two you disagree with and save. */}
-              <div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <button type="button" onClick={() => { setGuideIndex(0); scrollRef.current?.scrollTo?.({ top: 0 }) }}
-                  className="hit-44 inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3.5 py-2.5 text-[0.8125rem] font-bold text-foreground hover:border-primary transition-colors">
-                  Go through them one by one{walked ? " again" : ""} <ArrowRightIcon className="size-3.5" aria-hidden />
-                </button>
-                <span className="text-[0.78125rem] text-muted-foreground">or tap any task to change it</span>
-              </div>
-
-              {REVIEW_BUCKET_ORDER.map((bucket) => {
-                const copy = REVIEW_BUCKET_COPY[bucket]
-                const items = sortWithinBucket(bucket, rows.filter((r) => bucketOfRow(r) === bucket) as never) as ReviewRow[]
-                if (!items.length && !copy.empty) return null
-                return (
-                  <div key={bucket}>
-                    {/* HH-140: the "On your schedule" / "Not scheduled" bands are
-                        gone. Every section's own sub-line already says whether it
-                        is scheduled ("On your schedule, quietly", "Never
-                        scheduled"), so the band restated the next two lines in a
-                        third typeface — and it is the one structural device step
-                        2 does not have. */}
-                    <div className="mt-3.5 mb-2">
-                      <div className="flex items-center gap-2.5 text-[0.9375rem] font-extrabold tracking-[-0.015em]">
-
-                        {copy.title}
-                        {/* HH-85: setup opens on demand. "Already set up" is the
-                            honest default for an appliance owned for months —
-                            same call the item page's band made — and six open
-                            install rows pushed the real upkeep off the screen.
-                            The rows still save either way; they file onto the
-                            item page, never onto the schedule. */}
-                        {bucket === "setup" && items.length > 0 && (
-                          // HH-101: the pair was inverted for the default state —
-                          // the section ARRIVES hidden, so the visible button must
-                          // offer SHOW; "Already set up? Hide them" only makes
-                          // sense on the open state it describes.
-                          <button type="button" onClick={() => setSetupOpen((v) => !v)} aria-expanded={setupOpen}
-                            className="hit-44 rounded-full border border-border px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-                            {setupOpen ? "Already set up? Hide them" : `Show ${items.length} setup step${items.length === 1 ? "" : "s"}`}
-                          </button>
-                        )}
-                        {/* D4: the same door for Cleaning and Usage, on a fresh read
-                            that has upkeep to decide. Their sub-lines already
-                            say where they live, so the closed state adds no
-                            sentence of its own. */}
-                        {tucks(bucket) && items.length > 0 && (
-                          <button type="button" aria-expanded={tuckOpen(bucket)}
-                            onClick={() => (bucket === "cleaning" ? setCleaningOpen : setUsageOpen)((v) => !v)}
-                            className="hit-44 rounded-full border border-border px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-                            {tuckOpen(bucket)
-                              ? "Hide them"
-                              : bucket === "cleaning"
-                                ? `Show ${items.length} cleaning job${items.length === 1 ? "" : "s"}`
-                                : `Show ${items.length} tip${items.length === 1 ? "" : "s"}`}
-                          </button>
-                        )}
-                        <span className="ml-auto text-[0.78125rem] font-mono font-bold text-muted-foreground tabular-nums">{items.length}</span>
-                      </div>
-                      <div className="text-[0.75rem] text-muted-foreground mt-0.5 pl-[13px]">{copy.sub}</div>
-                    </div>
-                    {bucket === "setup" && !setupOpen && items.length > 0 ? (
-                      <div className="text-[0.75rem] text-muted-foreground pl-6 pb-1">
-                        Tucked away — they&rsquo;ll be on the item page if you ever need them.
-                      </div>
-                    ) : tucks(bucket) && !tuckOpen(bucket) && items.length > 0
-                      ? null
-                      : items.length === 0
-                      ? <div className="text-[0.75rem] text-muted-foreground pl-6 pb-1">{copy.empty}</div>
-                      : items.map((r) => (expandedId === r.id ? <div key={r.id}>{expandedCard(r)}</div> : collapsedRow(r)))}
-                    {/* D4: the level is named where it acted, with the way to
-                        change it. A line under the section, never inside a row:
-                        a link in a row was the mis-tap that left the review
-                        (owner, in the review of PR 228). */}
-                    {bucket === "maintenance" && taskLevel && items.length > 0 && (
-                      <div className="text-[0.75rem] text-muted-foreground pl-[13px] pt-0.5 pb-1">
-                        Task level: <b className="font-bold text-foreground">{TASK_LEVEL_COPY[taskLevel].label}</b>
-                        {onChangeTaskLevel && (
-                          <>
-                            {" \u00b7 "}
-                            <button type="button" onClick={onChangeTaskLevel}
-                              className="hit-44 font-bold" style={{ color: "var(--hh-teal)" }}>
-                              Change
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-
-              <TaskReviewFeedback edits={edits} onSubmit={(p) => onFeedback?.(p)} onRescan={onRescan} />
-            </>
-          )}
-          {saveError && <p className="text-sm text-destructive mt-3">{saveError}</p>}
-          {seasonless.length > 0 && (
-            <p role="status" className="mt-3 text-[0.78125rem] font-semibold" style={{ color: "var(--hh-sub)" }}>
-              Pick a season for “{seasonless[0].title}” to save.
-            </p>
+          {counts.inTasks > 0 && (
+            <div className="flex items-start gap-2">
+              {/* Not a bell: this line is about WHERE rows live (HH-161 S3b.3). */}
+              <PackageIcon className="mt-[3px] size-[14px] shrink-0 text-muted-foreground" aria-hidden />
+              <span>Cleaning, usage and setup stay on the item page.</span>
+            </div>
           )}
         </div>
-
-        <div className="border-t px-4 py-3 pb-5 flex items-center gap-2.5">
-          {/* HH-83: while the walkthrough is open there is NO finish button.
-              "Next: schedule 3 tasks" sat under card 1 of 11 and reads as the
-              walkthrough's own next step — but it jumps to scheduling with ten
-              tasks unvisited at their defaults. The owner's ask was an exit
-              that doesn't accept-and-finish: that is the ✕ Exit above, which
-              returns to the list with every decision kept and NOTHING saved
-              (commit only happens at step 2's Save). The footer now says that
-              instead of competing with it. */}
-          {guideRow ? (
-            <p className="flex-1 text-center text-[0.75rem] text-muted-foreground">
-              {guideIndex ?? 0} of {rows.length} decided · nothing is saved until the end
-            </p>
-          ) : (
-          <>
-          {/* One screen, so one button. There is no "Next" any more — the
-              cadence and the reminder are decided on the rows themselves, which
-              is what step 2 existed to collect.
-
-              HH-134 still governs the wording: for a fresh parse this button is
-              the ONLY thing that writes these rows, so it never disappears, and
-              it never claims they are already saved. "Done" appears only when
-              Save genuinely has nothing left to do. */}
-          <Button className="flex-1 font-bold" disabled={saving || seasonless.length > 0} onClick={() => { void handleSave() }}>
-            {saving && <Loader2Icon className="size-4 mr-2 animate-spin" />}
-            {alreadySaved && edits.total === 0 && !movesDates
-              ? "Done"
-              : alreadySaved
-                ? "Save changes"
-                // "Save all 1" reads like a bug. One thing gets a sentence.
-                : counts.total === 1
-                  ? "Save it"
-                  : `Save all ${counts.total}`}
-          </Button>
-          </>
-          )}
-        </div>
-    </Frame>
+      )}
+      <ChoicePills look="lined" label="How to review" className="mt-1"
+        options={[
+          { id: "list", label: "Whole list", icon: ListChecksIcon },
+          { id: "walk", label: "One by one", icon: ListChecksIcon },
+        ]}
+        value={walking ? "walk" : "list"} onChange={setView} />
+    </div>
   )
-}
 
-/** The drawer, for someone who left and came back. */
-function SheetFrame({
-  open, onOpenChange, children,
-}: { open: boolean; onOpenChange: (o: boolean) => void; children: React.ReactNode }) {
+  /** Mid-walk beside the list, the section holding the open row shows its rows
+   *  whatever its Show button says: the card is about a row you can see. */
+  const holdsOpenRow = (bucket: string) => wide && !!guideRow && bucketOfRow(guideRow) === bucket
+
+  const sections = REVIEW_BUCKET_ORDER.map((bucket) => {
+    const copy = REVIEW_BUCKET_COPY[bucket]
+    const items = inOrder.filter((r) => bucketOfRow(r) === bucket)
+    if (!items.length && !copy.empty) return null
+    const shown = holdsOpenRow(bucket)
+    return (
+      <div key={bucket}>
+        <div className="mt-3.5 mb-2">
+          <div className="flex items-center gap-2.5 text-[0.9375rem] font-extrabold tracking-[-0.015em]">
+            {copy.title}
+            {/* HH-85: setup opens on demand. "Already set up" is the honest
+                default for an appliance owned for months, and six open install
+                rows pushed the real upkeep off the screen. The rows still save
+                either way; they file onto the item page, never the schedule.
+                HH-101: the section ARRIVES hidden, so the button offers SHOW. */}
+            {bucket === "setup" && !shown && (
+              <button type="button" onClick={() => setSetupOpen((v) => !v)} aria-expanded={setupOpen}
+                className="hit-44 rounded-full border border-border px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+                {setupOpen ? "Already set up? Hide them" : `Show ${items.length} setup step${items.length === 1 ? "" : "s"}`}
+              </button>
+            )}
+            {/* D4: the same door for Cleaning and Usage, on a fresh read that
+                has upkeep to decide. Their sub-lines already say where they
+                live, so the closed state adds no sentence of its own. */}
+            {tucks(bucket) && !shown && (
+              <button type="button" aria-expanded={tuckOpen(bucket)}
+                onClick={() => (bucket === "cleaning" ? setCleaningOpen : setUsageOpen)((v) => !v)}
+                className="hit-44 rounded-full border border-border px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+                {tuckOpen(bucket)
+                  ? "Hide them"
+                  : bucket === "cleaning"
+                    ? `Show ${items.length} cleaning job${items.length === 1 ? "" : "s"}`
+                    : `Show ${items.length} tip${items.length === 1 ? "" : "s"}`}
+              </button>
+            )}
+            <span className="ml-auto text-[0.78125rem] font-mono font-bold text-muted-foreground tabular-nums">{items.length}</span>
+          </div>
+          <div className="mt-0.5 text-[0.75rem] text-muted-foreground">{copy.sub}</div>
+        </div>
+        {bucket === "setup" && !setupOpen && !shown ? (
+          <div className="pb-1 text-[0.75rem] text-muted-foreground">
+            Tucked away — they&rsquo;ll be on the item page if you ever need them.
+          </div>
+        ) : tucks(bucket) && !tuckOpen(bucket) && !shown
+          ? null
+          : items.map((r) => (!wide && expandedId === r.id ? <div key={r.id}>{expandedCard(r)}</div> : collapsedRow(r)))}
+        {/* D4: the level is named where it acted, with the way to change it. A
+            line under the section, never inside a row: a link in a row was the
+            mis-tap that left the review (owner, in the review of PR 228). */}
+        {bucket === "maintenance" && taskLevel && items.length > 0 && (
+          <div className="pt-0.5 pb-1 text-[0.75rem] text-muted-foreground">
+            Task level: <b className="font-bold text-foreground">{TASK_LEVEL_COPY[taskLevel].label}</b>
+            {onChangeTaskLevel && (
+              <>
+                {" \u00b7 "}
+                <button type="button" onClick={onChangeTaskLevel}
+                  className="hit-44 font-bold" style={{ color: "var(--hh-teal)" }}>
+                  Change
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  })
+
+  const body = (
+    <div ref={scrollRef} className={cn("flex-1 overflow-y-auto overscroll-contain py-3", (!inline || wide) && "min-h-0 px-4")}>
+      {/* Before anything else, because it changes what the whole review means: a
+          tester downloaded only the cover page, we accepted it in silence, and
+          the generic tasks we produced were indistinguishable from
+          manual-derived ones. Only when we actually counted the pages. */}
+      {isThinManual(previewData.pdfPages) && (
+        <div className="mb-3 rounded-xl border px-3.5 py-3 text-[0.78125rem]"
+          style={{ borderColor: "var(--hh-clay)", background: "var(--hh-clay-soft)", color: "var(--hh-clay)" }}>
+          {thinManualWarning(previewData.pdfPages!)}
+        </div>
+      )}
+      {top}
+      {guideRow && !wide ? expandedCard(guideRow, { guided: true }) : (
+        <>
+          {sections}
+          <TaskReviewFeedback edits={edits} onSubmit={(p) => onFeedback?.(p)} onRescan={onRescan} />
+        </>
+      )}
+      {saveError && <p role="alert" className="text-sm text-destructive mt-3">{saveError}</p>}
+      {seasonless.length > 0 && (
+        <p role="status" className="mt-3 text-[0.78125rem] font-semibold" style={{ color: "var(--hh-sub)" }}>
+          Pick a season for “{seasonless[0].title}” to save.
+        </p>
+      )}
+    </div>
+  )
+
+  const footer = (
+    <div className={cn("flex min-h-[69px] items-center gap-2.5 border-t py-3", inline && !wide ? "" : "px-4", !wide && "pb-5")}>
+      {/* HH-83: mid-walk there is NO finish button. One sat under card 1 of 11
+          and read as the walk's own next step. "Whole list" above is the way
+          out, with every decision kept and nothing saved; Save comes back with
+          it. */}
+      {guideRow ? (
+        <p className="flex-1 text-center text-[0.78125rem] text-muted-foreground">
+          {walk?.at ?? 0} of {rows.length} decided. Nothing is saved until the end.
+        </p>
+      ) : (
+        // HH-134: for a fresh parse this button is the ONLY thing that writes
+        // these rows, so it never disappears, and it never claims they are
+        // already saved. "Done" only when Save has nothing left to do.
+        <Button className="flex-1 font-bold" disabled={saving || seasonless.length > 0} onClick={() => { void handleSave() }}>
+          {saving && <Loader2Icon className="size-4 mr-2 animate-spin" />}
+          {alreadySaved && edits.total === 0 && !movesDates
+            ? "Done"
+            : alreadySaved
+              ? "Save changes"
+              // "Save all 1" reads like a bug. One thing gets a sentence.
+              : counts.total === 1
+                ? "Save it"
+                : `Save all ${counts.total}`}
+        </Button>
+      )}
+    </div>
+  )
+
+  if (!wide) {
+    return inline
+      ? <section className="flex flex-col gap-0">{header}{body}{footer}</section>
+      : (
+        <Sheet open={open} onOpenChange={onOpenChange}>
+          <SheetContent side="bottom" className="h-[92dvh] flex flex-col p-0 gap-0">
+            <SheetHeader className="gap-0 p-0">{header}</SheetHeader>
+            {body}
+            {footer}
+          </SheetContent>
+        </Sheet>
+      )
+  }
+
+  const panels = (
+    <div className={cn("mx-auto grid w-full max-w-[1000px] grid-cols-2 gap-6", inline ? "h-[calc(100dvh-var(--review-top,10rem))] min-h-[26rem]" : "h-full px-6 py-8")}>
+      <section aria-label="Tasks" className="flex min-h-0 max-h-full flex-col self-start overflow-hidden rounded-[22px] border bg-background">
+        {header}
+        {body}
+        {footer}
+      </section>
+      <section aria-label="The open task" className="flex min-h-0 max-h-full flex-col">
+        {openRow
+          ? expandedCard(openRow, { guided: !!guideRow })
+          : (
+            <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+              <ItemPicture item={careItem ?? { display_name: itemName }} size={72} />
+              <p className="text-[0.9375rem] text-muted-foreground">Tap a task and it opens here.</p>
+            </div>
+          )}
+      </section>
+    </div>
+  )
+  if (inline) return panels
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="h-[92dvh] flex flex-col p-0 gap-0">
-        {children}
-      </SheetContent>
+      <PageContent>{panels}</PageContent>
     </Sheet>
   )
 }
 
-/** The in-flow version: a section of the item's own page. No overlay, no close
- *  button, no dismissal — it is simply what the page says next. */
-function InlineFrame({ children }: { children: React.ReactNode }) {
-  return <section className="flex flex-col gap-0">{children}</section>
-}
-
-function InlineHeader({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <header className={cn("flex flex-col gap-1.5", className)}>{children}</header>
+/**
+ * On a wide screen the review is two panels on the page, under the top bar, not
+ * a full-width drawer. The top bar is part of the page and scrolls with it, so
+ * where it ends is measured once as the review opens.
+ */
+function PageContent({ children }: { children: React.ReactNode }) {
+  const [top] = useState(() =>
+    Math.max(0, document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0))
+  return (
+    <SheetContent side="bottom" showCloseButton={false} overlayClassName="bg-transparent"
+      className="h-auto border-0 p-0 shadow-none" style={{ top }}>
+      {children}
+    </SheetContent>
+  )
 }
 
 function InlineTitle({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -1349,44 +1180,3 @@ function PriorityDot({ tier }: { tier: PriorityTier }) {
     : "size-[10px] border-2 border-[var(--hh-slate)]"
   return <span className={`inline-block rounded-full shrink-0 ${cls}`} aria-label={tier} />
 }
-
-function LastDoneControl({ row, patch }: { row: ReviewRow; patch: (id: string, next: Partial<ReviewRow>) => void }) {
-  // The person's day: from the UTC date, "I've been doing this already" at
-  // 7 pm Pacific defaulted to — and allowed — tomorrow as the last-done date.
-  const today = localToday()
-  const open = row.lastDoneOn !== null
-  return (
-    // HH-99: this was a bare checkbox and a naked date input — the one control
-    // on the sheet wearing none of its clothes. It now speaks the sheet's own
-    // language: a pressable chip like the cadence chips above it, and the date
-    // in a bordered pill at the sheet's text size.
-    <div className="mt-2.5">
-      <button
-        type="button"
-        aria-pressed={open}
-        onClick={() => patch(row.id, { lastDoneOn: open ? null : today })}
-        className={`hit-44 rounded-full border px-2.5 py-1.5 text-[0.75rem] font-semibold ${
-          open ? "border-[var(--hh-teal-fill)] bg-[var(--hh-teal-fill)] text-primary-foreground" : "border-border bg-background text-muted-foreground"}`}
-      >
-        {open && <CheckIcon className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />}I&rsquo;ve been doing this already
-      </button>
-      {open && (
-        <div className="mt-2 flex items-center gap-2">
-          <label htmlFor={`lastdone-${row.id}`} className="text-[0.75rem] text-muted-foreground">Last done</label>
-          <input
-            id={`lastdone-${row.id}`}
-            type="date"
-            value={row.lastDoneOn ?? today}
-            // Bounds match shared/care/lastDone exactly, so the picker cannot
-            // offer a value the server would silently drop.
-            min={earliestLastDone(today)}
-            max={today}
-            onChange={(e) => patch(row.id, { lastDoneOn: e.target.value || today })}
-            className="rounded-full border border-border bg-background px-3 py-1.5 text-[0.78125rem] font-semibold"
-          />
-        </div>
-      )}
-    </div>
-  )
-}
-

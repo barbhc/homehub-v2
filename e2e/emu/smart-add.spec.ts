@@ -53,7 +53,7 @@ const EMPTY_FIELDS = {
 async function sayWhatItIs(page: Page, kind = "Air purifier") {
   await page.getByPlaceholder("Something else? Type it here").fill(kind)
   await page.getByRole("button", { name: "Next" }).click()
-  await expect(page.getByRole("heading", { name: "Its brand and model" })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole("heading", { name: "Brand and model" })).toBeVisible({ timeout: 15_000 })
 }
 
 async function typeBrandAndModel(page: Page, brand: string, model: string, kind?: string) {

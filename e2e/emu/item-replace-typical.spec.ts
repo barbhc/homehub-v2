@@ -113,19 +113,19 @@ function describeAt(label: string, opts: { viewport: { width: number; height: nu
       await expect(page.getByRole("heading", { name, exact: true })).toBeVisible({ timeout: 20_000 })
       await page.getByTestId("handoff-card").getByRole("button", { name: "Review 3 upkeep tasks" }).click()
       const sheet = page.getByRole("dialog")
-      await expect(sheet.getByText("3 things from the manual")).toBeVisible()
+      await expect(sheet.getByText(/^3 things from the manual\./)).toBeVisible()
 
       // Exactly one row asks, and it is the filter row.
       const ask = sheet.getByTestId("typical-replace")
       await expect(ask).toHaveCount(1)
       const row = ask.locator("xpath=..")
       await expect(row.getByRole("button", { name: /^Clean the filter/ })).toBeVisible()
-      // D11: wording-only match → Keep Both, and the line asks rather than tells.
-      await expect(ask).toContainText("Same as your typical task “Clean the dishwasher filter”?")
+      // The same title said more plainly → Replace (approved 2026-12-28).
+      await expect(ask).toContainText("Replaces your typical task “Clean the dishwasher filter”")
       const replace = ask.getByRole("radio", { name: "Replace" })
       const keep = ask.getByRole("radio", { name: "Keep Both" })
-      await expect(keep).toHaveAttribute("aria-checked", "true")
-      await expect(replace).toHaveAttribute("aria-checked", "false")
+      await expect(replace).toHaveAttribute("aria-checked", "true")
+      await expect(keep).toHaveAttribute("aria-checked", "false")
       // No promise the build does not keep (D2), and no tinted panel: the
       // question sits on the row's own surface.
       await expect(sheet.getByText(/last done date carries over/i)).toHaveCount(0)
@@ -135,15 +135,16 @@ function describeAt(label: string, opts: { viewport: { width: number; height: nu
       for (const r of [replace, keep]) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       await page.screenshot({ path: `${SHOTS}/replace-default-${suffix}.png`, animations: "disabled" })
 
-      await replace.click()
-      await expect(replace).toHaveAttribute("aria-checked", "true")
-      await expect(ask).toContainText("Replaces your typical task “Clean the dishwasher filter”")
-      await page.screenshot({ path: `${SHOTS}/replace-chosen-${suffix}.png`, animations: "disabled" })
+      // Keep Both is one tap away, and the line then asks rather than tells.
+      await keep.click()
+      await expect(keep).toHaveAttribute("aria-checked", "true")
+      await expect(ask).toContainText("Same as your typical task “Clean the dishwasher filter”?")
+      await page.screenshot({ path: `${SHOTS}/keep-both-chosen-${suffix}.png`, animations: "disabled" })
 
       await sheet.getByRole("button", { name: "Save all 3" }).click()
       await expect.poll(() => sent.length).toBe(1)
       expect(sent[0].typicalChoices).toEqual([
-        { title: "Clean the filter", templateId: `${TYPICAL_ID}-${itemId}`, choice: "replace" },
+        { title: "Clean the filter", templateId: `${TYPICAL_ID}-${itemId}`, choice: "keep_both" },
       ])
       expect((sent[0].tasks as { title: string }[]).map((t) => t.title).sort()).toEqual(
         ["Clean the filter", "Run a cleaning cycle", "Wipe the door gasket"],

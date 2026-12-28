@@ -1,5 +1,5 @@
 /**
- * "What's its exact model?" — brand and model for an item that already exists
+ * "Brand and model" — for an item that already exists
  * (docs/add-item-flow.md, "Brand and model for an existing item").
  *
  * Sonia (usability test, 2026-12-14) tapped Dishwasher on Home, added its
@@ -12,7 +12,9 @@
  */
 import { useEffect, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
-import { PageContainer, PageHeader, LoadErrorState } from "@/components/layout"
+import { PageContainer, SplitPage, LoadErrorState } from "@/components/layout"
+import { PicturePanel } from "@/components/ItemPicture"
+import { kindOf } from "../../shared/care/library"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
 import { DEFAULT_IDENTIFY_DATA } from "@/components/smart-add/identifyData"
 import { identifyFromItem } from "@/lib/itemModel"
@@ -67,29 +69,34 @@ export default function ItemModelPage() {
   const name = loaded?.item.display_name ?? ""
   return (
     <PageContainer>
-      {loaded && (
-        <div className="-mb-2 text-[0.8125rem] font-semibold" style={{ color: "var(--hh-sub)" }} data-testid="item-model-eyebrow">
-          {[name, loaded.roomName].filter(Boolean).join(" · ")}
-        </div>
-      )}
-      <PageHeader title="What's its exact model?" subtitle="Homehub uses it to find the manual and this model's care." />
-      {loadError ? (
-        <LoadErrorState title="Couldn't load this item" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-      ) : loaded ? (
-        <IdentifyStep
-          mode="appliance"
-          data={data}
-          onModeChange={() => {}}
-          onDataChange={setData}
-          onConfirm={() => void save(true)}
-          onSaveWithoutManual={() => void save(false)}
-          isCreating={saving}
-          error={error}
-          onRetry={() => setError(null)}
-          onLabelPhoto={setLabelPhoto}
-          existingItemName={name}
-        />
-      ) : null}
+      <SplitPage
+        eyebrow={loaded && (
+          <div className="text-[0.8125rem] font-semibold" style={{ color: "var(--hh-sub)" }} data-testid="item-model-eyebrow">
+            {[name, loaded.roomName].filter(Boolean).join(" · ")}
+          </div>
+        )}
+        title="Brand and model"
+        subtitle="Homehub uses them to find its manual."
+        picture={loaded && <PicturePanel kinds={[kindOf(loaded.item) ?? "other"]} />}
+      >
+        {loadError ? (
+          <LoadErrorState title="Couldn't load this item" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : loaded ? (
+          <IdentifyStep
+            mode="appliance"
+            data={data}
+            onModeChange={() => {}}
+            onDataChange={setData}
+            onConfirm={() => void save(true)}
+            onSaveWithoutManual={() => void save(false)}
+            isCreating={saving}
+            error={error}
+            onRetry={() => setError(null)}
+            onLabelPhoto={setLabelPhoto}
+            existingItemName={name}
+          />
+        ) : null}
+      </SplitPage>
     </PageContainer>
   )
 }

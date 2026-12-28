@@ -23,6 +23,7 @@
  * mocked at the module boundary, so the page (at either width), CareBlock,
  * ManualSection and the review render as they do in the app.
  */
+import { openSaving } from "@/test/reviewHelpers"
 import { createElement as h, Fragment, type ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -333,12 +334,12 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     expect(onDataChange).toHaveBeenLastCalledWith(expect.objectContaining({ kindTyped: "Air purifier", itemCategory: null, subType: null }))
   })
 
-  it("item 9 · Screen 2b: 'Its brand and model' offers Scan the label and Type it as equals; Type it opens the two fields", () => {
+  it("item 9 · Screen 2b: 'Brand and model' offers Scan the label and Type it as equals; Type it opens the two fields", () => {
     render(withSwr(h(IdentifyStep, {
       mode: "appliance", data: { ...DEFAULT_IDENTIFY_DATA, itemCategory: "major_appliance", subType: "oven-range" },
       onModeChange: () => {}, onDataChange: () => {}, onConfirm: () => {}, onSaveWithoutManual: () => {}, isCreating: false, error: null,
     })))
-    expect(screen.getByRole("heading", { name: "Its brand and model" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Brand and model" })).toBeInTheDocument()
     expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Oven or range")
     expect(screen.getByRole("button", { name: /Scan the label/ })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "No model number? Save it without one" })).toBeInTheDocument()
@@ -634,6 +635,7 @@ describe("The review — the one decision (AIF, round 18)", () => {
     expect(screen.queryByText(/no maintenance/i)).toBeNull()
     // The summary states the Tasks channel in the Tasks page's own words
     // (HH-144, HH-161 S3b.2): item cleaning never goes there.
+    openSaving()
     expect(screen.getByText("Nothing here goes into Tasks.")).toBeInTheDocument()
   })
 
@@ -671,6 +673,7 @@ describe("The review — the one decision (AIF, round 18)", () => {
       ]),
       onSave: async () => null, saving: false,
     }))
+    openSaving()
     expect(screen.queryByText(/will show up in Tasks/)).toBeNull()
     expect(screen.getByText("Nothing here goes into Tasks.")).toBeInTheDocument()
     cleaningOnly.unmount()
@@ -686,6 +689,7 @@ describe("The review — the one decision (AIF, round 18)", () => {
       ]),
       onSave: async () => null, saving: false,
     }))
+    openSaving()
     expect(screen.getByText("2 will show up in Tasks")).toBeInTheDocument()
   })
 
@@ -700,6 +704,7 @@ describe("The review — the one decision (AIF, round 18)", () => {
       onSave: async () => null, saving: false,
     }))))
     expect(document.querySelectorAll("svg.lucide-bell-ring")).toHaveLength(0)
+    openSaving()
     expect(screen.getByText("None will notify you. Notifications are off on this phone.")).toBeInTheDocument()
     // The collapsed row says "Reminders off" as a status; the way to fix it is
     // in the opened row, never a link inside the row's own button (owner, #228).

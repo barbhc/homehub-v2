@@ -121,9 +121,15 @@ stored a photo: a phone had NO editor for an existing item's brand or model
 (only the desktop Edit dialog had one).
 
 - `ItemModelPage` is IdentifyStep's appliance lane with `existingItemName`:
-  eyebrow "Dishwasher · Kitchen", title "What's its exact model?", brand, model,
-  Scan the label, "If you can't scan the label" (Choose a photo only). No "What
-  is it?" chips (the kind is known), no Back, no "I don't have a model number".
+  eyebrow "Dishwasher · Kitchen", title **"Brand and model"**, then the same two
+  cards as a new item, **Scan the label** and **Type it**, with the label hint
+  and "Have a photo of it?" under them. **No fields and no Save until one is
+  picked** (Barb, 2026-12-27: the page "was updated to scan a label or type in
+  the details"; approved to build 2026-12-28). No "What is it?" chips (the kind
+  is known), no Back, no "Save it without one": the item already exists.
+- Its title, and every title in this set of pages, is one style (`PageTitle`).
+  On a wide screen a title never stands alone on its side: the item's picture
+  sits under it (`SplitPage`, `ItemPicture`). — Barb, 2026-12-28
 - It WRITES TO THAT ITEM and never creates one (`retiredDesigns.test.ts` still
   pins the two creators). Save writes brand, model and serial (`modelWrite`) and
   returns to `/items/:id`; **Save and find the manual** returns to
@@ -140,7 +146,7 @@ stored a photo: a phone had NO editor for an existing item's brand or model
 
 ## Screen 2 — Identify it (appliance lane)
 
-**Two screens: "What is it?", then "Its brand and model"** (item 9; Sonia,
+**Two screens: "What is it?", then "Brand and model"** (item 9; Sonia,
 2026-12-14; Barb, 2026-12-25: "the first thing should be what is it? And then
 you can show scan the label or type it for brand and model"). Final mock:
 project files `what-is-it-first/final-*.png`, with `requirements.md`.
@@ -166,13 +172,15 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   this visit made does not count, so Back and Change still offer its kind. A
   failed read of the home's items shows every chip. Home's "What's in your
   home?" chips follow the same rule (`appliancesToOffer`).
-- **Screen 2b, "Its brand and model"** ("They find its manual and the maker's
-  schedule."). The kind as a pill with **Change** (back to 2a; so is Back). Two
+- **Screen 2b, "Brand and model"** ("Homehub uses them to find its manual.";
+  until 2026-12-28 "Its brand and model"). The kind as a pill with **Change** (back to 2a; so is Back). Two
   equal cards side by side: **Scan the label** ("We'll read the brand and
   model") and **Type it** ("Brand and model, by hand"). Type it opens the Brand
   and Model fields; a scan opens them filled, under one "From your label"
-  header row. Before either: "The label is usually inside the door or around the
-  back." with **"Have a photo of it?"** (the photo library, which used to live
+  header row, and the two cards shrink to one short row above them. Before
+  either, one line says where the label is **for this kind of appliance**
+  (`src/lib/labelHints.ts`; a kind it doesn't know gets the general line) with
+  **"Have a photo of it?"** (the photo library, which used to live
   in the "If you can't scan the label" disclosure), and **"No model number?
   Save it without one"**, which saves the item with only its kind and ends at
   its page (it replaces "If you can't scan the label → I don't have a model
@@ -183,8 +191,8 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   (`mapOcrCategoryToTyped`). A scan never changes the kind she gave, chip or
   words.
 - `?lane=appliance&kind=` (Home's Add My Exact Models) arrives on 2b, the kind
-  already said. The existing-item screen (`/items/:id/model`) never shows 2a;
-  its layout is unchanged.
+  already said. The existing-item screen (`/items/:id/model`) never shows 2a and
+  shares 2b's two cards.
 - The item page never offers "Other" as a name (`lateNameSuggestion`).
 - A disabled button **says why**: once something is typed and the button still
   cannot go, one line under it names what is missing ("Add the model to
@@ -194,8 +202,8 @@ item 8's kind suggestion. The kind is now **required** in this lane.
 - Both routes are named before either is used, and scanning is a
   **first-class choice**, never buried under "Can't find the model?", which
   framed the camera as what you do after failing. — HH-123. Since item 9 the
-  two are equal cards on 2b; the "or" rule and subtitle remain only on the
-  existing-item screen.
+  two are equal cards on 2b, and since 2026-12-28 on the existing-item screen
+  too, so there is one layout.
 - A label photo **overwrites** brand and model, and the two move **as a pair**.
   Taking one field from the photo and one from memory manufactures a product
   that does not exist. — HH-139
@@ -212,32 +220,17 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   never *nameplate* — that is what an installer calls it. It names *the brand
   and model*, the two fields on screen, never *both fields*, which describes our
   form rather than their appliance. — owner, 2026-08-27
-- **The scan asks for the model number, not the whole label.** The control says
-  "Find the model number · We'll do the typing", and the recovery tips (shown
-  after a read comes back empty) lead with "Get closer — the model number should
-  be big and sharp". The older "the label should fill most of the frame" was
-  untrue and worked against itself: it makes people step back, and the read only
-  ever needed the model number legible. — owner, 2026-08-27. (The control said
-  "Point at the model number" until its lines went to `text-sm` that day and it
-  stopped fitting — `e2e/emu/scan-fit.spec.ts`; this line was not amended then.)
-- The camera keeps its **tile on the left**, and the copy is sized to fit beside
-  it. The text column there is about **165px on a 375pt phone** — small enough
-  that a sentence of ordinary length wraps. `e2e/emu/scan-fit.spec.ts` measures
-  the real control at 375/390/430 and fails if either line wraps; do not judge
-  this from a mockup, whose phone fits materially more characters per line than
-  the device does. — owner, 2026-08-27
-- (Existing-item screen only since item 9.) Rarer routes stay folded under **"If you can't scan the label"**, and that
-  disclosure holds ONLY the two real alternatives — choose an existing photo,
-  or no model number at all. SUPERSEDES "More ways to identify it", which named
-  a promise it did not keep: the owner opened it expecting more input methods
-  and found a tips paragraph. The tips are retired; what mattered in them is
-  said on the scan card and under the model field, before the camera opens
-  rather than behind it. — HH-123, owner 2026-08-27
-- **The scan card's two lines are `text-sm`, not `text-xs`.** They carry the
-  whole instruction, and at hint size they read as fine print under a heading
-  three steps larger. The text column beside the icon is ~165px on a 375pt
-  phone, so copy must fit one line each at 14px — `e2e/emu/scan-fit.spec.ts`
-  fails the build if it does not. — owner, 2026-08-27
+- **The scan needs the model number, not the whole label.** The recovery tips
+  (shown after a read comes back empty) lead with "Get closer — the model number
+  should be big and sharp". The older "the label should fill most of the frame"
+  was untrue: it makes people step back, and the read only ever needed the model
+  number legible. — owner, 2026-08-27
+- The two cards are equal, fill their row, and hold their names on one line at
+  375/390/430 and on a desktop. `e2e/emu/scan-fit.spec.ts` measures the real
+  page; do not judge this from a mockup, whose phone fits more characters per
+  line than the device does. — owner, 2026-08-27; two cards since 2026-12-28
+- **A route card's explanation is `text-sm`, not `text-xs`.** It carries the
+  instruction, and at hint size it read as fine print. — owner, 2026-08-27
 - **The lookup does not run on this screen.** No debounced search, no "We found
   this item" card, no spec chips — the screen the user types on never changes
   under them. The lookup fires once, after the item is created, and everything
@@ -687,6 +680,29 @@ desktop (`DesktopItemDetail`) is unchanged.
 
 ## The review — the one decision
 
+### How the review is laid out (Barb, 2026-12-27 and 28)
+
+Mock: https://claude.ai/artifact/NQQCNZ6zFXqogHdytdAaE5; its must-be-true list
+is `requirements.md` in the project files (`home-entry-points/final/`). The
+rules further down still hold; these say how the page carries them.
+
+- **What saving does is one closed line.** "Nothing is saved yet" with "What
+  saving does" beside it, closed every time it opens. Opened, it holds the
+  two-channel summary below, word for word. The green box "always bothered me
+  because it's very text heavy and sits above the actual tasks". Stored tasks
+  read "Nothing changes until you save".
+- **"Tap any to change it" is under the title**, with the count of things from
+  the manual.
+- **Whole list | One by one is a switch** above the list, and switching keeps
+  the place. One by one saves nothing until the end.
+- **How often is three choices**: On a schedule, After each use, When needed.
+  On a schedule has Repeats (one menu: Weekly, Monthly, Every 3 months, Every 6
+  months, Yearly, Seasonal, Custom), Last done and Remind me. The other two say
+  "Stays on the Washer page. No date, no reminder." There is no preview of how
+  it will look after saving; Barb cut it ("this animation isn't useful").
+- **On a wide screen the list stays on the left and the open task is on the
+  right**, under the app's own top bar. One dialog, never two.
+
 **Round 18 rewrote this section.** The review is now ONE screen grouped by what
 a task IS, not how much it matters. Owner: *"categorizing essential recommended
 and optional is less helpful than categorizing maintenance, cleaning, usage and
@@ -792,10 +808,12 @@ setup."*
   item already has a typical task she added from the care library and the
   manual's review lists the same job, that row says so inside itself, on the
   row's own surface, over a Replace / Keep Both choice: "Replaces your typical
-  task “…”" or "Same as your typical task “…”?". The default is Replace only
-  when the row's own words name the same kind of job (the library's archetype
-  rules, without their similarity fallback); a match on wording alone
-  defaults to Keep Both, because "Replace water inlet hoses" scores 0.67
+  task “…”" or "Same as your typical task “…”?". The default is Replace when
+  the row's own words name the same kind of job (the library's archetype
+  rules, without their similarity fallback), or when every word of the
+  manual's title is already in the typical one ("Clean the filter" and "Clean
+  the dishwasher filter"; Barb, 2026-12-28, `defaultChoiceFor`). Any other
+  match on wording alone defaults to Keep Both, because "Replace water inlet hoses" scores 0.67
   against "Replace the water filter" (D11). The answer goes to
   `commitManualDraft` with Save (`typicalChoices`) and is applied in the SAME
   commit: Replace creates the manual's task and retires the typical one
@@ -922,12 +940,24 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
 
+### Superseded by the first-run rework (Barb, 2026-12-27 and 28)
+
+| Rule | Why it no longer applies |
+|---|---|
+| The existing-item model page shows its fields first, a full-width scan control under an "or" rule, and "If you can't scan the label" | Barb asked for the same choice a new item has. The disclosure's one live route, choosing a photo, is "Have a photo of it?". |
+| "What's its exact model?" and "Its brand and model" as titles | "Simplify this header": it is "Brand and model" everywhere. |
+| "The label is usually inside the door or around the back." for every appliance | It was wrong for most of them. The line names the place for the kind (Sonia's label question, 2026-12-14). |
+| The review's green box sits open above the tasks, with a shorter version on a first review | Too much text above the thing to decide. One closed line, the same every time, so no first-review version is kept. |
+| "Go through them one by one" as a bar with "or tap any task to change it" | Read as floating. It is a switch, and the hint is under the title. |
+| Cadence chips with "I've been doing this already" | Three choices, then Repeats, Last done and Remind me. "Last done" holds the same date. |
+| D11: a match on wording alone always defaults to Keep Both | It left "Clean the filter" beside "Clean the dishwasher filter". It still defaults to Keep Both unless one title contains the other. |
+
 ### Superseded by item 9, "What is it?" first (Barb, 2026-12-25)
 
 | Rule | Why it no longer applies |
 |---|---|
 | HH-110 (amended 2026-11-20): two fields, then an optional "What is it?" under the model field, with a "Something else" chip | Sonia couldn't tell what the scan was for, and the kind was easy to skip. "What is it?" is its own first screen, required, with a type-in field instead of the chip. |
-| HH-123: typing first, the scan under an "or" rule, and a subtitle naming both | The two routes are equal cards on "Its brand and model". |
+| HH-123: typing first, the scan under an "or" rule, and a subtitle naming both | The two routes are equal cards on "Brand and model". |
 | Item 8 (2026-12-23): after a scan, one lookup suggests the kind ("Looks like an oven or range…") | The kind is given before the scan, so there is nothing to suggest. |
 | Item 8's after-scan box: photo, "We read your label", Retake, From library, "Use this shot as the item's photo", and a "From your label" mark under each field | Barb, 2026-12-26: "crowded and overwhelming". One header row (layout C) says it, with Retake. |
 | "If you can't scan the label → I don't have a model number" on a new appliance | "No model number? Save it without one" saves the item with its kind; the photo library is "Have a photo of it?". |

@@ -27,7 +27,7 @@ function Step({ mode, data }: { mode: IdentifyMode; data: IdentifyData }) {
   )
 }
 
-/** Item 9: the kind comes first, so these start on "Its brand and model". */
+/** Item 9: the kind comes first, so these start on "Brand and model". */
 const KIND = { itemCategory: "major_appliance", subType: "washing-machine" } as const
 const cta = () => screen.getByRole("button", { name: "Add the manual" })
 

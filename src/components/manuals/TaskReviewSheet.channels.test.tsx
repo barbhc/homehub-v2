@@ -17,12 +17,12 @@
  * collapsed row says only "Reminders off" — "Turn on in Settings" is in the
  * opened row, beside the reminder switch.
  */
+import { openSaving } from "@/test/reviewHelpers"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { TaskReviewSheet } from "./TaskReviewSheet"
 import type { PreviewResult, PreviewTask } from "@/modules/knowledge/types/previewTypes"
-import { markFirstReviewSeen } from "@/lib/firstReview"
 
 const t = (
   title: string, care_type: PreviewTask["care_type"], schedule_type: PreviewTask["schedule_type"],
@@ -102,6 +102,7 @@ const openTucked = () =>
 function sheet(data: PreviewResult, notificationsBlocked: boolean, onSave = vi.fn().mockResolvedValue(null)) {
   const r = render(<Screen data={data} notificationsBlocked={notificationsBlocked} onSave={onSave} />)
   openTucked()
+  openSaving()
   /** The same review, same state — only the phone's permission changes. */
   const permission = (blocked: boolean) => r.rerender(<Screen data={data} notificationsBlocked={blocked} onSave={onSave} />)
   return { ...r, onSave, permission }
@@ -117,9 +118,6 @@ const sections = () =>
 
 beforeEach(() => {
   localStorage.clear()
-  // The steady-state screen, as the mock draws it; the first-run lines are
-  // checked on their own below.
-  markFirstReviewSeen()
 })
 
 describe("S4 — a count that matches Tasks", () => {
@@ -162,7 +160,7 @@ describe("S4 — a count that matches Tasks", () => {
   it("S4.4 — opened, a cadenced cleaning row offers no reminder switch, and says why", () => {
     sheet(BOSCH, false)
     fireEvent.click(row("Clean the tub and door edges"))
-    expect(screen.queryByRole("checkbox", { name: /Remind me when it/ })).toBeNull()
+    expect(screen.queryByRole("switch", { name: /Remind me when it/ })).toBeNull()
     expect(screen.getByText(/Cleaning lives on the item page — it never notifies you\./)).toBeInTheDocument()
   })
 
@@ -179,23 +177,21 @@ describe("S3b — the no-maintenance review", () => {
     expect(document.body.textContent).not.toMatch(/no maintenance/i)
   })
 
-  it("S3b.2 — 'Nothing here goes into Tasks.' and 'Nothing is saved until you press Save.', with no notify line", () => {
+  it("S3b.2 — 'Nothing here goes into Tasks.' and 'Nothing is saved yet', with no notify line", () => {
     sheet(SHARP, false)
     expect(screen.getByText("Nothing here goes into Tasks.")).toBeInTheDocument()
-    expect(screen.getByText("Nothing is saved until you press Save.")).toBeInTheDocument()
+    expect(screen.getByText("Nothing is saved yet")).toBeInTheDocument()
     expect(screen.queryByText(/notify you|notify your phone/)).toBeNull()
   })
 
-  it("S3b.2 — on a person's FIRST review too: no second sentence saying where cleaning lives (not rendered)", () => {
-    localStorage.clear()
+  it("S3b.2 — no second sentence saying where cleaning lives (not rendered)", () => {
     sheet(SHARP, false)
     expect(screen.getByText("Nothing here goes into Tasks.")).toBeInTheDocument()
-    expect(screen.getByText("Nothing is saved until you press Save.")).toBeInTheDocument()
+    expect(screen.getByText("Nothing is saved yet")).toBeInTheDocument()
     expect(screen.queryByText("Cleaning, usage and setup stay on the item page.")).toBeNull()
   })
 
-  it("…while beside a count of what DOES go into Tasks, a first review still says where the rest lives", () => {
-    localStorage.clear()
+  it("…while beside a count of what DOES go into Tasks, it says where the rest lives", () => {
     sheet(BOSCH, false)
     expect(screen.getByText("6 will show up in Tasks")).toBeInTheDocument()
     expect(screen.getByText("Cleaning, usage and setup stay on the item page.")).toBeInTheDocument()
@@ -203,13 +199,6 @@ describe("S3b — the no-maintenance review", () => {
 
   it("S3b.3 — zero bells: no bell icon of any kind on the screen", () => {
     sheet(SHARP, false)
-    expect(anyBell()).toHaveLength(0)
-  })
-
-  it("S3b.3 — …on a person's FIRST review too, where the explainer lines show", () => {
-    localStorage.clear()
-    sheet(SHARP, false)
-    expect(screen.getByText("What saving these does")).toBeInTheDocument()
     expect(anyBell()).toHaveLength(0)
   })
 
@@ -261,16 +250,16 @@ describe("S5 — notifications refused on this phone", () => {
     sheet(BOSCH, true)
     fireEvent.click(within(row("Check the door seal")).getByText("Reminders off"))
     expect(screen.getByTestId("where").textContent).toBe("/items/i1")
-    expect(screen.getByRole("checkbox", { name: /Remind me when it/ })).toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: /Remind me when it/ })).toBeInTheDocument()
   })
 
   it("S5.2 — opened, 'Turn on in Settings' sits beside the reminder switch and opens the app's Notifications section", () => {
     sheet(BOSCH, true)
     fireEvent.click(row("Check the door seal"))
-    const toggle = screen.getByRole("checkbox", { name: /Remind me when it/ })
+    const toggle = screen.getByRole("switch", { name: /Remind me when it/ })
     const link = screen.getByRole("link", { name: "Turn on in Settings" })
     // Beside the switch: in the same reminder block.
-    expect(toggle.closest("div")!.contains(link)).toBe(true)
+    expect(toggle.closest("div")!.parentElement!.contains(link)).toBe(true)
     expect(link.closest("div")!.textContent).toContain("Reminders off — Turn on in Settings")
     fireEvent.click(link)
     expect(screen.getByTestId("where").textContent).toBe("/settings/notifications")
@@ -288,7 +277,7 @@ describe("S5 — notifications refused on this phone", () => {
     // A choice made while refused: turn a Recommended row's reminder ON. The
     // switch is still there — it records the choice — but no bell is drawn.
     fireEvent.click(row("Clean the filter"))
-    fireEvent.click(screen.getByRole("checkbox", { name: /Remind me when it/ }))
+    fireEvent.click(screen.getByRole("switch", { name: /Remind me when it/ }))
     fireEvent.click(screen.getByRole("button", { name: "Done" }))
     expect(bells()).toHaveLength(0)
     expect(within(row("Clean the filter")).getByText("Reminders off")).toBeInTheDocument()

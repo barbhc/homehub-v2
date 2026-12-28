@@ -55,26 +55,29 @@ describe("the one-at-a-time walk", () => {
     const onSave = vi.fn().mockResolvedValue(null)
     render(<Sheet previewData={DRYER} onSave={onSave} />)
 
-    fireEvent.click(screen.getByRole("button", { name: /Go through them one by one/ }))
-    expect(header()).toHaveTextContent("Deciding each task · 1 of 3")
+    fireEvent.click(screen.getByRole("radio", { name: "One by one" }))
+    expect(header()).toHaveTextContent("Deciding each task")
+    expect(screen.getByText("1 of 3")).toBeInTheDocument()
     expect(screen.getByText("Inspect vent ductwork")).toBeInTheDocument()
 
     scrollTo.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Skip" }))
-    expect(header()).toHaveTextContent("Deciding each task · 2 of 3")
+    expect(header()).toHaveTextContent("Deciding each task")
+    expect(screen.getByText("2 of 3")).toBeInTheDocument()
     expect(screen.getByText("Clean the moisture sensors")).toBeInTheDocument()
     expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
 
     scrollTo.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Keep" }))
-    expect(header()).toHaveTextContent("Deciding each task · 3 of 3")
+    expect(header()).toHaveTextContent("Deciding each task")
+    expect(screen.getByText("3 of 3")).toBeInTheDocument()
     expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
 
     scrollTo.mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Keep" }))
-    // Out of the walk: back on the list, which offers the walk again.
+    // Out of the walk: back on the whole list, where Save is.
     expect(header()).toHaveTextContent("3 things from the manual")
-    expect(screen.getByRole("button", { name: /one by one again/ })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Whole list" })).toBeChecked()
     expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
 
     // The skipped row is the one thing Save leaves out.
@@ -84,6 +87,23 @@ describe("the one-at-a-time walk", () => {
       "Clean the moisture sensors",
       "Check the drum seal",
     ])
+  })
+
+  it("has no Save mid-walk; going back to the whole list keeps every choice, and coming back keeps the place", async () => {
+    const onSave = vi.fn().mockResolvedValue(null)
+    render(<Sheet previewData={DRYER} onSave={onSave} />)
+    fireEvent.click(screen.getByRole("radio", { name: "One by one" }))
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }))
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull()
+    expect(screen.getByText("1 of 3 decided. Nothing is saved until the end.")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("radio", { name: "Whole list" }))
+    expect(screen.getByRole("button", { name: "Save all 2" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("radio", { name: "One by one" }))
+    expect(screen.getByText("2 of 3")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }))
+    expect(screen.getByText("1 of 3")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled()
   })
 
   it("outside the walk the card says Done and only closes", () => {
@@ -103,16 +123,17 @@ describe("a new draft starts the review over", () => {
     const { rerender } = render(<Sheet previewData={DRYER} onSave={onSave} />)
 
     // A decision and a walk in progress on the first draft.
-    fireEvent.click(screen.getByRole("button", { name: /Go through them one by one/ }))
+    fireEvent.click(screen.getByRole("radio", { name: "One by one" }))
     fireEvent.click(screen.getByRole("button", { name: "Skip" }))
-    expect(header()).toHaveTextContent("Deciding each task · 2 of 3")
+    expect(header()).toHaveTextContent("Deciding each task")
+    expect(screen.getByText("2 of 3")).toBeInTheDocument()
 
     const RESCAN = draft("Replace the lint screen", "Inspect vent ductwork")
     rerender(<Sheet previewData={RESCAN} onSave={onSave} />)
 
     expect(header()).toHaveTextContent("2 things from the manual")
     expect(screen.queryByText("Clean the moisture sensors")).toBeNull()
-    expect(screen.getByRole("button", { name: /^Go through them one by one$/ })).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: "Whole list" })).toBeChecked()
     // The skip belonged to the old draft's row, so nothing is excluded now.
     fireEvent.click(screen.getByRole("button", { name: "Save all 2" }))
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))

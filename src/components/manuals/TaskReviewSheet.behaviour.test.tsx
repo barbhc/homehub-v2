@@ -19,6 +19,7 @@
  *  3. Reclassifying a row is what decides whether it can ever remind you, so it
  *     has to be reachable from the list.
  */
+import { openSaving } from "@/test/reviewHelpers"
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -104,6 +105,7 @@ describe("the review, on one screen", () => {
   it("states the two channels apart: what returns, and what buzzes", () => {
     renderSheet()
     // 3 scheduled (annual + 2 monthly), 1 notifying (the Essential one).
+    openSaving()
     expect(screen.getByText(/show up in Tasks/)).toBeInTheDocument()
     expect(screen.getByText(/notify your phone/)).toBeInTheDocument()
   })
@@ -111,7 +113,7 @@ describe("the review, on one screen", () => {
   it("reminders follow the tier, and the switch overrides either way", () => {
     renderSheet()
     fireEvent.click(screen.getByText("Inspect vent ductwork"))
-    const essential = screen.getByRole("checkbox", { name: /Remind me when it/ })
+    const essential = screen.getByRole("switch", { name: /Remind me when it/ })
     expect(essential).toBeChecked()
     fireEvent.click(essential)
     expect(essential).not.toBeChecked()
@@ -120,7 +122,7 @@ describe("the review, on one screen", () => {
   it("a Recommended row starts quiet and can be switched on", () => {
     renderSheet()
     fireEvent.click(screen.getByText("Clean the moisture sensors"))
-    const recommended = screen.getByRole("checkbox", { name: /Remind me when it/ })
+    const recommended = screen.getByRole("switch", { name: /Remind me when it/ })
     expect(recommended).not.toBeChecked()
     fireEvent.click(recommended)
     expect(recommended).toBeChecked()

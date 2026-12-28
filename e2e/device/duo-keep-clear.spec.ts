@@ -252,8 +252,8 @@ const PAGE_READY: Record<string, (page: Page) => Locator> = {
   "deep clean setup": (p) => p.getByRole("button", { name: "Whole Home" }).filter(visible).first(),
   "deep clean session": (p) => p.getByRole("button", { name: /Finish session/ }).filter(visible).first(),
   "setup band": (p) => p.getByRole("button", { name: /Mark not done/ }).filter(visible).first(),
-  "review sheet": (p) => p.getByRole("button", { name: /Go through them one by one/ }).filter(visible).first(),
-  "review sheet: walk": (p) => p.getByRole("button", { name: /Exit/ }).filter(visible).first(),
+  "review sheet": (p) => p.getByRole("radio", { name: "One by one" }).filter(visible).first(),
+  "review sheet: walk": (p) => p.getByRole("button", { name: "Previous" }).filter(visible).first(),
   "load error: item page": (p) => p.getByRole("button", { name: /Try again/ }).filter(visible).first(),
   "preview: load-states": (p) => p.locator('[data-preview-scenario="load-states"]'),
   "preview: codex-failure-lines": (p) => p.locator('[data-preview-scenario="codex-failure-lines"]'),
@@ -1274,7 +1274,7 @@ for (const setup of SETUPS) {
         // The item page's review sheet opens once.
         await gotoStable(page, "/items/microwave")
         await rightPage(page).getByRole("button", { name: /Review/ }).filter(visible).first().click()
-        await expect(page.getByRole("button", { name: /Go through them one by one/ }).filter(visible)).toHaveCount(1, { timeout: 20_000 })
+        await expect(page.getByRole("radio", { name: "One by one" }).filter(visible)).toHaveCount(1, { timeout: 20_000 })
         await expect(page.getByRole("dialog").filter(visible)).toHaveCount(1)
       })
 

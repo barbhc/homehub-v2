@@ -19,6 +19,7 @@
  * a seventh bucket without a colour would silently reintroduce the emoji look
  * on exactly one of the two doors, which is precisely how this started.
  */
+import { openSaving } from "@/test/reviewHelpers"
 import { describe, it, expect, vi } from "vitest"
 import { render, screen } from "@testing-library/react"
 import { TaskReviewSheet } from "./TaskReviewSheet"
@@ -106,8 +107,7 @@ describe("one screen, four sections", () => {
     const filled = Array.from(document.querySelectorAll("button")).filter((b) =>
       /(^|\s)bg-(primary|\[var\(--hh-teal-fill\)\])(\s|$)/.test(b.className))
     expect(filled.length, filled.map((b) => b.textContent).join(" | ")).toBe(1)
-    expect(screen.getByRole("button", { name: /Go through them one by one/ }).className)
-      .not.toMatch(/bg-primary|hh-teal-fill/)
+    expect(screen.getByRole("radio", { name: "Whole list" }).className).not.toMatch(/bg-primary|hh-teal-fill/)
   })
 })
 
@@ -131,12 +131,14 @@ describe("nothing to schedule, reached through step 1", () => {
     // apart. HH-161 (S3b.2): the first channel speaks in the Tasks page's own
     // words, and with nothing going into Tasks there is nothing to notify
     // about, so the second line is left out rather than stating a zero.
+    openSaving()
     expect(screen.getByText("Nothing here goes into Tasks.")).toBeTruthy()
     expect(screen.queryByText(/will notify|None will notify/)).toBeNull()
   })
 
   it("never claims a schedule it does not have", () => {
     renderStepOne(NOTHING)
+    openSaving()
     expect(screen.queryByText(/show up in Tasks/)).toBeNull()
   })
 

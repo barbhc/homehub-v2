@@ -202,16 +202,16 @@ export const PAGES: Setup[] = [
   },
   ...([false, true] as const).map((walk): Setup => ({
     // The seeded microwave's unsaved read: the review sheet, then its
-    // one-by-one walk (Previous / Exit / Skip / Keep).
+    // one-by-one walk (Previous / Skip / Keep).
     name: walk ? "review sheet: walk" : "review sheet",
     open: async (page) => {
       await gotoStable(page, "/items/microwave")
       await page.getByRole("button", { name: /Review/ }).filter(visible).first().click()
-      const walkEntry = page.getByRole("button", { name: /Go through them one by one/ }).filter(visible).first()
+      const walkEntry = page.getByRole("radio", { name: "One by one" }).filter(visible).first()
       await walkEntry.waitFor({ timeout: 20_000 })
       if (walk) {
         await walkEntry.click()
-        await page.getByRole("button", { name: /Exit/ }).filter(visible).first().waitFor({ timeout: 10_000 })
+        await page.getByRole("button", { name: "Previous" }).filter(visible).first().waitFor({ timeout: 10_000 })
       }
     },
   })),

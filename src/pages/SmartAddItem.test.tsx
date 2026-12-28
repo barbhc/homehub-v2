@@ -444,7 +444,7 @@ describe("?kind= pre-picks What is it? in the appliance lane", () => {
 
   it("?lane=appliance&kind=dishwasher opens at its brand and model, the kind already said", () => {
     renderWizard("/inventory/add?lane=appliance&kind=dishwasher")
-    expect(screen.getByRole("heading", { name: "Its brand and model" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Brand and model" })).toBeInTheDocument()
     expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Dishwasher")
     // Change goes back to the chips, with only Dishwasher checked.
     fireEvent.click(screen.getByRole("button", { name: /Change/ }))

@@ -172,7 +172,7 @@ describe("the comment stripper reads the whole file", () => {
     // the stripper regresses, this assertion goes red and every copy assertion
     // over that window quietly stops meaning anything.
     expect(identify).toContain('accept="image/*"')
-    expect(identify).toContain("Usually on a label inside the door or around the back")
+    expect(identify).toContain('data-testid="identify-model-screen"')
   })
 })
 
@@ -228,22 +228,13 @@ describe("purchase details belong to the item page, not the wizard", () => {
 })
 
 describe("finding the model another way", () => {
-  it("keeps the RARER routes behind one disclosure, not floating loose", () => {
-    // Round 13 promoted ONE route (scanning the label) out of this disclosure —
-    // see the type-or-scan block below. What stays behind it is the photo
-    // library and the no-model-number escape, and it is no longer named for
-    // having failed.
-    expect(identify).toContain("If you can&apos;t scan the label")
+  it("keeps the photo library in the open, named for what it is", () => {
+    // It lived in the "If you can't scan the label" disclosure until 2026-12-28.
+    // "From library" reads as a MANUAL library in this app: the one it isn't.
+    expect(identify).toContain("Have a photo of it?")
+    expect(identify).not.toContain(">From library<")
     expect(identify).not.toContain("Can&apos;t find the model?")
     expect(identify).not.toContain("Snap label instead")
-    expect(identify).toContain("Choose a photo")
-  })
-
-  it("calls the photo library a photo library", () => {
-    // "From library" reads as a MANUAL library in this app — the one library
-    // it isn't.
-    expect(identify).not.toContain(">From library<")
-    expect(identify).toContain("Choose a photo")
   })
 })
 
@@ -370,9 +361,9 @@ describe("the appliance lane's first screen is two fields and nothing else", () 
 
   it("names BOTH routes before either is used", () => {
     // HH-123: the option has to be known before the fields are looked at.
-    // Item 9 (2026-12-25) made them two equal cards on "Its brand and model",
+    // Item 9 (2026-12-25) made them two equal cards on "Brand and model",
     // so the subtitle that named them is gone with the old screen.
-    expect(identify).toContain("Its brand and model")
+    expect(identify).toContain("Brand and model")
     expect(identify).toContain("Brand and model, by hand")
     expect(page).not.toContain("Brand and model — then we'll add the manual.")
   })
@@ -386,47 +377,30 @@ describe("the appliance lane's first screen is two fields and nothing else", () 
  * point a phone at a nameplate never considered it, having failed at nothing.
  */
 describe("two ways to give us the brand and model", () => {
-  it("shows the scan without opening anything", () => {
+  it("shows both routes without opening anything, for new and existing items", () => {
+    // Barb, 2026-12-27: an existing item's page "was updated to scan a label or
+    // type in the details". One screen, so there is no second layout to drift.
+    expect(identify).toContain('const twoRoutes = mode === "appliance"')
     expect(identify).toContain("Scan the label")
-    // Promoted OUT of the disclosure: it must not be inside the otherWaysOpen
-    // branch any more.
-    const disclosure = identify.slice(identify.indexOf("If you can&apos;t scan the label"))
-    expect(disclosure).not.toContain("Scan the label")
+    expect(identify).toContain("Type it")
+    // The disclosure that used to hold the rarer photo routes is gone.
+    expect(identify).not.toContain("otherWaysOpen")
+    expect(identify).not.toContain("If you can&apos;t scan the label")
   })
 
-  it("puts an explicit 'or' between the fields and the camera", () => {
-    // Spacing alone does not say "these are alternatives". A rule with the word
-    // in it does.
-    expect(identify).toContain('<span className="text-xs font-semibold text-muted-foreground">or</span>')
+  it("says the scan reads the brand and model rather than skipping them", () => {
+    expect(identify).toContain("We&apos;ll read the brand and model")
   })
 
-  it("says the scan FILLS the fields rather than skipping them", () => {
-    // This is the sentence that makes the two routes obviously the same
-    // information, and the reason the CTA can stay gated on the fields.
-    // It says "the brand and model", naming the two fields the user can see,
-    // rather than "both fields", which describes our form to someone looking
-    // at their appliance.
-    expect(identify).toContain("We&apos;ll do the typing")
-  })
-
-  /**
-   * Plain-language pass, 2026-08-27. The owner read the flow as tech speak and
-   * caught a claim in it that was not true.
-   *
-   * "Nameplate" is what an installer calls it. And the scan never needed the
-   * whole sticker in shot — it needs the model number legible — so telling
-   * someone to frame the entire label makes them step BACK, which is the one
-   * thing that reliably breaks the read.
-   */
-  it("asks for the model number, not the whole label", () => {
-    expect(identify).toContain("Find the model number")
-    expect(identify).not.toContain("whole sticker")
-  })
-
-  it("says label, the word a homeowner uses, not nameplate", () => {
+  it("never asks for the whole sticker, and never says nameplate", () => {
     const copyOnly = identify.replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+    expect(copyOnly).not.toContain("whole sticker")
     expect(copyOnly).not.toContain("nameplate")
-    expect(copyOnly).toContain("Usually on a label inside the door or around the back")
+  })
+
+  it("says where the label is for this kind of appliance, from one list", () => {
+    expect(identify).toContain("labelHint(")
+    expect(identify).not.toContain("inside the door or around the back")
   })
 
   it("still gates the button on the fields, not on having taken a photo", () => {

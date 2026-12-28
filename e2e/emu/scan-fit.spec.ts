@@ -1,47 +1,48 @@
 import { test, expect } from "@playwright/test"
 
 /**
- * The scan control's two sub-lines must each hold ONE line beside the icon tile,
- * on the narrowest phone we support.
+ * "Scan the label" and "Type it" are two equal cards, on the narrowest phone we
+ * support and on a desktop. Measured, not judged from a mockup: a mockup's
+ * phone fits more characters per line than a real 375pt screen (owner,
+ * 2026-08-27).
  *
- * This exists because the mockup lied. Its phone is 358px of content at 11px
- * type, which fits noticeably more characters than a real 375pt screen — so
- * copy that looked comfortable in the mockup wrapped on the device the owner
- * and every tester actually holds. The text column here is ~165px; that is the
- * budget, and it is small.
- *
- * It got smaller on 2026-08-27, when these lines went from text-xs to text-sm
- * for legibility. Same 165px, larger type, so the budget tightened by about a
- * fifth and "Point at the model number" stopped fitting — which is how it
- * became "Find the model number", a phrase that fits AND names the harder
- * half of the job.
+ * Until 2026-12-28 this measured the full-width scan control that lived on the
+ * existing-item screen. That screen now has the same two cards as a new item
+ * (Barb, 2026-12-27), so the budget is half a row per card: each name holds one
+ * line, each explanation at most two, and the pair fills the row evenly.
  */
-for (const [label, width] of [["375 (iPhone SE / 8 / 13 mini)", 375], ["390 (iPhone 15/16)", 390], ["430 (15 Pro Max)", 430]] as const) {
-  test(`scan control holds one line per sentence at ${label}`, async ({ page }) => {
+for (const width of [375, 390, 430, 752, 1440]) {
+  test(`the two routes are equal and readable at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
-    // Item 9 (2026-12-25): a NEW appliance's scan is now an equal card beside
-    // "Type it"; this full-width control lives on the existing-item screen.
     await page.goto("/items/microwave/model")
+    const cards = [page.getByRole("button", { name: /^Scan the label/ }), page.getByRole("button", { name: /^Type it/ })]
+    await expect(cards[0]).toBeVisible({ timeout: 15_000 })
 
-    const scan = page.getByRole("button", { name: /Scan the label/ }).first()
-    await expect(scan).toBeVisible({ timeout: 15_000 })
-
-    const measured = await scan.evaluate((btn) =>
-      ([...btn.querySelectorAll("[data-scan-line]")] as HTMLElement[]).map((e) => {
-        const cs = getComputedStyle(e)
-        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4
-        return { text: (e.textContent ?? "").trim(), lines: Math.round(e.getBoundingClientRect().height / lh) }
-      }),
-    )
-
-    console.log(`[${width}px] ` + measured.map((m) => `${m.lines}L "${m.text}"`).join("  |  "))
-    // Anchored on data-scan-line rather than a utility class: the lines were
-    // wrapped in a flex container when they learned to sit side by side on wide
-    // screens, and a `span.text-sm` selector then matched the WRAPPER instead of
-    // the two lines — silently measuring one element and failing this count.
-    expect(measured.length).toBe(2)
+    const measured = await Promise.all(cards.map((c) => c.evaluate((btn) => {
+      const r = btn.getBoundingClientRect()
+      const row = btn.parentElement!.getBoundingClientRect()
+      return {
+        w: Math.round(r.width), h: Math.round(r.height), row: Math.round(row.width),
+        lines: ([...btn.querySelectorAll("span")] as HTMLElement[]).filter((e) => e.textContent?.trim()).map((e) =>
+          Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))),
+      }
+    })))
+    const [scan, type] = measured
+    expect(scan.w).toBe(type.w)
+    expect(scan.h).toBe(type.h)
+    // The pair fills its row, less one gap: no void beside or inside them.
+    expect(scan.w + type.w).toBeGreaterThan(scan.row - 24)
     for (const m of measured) {
-      expect(m.lines, `"${m.text}" wrapped to ${m.lines} lines at ${width}px`).toBe(1)
+      expect(m.lines[0], "the card's name wrapped").toBe(1)
+      expect(m.lines[1], "the card's explanation ran past two lines").toBeLessThanOrEqual(2)
     }
+
+    // Once Type it is open the pair is one short row and the fields are on screen.
+    await cards[1].click()
+    const [a, b] = await Promise.all(cards.map((c) => c.evaluate((e) => e.getBoundingClientRect().height)))
+    expect(a).toBe(b)
+    expect(a).toBeGreaterThanOrEqual(44)
+    expect(a).toBeLessThan(scan.h)
+    await expect(page.getByLabel(/^Brand/)).toBeInViewport()
   })
 }

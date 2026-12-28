@@ -17,7 +17,7 @@
  */
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react"
 import { applyScannedIdentity, scannedFieldsChanged } from "@/lib/scanPrecedence"
-import { Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Keyboard, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin, ImageIcon } from "lucide-react"
+import { Camera, Check, ChevronDown, ChevronLeft, Keyboard, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin } from "lucide-react"
 import { InlineError, PageHeader, SectionCard } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,6 +29,7 @@ import { isNativePlatform, captureNativePhoto, pickNativeLibraryPhoto } from "@/
 import { downscaleImage } from "@/lib/downscaleImage"
 import { track } from "@/lib/analytics"
 import { LabelPhotoTips } from "@/components/smart-add/LabelPhotoTips"
+import { labelHint } from "@/lib/labelHints"
 import { AddLaneChooser } from "@/components/smart-add/AddLaneChooser"
 import { lookupBrandForModel } from "@/modules/inventory/services/productLookupService"
 import { BrandAutocomplete } from "@/components/smart-add/BrandAutocomplete"
@@ -155,7 +156,7 @@ export function IdentifyStep({
    * Item 9 (Sonia, 2026-12-14; Barb, 2026-12-25: "the first thing should be
    * what is it? And then you can show scan the label or type it"). A new
    * appliance is two screens: "What is it?" (required: a chip or her own
-   * words), then "Its brand and model" with two equal routes, Scan the label
+   * words), then "Brand and model" with two equal routes, Scan the label
    * and Type it. An existing item's kind is known, so it never sees screen 1.
    * Mock: project files what-is-it-first/final-*.png.
    */
@@ -182,7 +183,6 @@ export function IdentifyStep({
    *  a field only while it still holds that value, so an edit takes it away. */
   const [scanned, setScanned] = useState<{ brand: string; model: string }>({ brand: "", model: "" })
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
-  const [otherWaysOpen, setOtherWaysOpen] = useState(false)
   const [nameTouched, setNameTouched] = useState(false)
   const [labelPreviewUrl, setLabelPreviewUrl] = useState<string | null>(null)
 
@@ -681,19 +681,29 @@ export function IdentifyStep({
     )
   }
 
-  const showCard = !asksKind || typeOpen || !!labelPreviewUrl || !!ocrError
-  const showButtons = !asksKind || typeOpen || !!labelPreviewUrl
+  // An appliance shows no fields until a route is picked, new or already in
+  // Items (Barb, 2026-12-27: the existing-item screen "was updated to scan a
+  // label or type in the details").
+  const twoRoutes = mode === "appliance"
+  const showCard = !twoRoutes || typeOpen || !!labelPreviewUrl || !!ocrError
+  const showButtons = !twoRoutes || typeOpen || !!labelPreviewUrl
+  const whereLabelIs = labelHint(existing
+    ? { display_name: existingItemName, category: data.itemCategory, sub_type: data.subType }
+    : { display_name: kindLabel, sub_type: data.subType })
 
   // ── Form lanes (appliance / simple) ───────────────────────────────────────
   return (
     <div className="@container flex flex-col gap-6 max-w-xl mx-auto">
-      {asksKind && (
+      {twoRoutes && (
         <div className="flex flex-col gap-3" data-testid="identify-model-screen">
-          <div className="flex flex-col gap-1">
-            <BackLink onClick={() => setScreen("kind")} disabled={isCreating} />
-            <PageHeader title="Its brand and model" subtitle="They find its manual and the maker's schedule." />
-          </div>
-          {kindLabel && (
+          {/* An existing item's page has its own title and way out. */}
+          {asksKind && (
+            <div className="flex flex-col gap-1">
+              <BackLink onClick={() => setScreen("kind")} disabled={isCreating} />
+              <PageHeader title="Brand and model" subtitle="Homehub uses them to find its manual." />
+            </div>
+          )}
+          {asksKind && kindLabel && (
             <p data-testid="identify-kind-pill" className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-full bg-[var(--hh-teal-wash)] pl-3 pr-1 text-sm font-semibold text-[var(--hh-teal)]">
               <Check className="size-4" aria-hidden />
               {kindLabel}
@@ -709,29 +719,28 @@ export function IdentifyStep({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <button type="button" onClick={handleSnapLabel} disabled={ocrLoading}
-                  className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--hh-line2)] bg-card p-4 text-left transition-colors disabled:opacity-60">
+                  className={cn(ROUTE_CARD, typeOpen ? ROUTE_ROW : ROUTE_TALL, "border-[var(--hh-line2)] disabled:opacity-60")}>
                   <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--hh-teal-wash)]">
                     {ocrLoading
                       ? <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
                       : <Camera className="size-5 text-primary" aria-hidden />}
                   </span>
                   <span className="text-base font-semibold text-foreground">{ocrLoading ? "Reading label…" : "Scan the label"}</span>
-                  <span className="text-sm leading-snug text-muted-foreground">We&apos;ll read the brand and model</span>
+                  {!typeOpen && <span className="text-sm leading-snug text-muted-foreground">We&apos;ll read the brand and model</span>}
                 </button>
                 <button type="button" onClick={() => setTypeOpen(true)} aria-pressed={typeOpen}
-                  className={cn("flex flex-col items-start gap-2 rounded-2xl border bg-card p-4 text-left transition-colors",
-                    typeOpen ? "border-2 border-primary bg-secondary" : "border-[var(--hh-line2)]")}>
+                  className={cn(ROUTE_CARD, typeOpen ? cn(ROUTE_ROW, "border-primary bg-secondary") : cn(ROUTE_TALL, "border-[var(--hh-line2)]"))}>
                   <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--hh-teal-wash)]">
                     <Keyboard className="size-5 text-primary" aria-hidden />
                   </span>
                   <span className="text-base font-semibold text-foreground">Type it</span>
-                  <span className="text-sm leading-snug text-muted-foreground">Brand and model, by hand</span>
+                  {!typeOpen && <span className="text-sm leading-snug text-muted-foreground">Brand and model, by hand</span>}
                 </button>
               </div>
               {!typeOpen && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    The label is usually inside the door or around the back.{" "}
+                    {whereLabelIs}{" "}
                     {/* "Choose a photo" lived in the old "If you can't scan the
                         label" disclosure; a label shot already on the phone
                         still needs a way in. */}
@@ -742,13 +751,15 @@ export function IdentifyStep({
                   </p>
                   {/* Replaces "If you can't scan the label → I don't have a
                       model number". She has said what it is, so that is
-                      enough to save it; its page can take the model later. */}
-                  <button type="button"
+                      enough to save it; its page can take the model later. An
+                      existing item has nothing to create, so its page's own
+                      way past (Skip this one) goes here instead. */}
+                  {existing ? saveNote : <button type="button"
                     onClick={() => (onSaveWithoutManual ? onSaveWithoutManual() : onModeChange("simple"))}
                     disabled={isCreating}
                     className="hit-44 mt-2 min-h-11 self-center text-base font-semibold text-primary disabled:opacity-60">
                     {isCreating ? "Saving…" : "No model number? Save it without one"}
-                  </button>
+                  </button>}
                 </>
               )}
             </>
@@ -880,7 +891,7 @@ export function IdentifyStep({
           </>
         )}
 
-        {mode === "appliance" && (existing || typeOpen || labelPreviewUrl) && (
+        {mode === "appliance" && (typeOpen || labelPreviewUrl) && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -930,7 +941,7 @@ export function IdentifyStep({
                   <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
                 ) : scanned.model && data.model === scanned.model ? null : (
                   <p className="text-xs text-muted-foreground mt-1">
-                    Usually on a label inside the door or around the back
+                    {whereLabelIs}
                   </p>
                 )}
               </div>
@@ -942,141 +953,6 @@ export function IdentifyStep({
                 the item exists — and anything it finds waits on the item page,
                 beside the fields it would fill, where they are actually
                 visible. The screen you type on no longer changes under you. */}
-
-            {/* HH-123. Round 11 folded all three photo routes behind one
-                disclosure called "Can't find the model?" — which frames the
-                camera as what you do AFTER FAILING, so someone happy to point a
-                phone at a nameplate never considers it. Field use says the OCR
-                is accurate enough to be a first-class route.
-
-                So ONE route is promoted, not all three, and the relationship is
-                stated rather than implied: a rule with "or" in it, and a line
-                saying the scan FILLS these fields rather than skipping them.
-                Typing stays first, and stays the only thing that arms the CTA —
-                the camera is an input to the model field, not a way around it. */}
-            {existing && !labelPreviewUrl && (
-              <>
-                <div className="my-1 flex items-center gap-3" aria-hidden="true">
-                  <span className="h-px flex-1 bg-border" />
-                  <span className="text-xs font-semibold text-muted-foreground">or</span>
-                  <span className="h-px flex-1 bg-border" />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSnapLabel}
-                  disabled={ocrLoading}
-                  /* justify-between is a contract: both ends are meaningful and
-                     independent. True in a narrow column, where the chevron sits
-                     24px past the text. False once the column doubles — the card
-                     goes 285px to 526px while its content stays exactly 205px,
-                     so the spread buys 265px of nothing and the chevron drifts
-                     away from the row it belongs to.
-                     A CONTAINER query, not a breakpoint: this card may later sit
-                     in a sidebar or a modal, where a md: prefix would describe
-                     the wrong box. Above a 24rem container the group hugs left
-                     and the leftover width becomes margin — which is what extra
-                     width is for in a single-column form. */
-                  className="flex min-h-14 w-full items-center justify-between gap-3 @min-[360px]:gap-4 rounded-2xl border-2 border-primary bg-secondary px-4 py-3 text-left transition-colors disabled:opacity-60"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-card">
-                      {ocrLoading
-                        ? <Loader2 className="size-5 animate-spin text-primary" aria-hidden />
-                        : <Camera className="size-5 text-primary" aria-hidden />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-base font-semibold text-primary">
-                        {ocrLoading ? "Reading label…" : "Scan the label"}
-                      </span>
-                      {/* What to capture, then what you get. The first line used
-                          to say the sticker had to fill the frame, which is both
-                          untrue and counterproductive: it makes people step BACK,
-                          and the read only ever needed the model number legible.
-                          Both lines are short enough to hold one line each beside
-                          the icon tile at 375pt — measured, not assumed. */}
-                      {/* text-sm, not text-xs. These two lines carry the whole
-                          instruction — what to aim at, and what you get — and at
-                          hint size they read as fine print under a heading three
-                          steps larger. 14px is what every field label on this
-                          screen uses, so the card sits on the same scale as the
-                          form beside it.
-
-                          Stacked in a narrow container, side by side once there
-                          is room. A CONTAINER query, not a breakpoint: this card
-                          may later sit in a sidebar or a modal, where a `md:`
-                          prefix would describe the wrong box. The point is that
-                          extra width buys more content per row rather than a
-                          longer gap before the chevron — see BACKLOG.md. */}
-                      <span className="mt-0.5 flex flex-col @min-[26rem]:flex-row @min-[26rem]:items-center @min-[26rem]:gap-2 text-sm text-muted-foreground">
-                        <span data-scan-line>Find the model number</span>
-                        <span className="hidden @min-[26rem]:inline" aria-hidden>·</span>
-                        <span data-scan-line>We&apos;ll do the typing</span>
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight className="size-5 shrink-0 text-primary" aria-hidden />
-                </button>
-              </>
-            )}
-
-            {existing && !labelPreviewUrl && (
-              <div>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setOtherWaysOpen((v) => !v)}
-                    aria-expanded={otherWaysOpen}
-                    className="hit-44 flex items-center gap-1 text-sm font-semibold text-primary"
-                  >
-                    <ChevronRight
-                      className={cn("size-4 transition-transform", otherWaysOpen && "rotate-90")}
-                      aria-hidden
-                    />
-                    If you can&apos;t scan the label
-                  </button>
-                  {ocrLoading && (
-                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-busy="true">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                      Reading label…
-                    </span>
-                  )}
-                </div>
-
-                {otherWaysOpen && (
-                  <div className="mt-2">
-                    {/* Just the two real alternatives now. The tips that used
-                        to live here were pre-capture guidance filed BEHIND the
-                        capture control, and what mattered in them — aim at the
-                        model number, the label is inside the door or round the
-                        back — is said on the scan card and under the model
-                        field, where it is read before the camera opens rather
-                        than after you have gone looking for it. */}
-                    <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="text-sm gap-1.5"
-                      onClick={handlePickFromLibrary}
-                      disabled={ocrLoading}
-                    >
-                      <ImageIcon className="size-3.5" aria-hidden />
-                      Choose a photo
-                    </Button>
-                    {!existing && (
-                      <button
-                        type="button"
-                        onClick={() => onModeChange("simple")}
-                        className="hit-44 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                      >
-                        I don't have a model number
-                      </button>
-                    )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </>
         )}
 
@@ -1390,7 +1266,12 @@ export function IdentifyStep({
   )
 }
 
-/** "✓ From your label" under a field the last scan filled (item 8). */
+/** The two routes: tall and equal while choosing, then one short row once Type
+ *  it is open, so they can still switch and the fields stay in view. */
+const ROUTE_CARD = "flex rounded-2xl border bg-card text-left transition-colors"
+const ROUTE_TALL = "flex-col items-start gap-2 p-4"
+const ROUTE_ROW = "min-h-14 items-center gap-2.5 px-3 py-2"
+
 /** Item 9's screens carry Back at the top, where the mock puts it. */
 function BackLink({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
   return (

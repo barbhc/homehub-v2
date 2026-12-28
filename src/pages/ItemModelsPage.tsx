@@ -9,10 +9,12 @@
  * exact-model screen for that item, then its manual. It WRITES TO THOSE ITEMS
  * and never creates one. Close leaves at any point; what was saved stays.
  */
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
-import { PageContainer, PageHeader, LoadErrorState } from "@/components/layout"
+import { PageContainer, PageTitle, SplitPage, LoadErrorState } from "@/components/layout"
+import { PicturePanel } from "@/components/ItemPicture"
+import { kindOf } from "../../shared/care/library"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
 import { ManualStep } from "@/components/smart-add/ManualStep"
 import { DEFAULT_IDENTIFY_DATA } from "@/components/smart-add/identifyData"
@@ -146,12 +148,12 @@ export default function ItemModelsPage() {
     )
   }
 
+  const header = <StepHeader name={name} index={index} total={steps.length} counted={counted} onClose={close} />
+  const picture = <PicturePanel kinds={[kindOf(item) ?? "other"]} />
   return (
     <PageContainer>
-      <StepHeader name={name} index={index} total={steps.length} counted={counted} onClose={close} />
       {phase === "model" ? (
-        <>
-          <PageHeader title="What's its exact model?" subtitle="Homehub uses it to find the manual and this model's care." />
+        <SplitPage eyebrow={header} title="Brand and model" subtitle="Homehub uses them to find its manual." picture={picture}>
           <IdentifyStep
             key={id}
             mode="appliance"
@@ -168,19 +170,21 @@ export default function ItemModelsPage() {
             saveLabel={nextName ? `Save · next: ${nextName}` : "Save"}
             saveNote={
               <div className="flex justify-center">
-                <button type="button" onClick={() => advance("skipped")} disabled={saving} className="min-h-11 px-2 text-[0.875rem] font-semibold" style={{ color: SUB }}>
+                <button type="button" onClick={() => advance("skipped")} disabled={saving} className="min-h-11 px-2 text-[0.9375rem] font-semibold" style={{ color: SUB }}>
                   Skip this one
                 </button>
               </div>
             }
           />
-        </>
+        </SplitPage>
       ) : homeId ? (
         <ManualPhase
           key={id}
           homeId={homeId}
           userId={user?.id}
           item={item}
+          header={header}
+          picture={picture}
           skipLabel={nextName ? `Skip the manual · next: ${nextName}` : "Skip the manual"}
           onAdded={(reading) => advance(reading ? "reading" : "manual")}
           onSkip={() => advance("saved")}
@@ -192,7 +196,7 @@ export default function ItemModelsPage() {
 
 function StepHeader({ name, index, total, counted, onClose }: { name: string; index: number; total: number; counted: boolean; onClose: () => void }) {
   return (
-    <div className="mb-2" data-testid="step-header">
+    <div data-testid="step-header">
       <div className="flex items-center justify-between gap-3">
         <span className="text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: TEAL }}>
           {counted ? `${name} · ${index + 1} of ${total}` : name}
@@ -213,10 +217,12 @@ function StepHeader({ name, index, total, counted, onClose }: { name: string; in
 }
 
 /** The item's add-manual step: the item page's own ManualStep and add path, under the step's header. */
-function ManualPhase({ homeId, userId, item, skipLabel, onAdded, onSkip }: {
+function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded, onSkip }: {
   homeId: string
   userId: string | undefined
   item: ItemUnit
+  header: ReactNode
+  picture: ReactNode
   skipLabel: string
   /** The manual is attached; `reading` when its read started. */
   onAdded: (reading: boolean) => void
@@ -237,8 +243,8 @@ function ManualPhase({ homeId, userId, item, skipLabel, onAdded, onSkip }: {
 
   const model = [item.brand, item.model].filter(Boolean).join(" ")
   return (
-    <>
-      <PageHeader title="Add the manual" subtitle={`${model ? `For your ${model}. ` : ""}Its schedule replaces the typical care.`} />
+    <SplitPage eyebrow={header} picture={picture} title="Add the manual"
+      subtitle={`${model ? `For your ${model}. ` : ""}Its schedule replaces the typical care.`}>
       <ManualStep
         brand={item.brand ?? undefined}
         model={item.model ?? undefined}
@@ -250,7 +256,7 @@ function ManualPhase({ homeId, userId, item, skipLabel, onAdded, onSkip }: {
         onSkip={onSkip}
         skipLabel={skipLabel}
       />
-    </>
+    </SplitPage>
   )
 }
 
@@ -282,9 +288,9 @@ function EndScreen({ steps, hard, outcomes, onDone }: { steps: ItemUnit[]; hard:
   return (
     <div className="pt-2" data-testid="exact-models-end">
       <div className="text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: TEAL }}>Your exact models</div>
-      <h1 className="mt-1 text-[1.5rem] font-extrabold tracking-[-0.3px]" style={{ color: INK }}>
+      <PageTitle className="mt-1">
         {steps.length === 1 ? "That's it" : `That's all ${steps.length}`}
-      </h1>
+      </PageTitle>
       <p className="mt-1 text-[0.9375rem]" style={{ color: SUB }}>Each manual's own schedule comes in for you to review once it's read.</p>
       {steps.length > 0 && (
         <div className="mt-4 overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: LINE }}>

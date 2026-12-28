@@ -1,0 +1,47 @@
+import type { ReactNode } from "react"
+import { cn } from "@/lib/utils"
+
+/** Every page title in onboarding and "one item at a time" (Barb, 2026-12-28:
+ *  "Make sure the headers are consistent stylistically"). */
+export function PageTitle({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <h1 className={cn("font-display text-[1.75rem] leading-[2.125rem] font-bold tracking-[-0.01em] text-balance", className)} style={{ color: "var(--hh-ink)" }}>
+      {children}
+    </h1>
+  )
+}
+
+/**
+ * One question, one place to answer it: a column on a phone, two sides from
+ * `lg` up. The left side holds the title and its picture (Barb, 2026-12-28: "it
+ * looks weird to have only the title on the left hand side"), the right side
+ * the answer. On a phone the picture is left out and the answer follows the
+ * title.
+ */
+export function SplitPage({ eyebrow, title, subtitle, picture, left, children, className }: {
+  /** Above the title: Back, or whose step this is. */
+  eyebrow?: ReactNode
+  title: string
+  subtitle?: string
+  /** Wide screens only. Leave it out only when `left` fills the side. */
+  picture?: ReactNode
+  /** What belongs under the title on every screen. */
+  left?: ReactNode
+  children?: ReactNode
+  className?: string
+}) {
+  return (
+    <div data-testid="split-page" className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14", className)}>
+      <div className="flex min-w-0 flex-col gap-5">
+        {eyebrow}
+        <div>
+          <PageTitle>{title}</PageTitle>
+          {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-snug" style={{ color: "var(--hh-sub)" }}>{subtitle}</p>}
+        </div>
+        {left}
+        {picture && <div className="hidden lg:block">{picture}</div>}
+      </div>
+      {children !== undefined && <div className="flex min-w-0 flex-col gap-5">{children}</div>}
+    </div>
+  )
+}

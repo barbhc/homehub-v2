@@ -65,7 +65,9 @@ const renderAt = (url: string) => render(
   </MemoryRouter>,
 )
 const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
-const fillModel = (brand: string, model: string) => { type(/^Brand/, brand); type(/^Model/, model) }
+/** The page opens on two choices; the fields come after "Type it". */
+const typeIt = () => fireEvent.click(screen.getByRole("button", { name: /^Type it/ }))
+const fillModel = (brand: string, model: string) => { typeIt(); type(/^Brand/, brand); type(/^Model/, model) }
 
 describe("ItemModelsPage — their exact models, one at a time", () => {
   beforeEach(() => {
@@ -79,7 +81,11 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
     expect(await screen.findByText("Dishwasher · 1 of 3")).toBeInTheDocument()
     expect(screen.getByTestId("step-progress")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "What's its exact model?" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "Brand and model" })).toBeInTheDocument()
+    // Two choices and a way past; no fields until one is picked.
+    expect(screen.getByRole("button", { name: /^Scan the label/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Brand/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Skip this one" })).toBeInTheDocument()
     fillModel("Bosch", "SHPM88Z75N")
     expect(screen.getByRole("button", { name: "Save and find the manual" })).toBeEnabled()
     expect(screen.getByRole("button", { name: "Save · next: Washer" })).toBeEnabled()
@@ -132,7 +138,7 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
 
   it("a manual attached: the step ends, and the end says it is being read", async () => {
     const { container } = renderAt("/items/models?ids=d")
-    await screen.findByRole("heading", { name: "What's its exact model?" })
+    await screen.findByRole("heading", { name: "Brand and model" })
     fillModel("Bosch", "SHPM88Z75N")
     fireEvent.click(screen.getByRole("button", { name: "Save and find the manual" }))
     await screen.findByRole("heading", { name: "Add the manual" })
@@ -147,9 +153,10 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
 
   it("one step: no counter and no progress bar", async () => {
     renderAt("/items/models?ids=d&hard=h")
-    await screen.findByRole("heading", { name: "What's its exact model?" })
+    await screen.findByRole("heading", { name: "Brand and model" })
     expect(screen.queryByTestId("step-progress")).toBeNull()
     expect(screen.queryByText(/1 of 1/)).toBeNull()
+    typeIt()
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument()
   })
 

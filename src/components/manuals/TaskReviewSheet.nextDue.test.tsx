@@ -8,6 +8,7 @@
  *    which then travels to the save;
  *  - "Take off schedule" says there will be no date.
  */
+import { pickHowOften, pickRepeats } from "@/test/reviewHelpers"
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { TaskReviewSheet } from "./TaskReviewSheet"
@@ -54,15 +55,15 @@ describe("Review tasks · Next due before Save", () => {
 
   it("monthly → every 2 weeks shows two weeks after the last completion", () => {
     const { card } = renderSheet()
-    fireEvent.click(within(card).getByRole("button", { name: "Something else…" }))
+    pickRepeats("Custom…")
     expect(within(card).getByTestId("next-due")).toHaveTextContent(/^Next due: Nov 3$/)
-    fireEvent.click(within(card).getByRole("button", { name: "Quarterly" }))
+    pickRepeats("Every 3 months")
     expect(within(card).getByTestId("next-due")).toHaveTextContent(/^Next due: Jan 20, 2027$/)
   })
 
   it("seasonal with no known season asks, holds Save, then carries the answer to the save", () => {
     const { card, onSave } = renderSheet()
-    fireEvent.click(within(card).getByRole("button", { name: "Seasonal" }))
+    pickRepeats("Seasonal…")
     expect(within(card).getByText("Which season?")).toBeInTheDocument()
     expect(within(card).queryByTestId("next-due")).toBeNull()
     const save = screen.getByRole("button", { name: "Save changes" })
@@ -79,15 +80,20 @@ describe("Review tasks · Next due before Save", () => {
 
   it("taking it off the schedule says there is no date", () => {
     const { card } = renderSheet()
-    fireEvent.click(within(card).getByRole("button", { name: "Take off schedule" }))
-    expect(within(card).getByTestId("next-due")).toHaveTextContent(/^No due date$/)
+    pickHowOften("When needed")
+    expect(within(card).getByText("Stays on the Coway purifier page. No date, no reminder.")).toBeInTheDocument()
+    // Gone, not greyed out: no rows about a schedule it no longer has.
+    expect(within(card).queryByRole("button", { name: /^Repeats/ })).toBeNull()
+    expect(within(card).queryByText("Last done")).toBeNull()
+    expect(within(card).queryByRole("switch")).toBeNull()
+    expect(within(card).queryByTestId("next-due")).toBeNull()
   })
 
   it("an untouched review is 'Done'; a 'last done' date or a new interval makes it 'Save changes'", () => {
     const { card } = renderSheet()
     // The opened card has its own "Done"; the footer's is the one outside it.
     expect(screen.getAllByRole("button", { name: "Done" }).filter((b) => !card.contains(b))).toHaveLength(1)
-    fireEvent.click(within(card).getByRole("button", { name: /been doing this already/ }))
+    fireEvent.click(within(card).getByRole("button", { name: /^Last done/ }))
     // Claimed today (Oct 28), later than the Oct 20 completion → a month on.
     expect(within(card).getByTestId("next-due")).toHaveTextContent(/^Next due: Nov 28$/)
     expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument()

@@ -1,5 +1,5 @@
 /**
- * "What's its exact model?" for an item that exists (Sonia's test,
+ * "Brand and model" for an item that exists (Sonia's test,
  * 2026-12-14; docs/add-item-flow.md "Brand and model for an existing item").
  * It writes to THAT item and never creates one. Absence here is NOT RENDERED
  * (queryBy… → null), per CLAUDE.md rule 3.
@@ -50,6 +50,9 @@ const renderPage = () => render(
   </MemoryRouter>,
 )
 
+/** The page opens on two choices; the fields come after "Type it". */
+const typeIt = async () => fireEvent.click(await screen.findByRole("button", { name: /^Type it/ }))
+
 describe("ItemModelPage", () => {
   beforeEach(() => {
     updateItemUnit.mockReset(); createItemUnit.mockReset(); getItemUnit.mockReset(); runPostCreateLookup.mockClear()
@@ -57,10 +60,15 @@ describe("ItemModelPage", () => {
     updateItemUnit.mockResolvedValue({ data: null, error: null })
   })
 
-  it("asks for this item's model: its name and room, brand, model — no kind chips, no Back, no lane switch", async () => {
+  it("asks for this item's model: its name and room, then scan or type — no kind chips, no Back, no lane switch", async () => {
     renderPage()
     expect(await screen.findByTestId("item-model-eyebrow")).toHaveTextContent("Dishwasher · Kitchen")
-    expect(screen.getByText("What's its exact model?")).toBeInTheDocument()
+    expect(screen.getByText("Brand and model")).toBeInTheDocument()
+    // Two choices first; the fields and Save are not rendered until one is picked.
+    expect(screen.getByRole("button", { name: /^Scan the label/ })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Brand/)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    await typeIt()
     expect(screen.getByRole("button", { name: "Save and find the manual" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument()
     expect(screen.getByText("Saves to your Dishwasher. Nothing new is added to Items.")).toBeInTheDocument()
@@ -72,7 +80,8 @@ describe("ItemModelPage", () => {
 
   it("Save writes brand and model to THIS item, creates nothing, and returns to its page", async () => {
     renderPage()
-    fireEvent.change(await screen.findByLabelText(/Brand/), { target: { value: "Bosch" } })
+    await typeIt()
+    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: "Bosch" } })
     fireEvent.change(screen.getByLabelText(/Model/), { target: { value: "SHPM65Z55N" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/items/i1"))
@@ -84,7 +93,8 @@ describe("ItemModelPage", () => {
 
   it("Save and find the manual returns with the add-manual dialog asked for", async () => {
     renderPage()
-    fireEvent.change(await screen.findByLabelText(/Brand/), { target: { value: "Bosch" } })
+    await typeIt()
+    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: "Bosch" } })
     fireEvent.change(screen.getByLabelText(/Model/), { target: { value: "SHPM65Z55N" } })
     fireEvent.click(screen.getByRole("button", { name: "Save and find the manual" }))
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/items/i1?addManual=1"))
@@ -93,7 +103,8 @@ describe("ItemModelPage", () => {
   it("a failed save stays on the screen with what was typed and says so", async () => {
     updateItemUnit.mockResolvedValue({ data: null, error: { message: "offline" } })
     renderPage()
-    fireEvent.change(await screen.findByLabelText(/Brand/), { target: { value: "Bosch" } })
+    await typeIt()
+    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: "Bosch" } })
     fireEvent.change(screen.getByLabelText(/Model/), { target: { value: "SHPM65Z55N" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByText(/Couldn't save\. offline/)).toBeInTheDocument()
