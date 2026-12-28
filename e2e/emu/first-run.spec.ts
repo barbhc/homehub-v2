@@ -33,8 +33,10 @@ const WASHER = [
 ]
 const DISHWASHER = [task("Clean the filter", "maintenance", "monthly"), task("Clean the spray arms", "maintenance", "semiannual")]
 
-/** Answers the reader's door and the review's Save; `finish` is the worker being done. */
+/** Answers the reader's door and the review's Save; `finish` is the worker being
+ *  done, and `refuse` turns away the next `n` reads before they start. */
 async function worker(page: Page) {
+  let refusals = 0
   const db = emulatorDb()
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" }
   const json = (result: unknown) => ({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ result }) })
@@ -44,6 +46,7 @@ async function worker(page: Page) {
   await page.route("**/detectDocType", (r) => r.fulfill(json({ docType: "manual", confidence: 0.95, reason: "stub" })))
   await page.route("**/enqueueParse", async (r) => {
     if (r.request().method() !== "POST") return r.fulfill({ status: 204, headers: cors })
+    if (refusals-- > 0) return r.fulfill({ status: 500, contentType: "application/json", headers: cors, body: JSON.stringify({ error: { status: "INTERNAL", message: "INTERNAL" } }) })
     const { data } = r.request().postDataJSON() as { data: { manualId: string } }
     const ref = await manual(data.manualId)
     await ref.set({ parse: { stage: "claude_call", mode: "preview", requestId: `req-${data.manualId}`, error: null, stageAt: Timestamp.now() } }, { merge: true })
@@ -60,6 +63,7 @@ async function worker(page: Page) {
   return {
     saved,
     started,
+    refuse: (n: number) => { refusals = n },
     finish: async (n: number, tasks: ReturnType<typeof task>[]) => {
       const { ref } = started[n]
       await ref.set({ previewDraft: { confidence: "high", chunks: [], tasks }, parse: { stage: "done", stageAt: Timestamp.now(), pdfPages: 24 } }, { merge: true })
@@ -158,7 +162,14 @@ for (const [device, { viewport, insets }] of Object.entries(DEVICES)) {
       await expect(page.getByText("Washer · 1 of 3")).toBeVisible()
       await shot(page, "scan")
       await modelAndManual(page, "LG", "WM4000HWA")
+      // A read the server turns away is said, with a way to try again. Never "Washer done".
+      w.refuse(1)
       await button(page, "Scan the manual").click()
+      await expect(page.getByRole("heading", { name: "Couldn\u2019t read this manual" })).toBeVisible({ timeout: 20_000 })
+      await expect(page.getByRole("heading", { name: "Washer done" })).toHaveCount(0)
+      await expect(page.getByText("INTERNAL")).toHaveCount(0)
+      await shot(page, "refused")
+      await button(page, "Try again").click()
       await expect(page.getByRole("heading", { name: "Reading the manual" })).toBeVisible({ timeout: 20_000 })
       await shot(page, "reading")
       await w.finish(0, WASHER)

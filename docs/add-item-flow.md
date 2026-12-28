@@ -442,7 +442,9 @@ is easy to look up). Mock: project files `multi-select/3-easy-first-*.png`.
   manual · next: …" go straight to the next item; "Do the dishwasher while it
   reads" leaves the read running. Its row then says "Reading its manual", and
   "Its task list is ready" with **Review**, on "done" and at the end. A read
-  that failed says so on its row and on the reading screen.
+  that failed says so on its row and on the reading screen, with **Try again**
+  there. A read the server refused to START is the same screen with its reason,
+  never "Washer done" (2026-12-28: it said "Manual added" and no list came).
 - The reading bar moves without a percentage: the reader reports none.
 - It writes to those items and never creates one.
 - The end, "That's all N": what was saved for each, or Skipped (**Add it** → its

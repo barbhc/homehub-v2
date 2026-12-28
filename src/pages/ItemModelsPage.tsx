@@ -22,6 +22,8 @@ import { Button } from "@/components/ui/button"
 import { ParsePickupCard } from "@/components/manuals/ParsePickupCard"
 import { useItemManuals } from "@/hooks/useItemManuals"
 import { isAwaitingReview, isReading } from "@/lib/manualReviewState"
+import { rescanTargets, startRescanForReview } from "@/lib/manualRescan"
+import { humanizeParseError } from "../../shared/parse/parseErrors"
 import { lowerFirst } from "@/lib/homeWeek"
 import { ItemPicture, PicturePanel } from "@/components/ItemPicture"
 import { kindOf } from "../../shared/care/library"
@@ -40,7 +42,9 @@ import type { ItemUnit } from "@/integrations/types"
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", LINE = "var(--hh-line)", SURFACE = "var(--hh-surface)"
 
 type Outcome =
-  | { kind: "saved" | "manual" | "reading" | "skipped" }
+  | { kind: "saved" | "reading" | "skipped" }
+  /** The manual is saved, but its read was refused, so nothing is reading it. */
+  | { kind: "unread" }
   /** Its task list was reviewed; `saved` tasks and tips were kept. */
   | { kind: "reviewed"; saved: number }
 type Outcomes = Record<string, Outcome>
@@ -70,6 +74,8 @@ export default function ItemModelsPage() {
   const [labelPhoto, setLabelPhoto] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Why this item's read could not start, for the reading screen. */
+  const [startError, setStartError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!homeId) return
@@ -262,7 +268,8 @@ export default function ItemModelsPage() {
           header={header}
           wayOn={nextName ? `Do the ${lowerFirst(nextName)} while it reads` : "Finish up while it reads"}
           laterLabel={nextName ? `Review later · next: ${lowerFirst(nextName)}` : "Review later"}
-          onWayOn={() => advance({ kind: "reading" })}
+          startError={startError}
+          onWayOn={(unread) => advance({ kind: unread ? "unread" : "reading" })}
           onSaved={(saved) => finished({ kind: "reviewed", saved })}
         />
       ) : homeId ? (
@@ -274,9 +281,9 @@ export default function ItemModelsPage() {
           header={header}
           picture={picture}
           skipLabel={nextName ? `Skip the manual · next: ${nextName}` : "Skip the manual"}
-          onAdded={(reading) => {
-            if (!reading) { finished({ kind: "manual" }); return }
-            record(id, { kind: "reading" })
+          onAdded={(failure) => {
+            record(id, { kind: failure ? "unread" : "reading" })
+            setStartError(failure)
             setPhase("reading")
             top()
           }}
@@ -292,7 +299,7 @@ export default function ItemModelsPage() {
  * Leaving is safe: the read runs on the server and its list waits. Parsing
  * reports no percentage, so the bar moves without claiming one.
  */
-function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn, onSaved }: {
+function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, startError = null, onWayOn, onSaved }: {
   homeId: string
   item: ItemUnit
   header: ReactNode
@@ -300,14 +307,33 @@ function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn
   wayOn: string
   /** The way past once its list is here. */
   laterLabel?: string
-  onWayOn: () => void
+  /** The read was refused before it began, and why. No stage is written for
+   *  that, so the live manual cannot say it. */
+  startError?: string | null
+  /** `unread`: nothing is reading the manual. */
+  onWayOn: (unread: boolean) => void
   onSaved: (saved: number) => void
 }) {
   const live = useItemManuals(homeId, item.item_unit_id)
   const listReady = live.manuals.some(isAwaitingReview)
-  const failed = !listReady && !live.manuals.some(isReading) && live.manuals.some((m) => m.parse_stage === "error")
+  const [refusal, setRefusal] = useState(startError)
+  const [starting, setStarting] = useState(false)
+  const idle = !listReady && !live.manuals.some(isReading)
+  const failed = idle && live.manuals.some((m) => m.parse_stage === "error")
+  const notStarted = idle && refusal !== null
+  const unread = failed || notStarted
+  // Newest first, so the one just added. Never a reference document.
+  const target = unread ? rescanTargets(live.manuals)[0] : undefined
+  const readAgain = async () => {
+    if (!target) return
+    setStarting(true)
+    const res = await startRescanForReview(homeId, target)
+    setStarting(false)
+    // Queued for capacity is waiting its turn, not refused.
+    setRefusal(res.ok || res.queued ? null : `Manual saved, but the read could not start: ${humanizeParseError(res.error)}`)
+  }
   const later = (label: string) => (
-    <button type="button" onClick={onWayOn} className="min-h-11 w-full text-[0.9375rem] font-semibold" style={{ color: SUB }}>{label}</button>
+    <button type="button" onClick={() => onWayOn(false)} className="min-h-11 w-full text-[0.9375rem] font-semibold" style={{ color: SUB }}>{label}</button>
   )
 
   if (listReady) {
@@ -321,7 +347,7 @@ function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn
       </div>
     )
   }
-  const trouble = failed || live.status === "failed"
+  const trouble = unread || live.status === "failed"
   return (
     <div data-duo-split="" className="mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14" data-testid="step-reading">
       <div className="flex flex-col gap-5">
@@ -330,9 +356,10 @@ function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn
       </div>
       <div className="flex flex-col gap-5 lg:pt-12">
         <div className="text-center" role={trouble ? "alert" : "status"}>
-          <PageTitle>{failed ? "Couldn\u2019t read this manual" : trouble ? "Couldn\u2019t check on the manual" : "Reading the manual"}</PageTitle>
+          <PageTitle>{unread ? "Couldn\u2019t read this manual" : trouble ? "Couldn\u2019t check on the manual" : "Reading the manual"}</PageTitle>
           <p className="mt-1.5 text-[0.9375rem] leading-snug" style={{ color: SUB }}>
-            {failed ? "It\u2019s saved. Try again from the item\u2019s page."
+            {notStarted ? refusal
+              : failed ? "It\u2019s saved. Try again now, or later from the item\u2019s page."
               : trouble ? "Check your connection. The read goes on without you."
                 : "About 4 minutes. Its full task list opens here when ready."}
           </p>
@@ -342,8 +369,9 @@ function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn
             <div className="hh-scanrail h-full rounded-full" style={{ background: "var(--hh-teal-fill)" }} />
           </div>
         )}
-        {live.status === "failed" && <Button variant="outline" className="h-12 w-full text-base" onClick={live.retry}>Try again</Button>}
-        <button type="button" onClick={onWayOn} className="min-h-12 w-full rounded-xl px-4 text-base font-semibold" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
+        {target && <Button className="h-12 w-full text-base" disabled={starting} onClick={() => void readAgain()}>{starting ? "Starting\u2026" : "Try again"}</Button>}
+        {!unread && live.status === "failed" && <Button variant="outline" className="h-12 w-full text-base" onClick={live.retry}>Try again</Button>}
+        <button type="button" onClick={() => onWayOn(unread)} className="min-h-12 w-full rounded-xl px-4 text-base font-semibold" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
           {trouble ? "Go on" : wayOn}
         </button>
       </div>
@@ -381,8 +409,8 @@ function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded
   header: ReactNode
   picture: ReactNode
   skipLabel: string
-  /** The manual is attached; `reading` when its read started. */
-  onAdded: (reading: boolean) => void
+  /** The manual is attached; `failure` is why its read could not start, or null. */
+  onAdded: (failure: string | null) => void
   onSkip: () => void
 }) {
   const mgmt = useManualManagement({ itemId: item.item_unit_id, homeId, userId, setChunks: () => {}, setTasks: () => {} })
@@ -395,7 +423,7 @@ function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded
   useEffect(() => {
     if (!opened.current) { opened.current = true; handleOpenAddManual("upload") }
     if (addManualOpen) sawOpen.current = true
-    else if (sawOpen.current && !reported.current) { reported.current = true; onAdded(!parseError) }
+    else if (sawOpen.current && !reported.current) { reported.current = true; onAdded(parseError) }
   }, [addManualOpen, handleOpenAddManual, onAdded, parseError])
 
   const model = [item.brand, item.model].filter(Boolean).join(" ")
@@ -460,13 +488,13 @@ function StepRow({ homeId, item, outcome, waiting, onReview }: {
 }) {
   if (waiting) return <Row item={item} line={waiting} now={waiting === "Up next"} />
   if (!outcome || outcome.kind === "skipped") return <Row item={item} line="Skipped"><AddLink item={item} label="Add it" /></Row>
-  if (outcome.kind === "reading") return <ReadingRow homeId={homeId} item={item} onReview={onReview} />
-  const line = outcome.kind === "reviewed" ? `${outcome.saved} saved` : outcome.kind === "manual" ? "Manual added" : "Model saved. Manual any time"
+  if (outcome.kind === "reading" || outcome.kind === "unread") return <ReadingRow homeId={homeId} item={item} unread={outcome.kind === "unread"} onReview={onReview} />
+  const line = outcome.kind === "reviewed" ? `${outcome.saved} saved` : "Model saved. Manual any time"
   return <Row item={item} line={line}><Tick /></Row>
 }
 
 /** An item left while its manual was being read: live, so its list can be opened from here. */
-function ReadingRow({ homeId, item, onReview }: { homeId: string | undefined; item: ItemUnit; onReview: () => void }) {
+function ReadingRow({ homeId, item, unread, onReview }: { homeId: string | undefined; item: ItemUnit; unread: boolean; onReview: () => void }) {
   const { manuals } = useItemManuals(homeId, item.item_unit_id)
   if (manuals.some(isAwaitingReview)) {
     return (
@@ -475,7 +503,7 @@ function ReadingRow({ homeId, item, onReview }: { homeId: string | undefined; it
       </Row>
     )
   }
-  const failed = !manuals.some(isReading) && manuals.some((m) => m.parse_stage === "error")
+  const failed = !manuals.some(isReading) && (unread || manuals.some((m) => m.parse_stage === "error"))
   return <Row item={item} line={failed ? "Couldn\u2019t read its manual. Try again from its page" : "Reading its manual"} />
 }
 

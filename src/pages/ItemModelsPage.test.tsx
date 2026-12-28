@@ -31,12 +31,16 @@ vi.mock("@/modules/inventory/services/productLookupService", () => ({
 }))
 vi.mock("@/modules/inventory/services/postCreateLookup", () => ({ runPostCreateLookup: async () => {} }))
 const addManual = vi.fn()
+/** Set to have the server refuse to start the read. */
+const refusal = vi.hoisted(() => ({ now: null as string | null }))
+const startParse = vi.hoisted(() => vi.fn())
+vi.mock("@/modules/knowledge/services/parseManualService", async (orig) => ({ ...(await orig<object>()), startParse }))
 // The item page's add path, faked: open on arrival, closed once a manual is attached.
 vi.mock("@/hooks/useManualManagement", () => ({
   useManualManagement: ({ itemId }: { itemId: string }) => {
     const [open, setOpen] = useState(false)
     return {
-      addManualOpen: open, addLoading: false, parsePhase: false, addError: null, parseError: null,
+      addManualOpen: open, addLoading: false, parsePhase: false, addError: null, parseError: refusal.now,
       setAddError: () => {},
       handleOpenAddManual: () => setOpen(true),
       handleAddManual: async () => { addManual(itemId); setOpen(false) },
@@ -87,7 +91,7 @@ const fillModel = (brand: string, model: string) => { typeIt(); type(/^Brand/, b
 
 describe("ItemModelsPage — their exact models, one at a time", () => {
   beforeEach(() => {
-    updateItemUnit.mockReset(); createItemUnit.mockReset(); getItemUnit.mockReset(); addManual.mockReset()
+    updateItemUnit.mockReset(); createItemUnit.mockReset(); getItemUnit.mockReset(); addManual.mockReset(); startParse.mockReset(); refusal.now = null
     manualsOf.now = {}; picked.props = null
     getItemUnit.mockImplementation(async (_h: string, id: string) => ({ data: ITEMS[id], error: null }))
     updateItemUnit.mockResolvedValue({ data: null, error: null })
@@ -219,6 +223,53 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
     await screen.findByText("Washer · 2 of 2")
     fireEvent.click(screen.getByRole("button", { name: "Skip this one" }))
     expect(within(await screen.findByTestId("exact-models-end")).getAllByTestId("end-row")[0]).toHaveTextContent("Couldn’t read its manual")
+  })
+
+  describe("the read is refused before it starts", () => {
+    const REFUSED = "Manual saved, but the read could not start: the monthly limit is used up."
+    /** Saved, and no stage written: nothing is reading it. */
+    const UNREAD = [{ manual_id: "m", item_unit_id: "d", role: "primary", parse_stage: null, has_preview_draft: false, parsed_at: null, parse_mode: null }]
+    const toRefusal = async () => {
+      refusal.now = REFUSED
+      const { container } = renderAt("/items/models?ids=d,w")
+      await screen.findByRole("heading", { name: "Brand and model" })
+      fillModel("Bosch", "SHPM88Z75N")
+      fireEvent.click(screen.getByRole("button", { name: "Save and find the manual" }))
+      await screen.findByRole("heading", { name: "Add the manual" })
+      manualsOf.now.d = UNREAD
+      const input = container.querySelector('input[type="file"][accept*="pdf"]') as HTMLInputElement
+      fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "manual.pdf", { type: "application/pdf" })] } })
+      fireEvent.click(await screen.findByRole("button", { name: "Scan the manual" }))
+      await screen.findByRole("heading", { name: "Couldn’t read this manual" })
+    }
+
+    it("says why, never \"done\" or \"reading\", and the end says so too", async () => {
+      await toRefusal()
+      expect(screen.getByRole("alert")).toHaveTextContent(REFUSED)
+      expect(screen.queryByRole("heading", { name: "Dishwasher done" })).toBeNull()
+      expect(screen.queryByRole("progressbar", { name: "Reading the manual" })).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Go on" }))
+      await screen.findByText("Washer · 2 of 2")
+      fireEvent.click(screen.getByRole("button", { name: "Skip this one" }))
+      expect(within(await screen.findByTestId("exact-models-end")).getAllByTestId("end-row")[0]).toHaveTextContent("Couldn’t read its manual")
+    })
+
+    it("Try again starts that manual's read", async () => {
+      startParse.mockResolvedValue({ ok: true, requestId: "r2" })
+      await toRefusal()
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      expect(await screen.findByRole("heading", { name: "Reading the manual" })).toBeInTheDocument()
+      expect(startParse).toHaveBeenCalledExactlyOnceWith("m", { homeId: "h1", mode: "preview" })
+    })
+
+    it("a second refusal keeps the way to try again", async () => {
+      startParse.mockResolvedValue({ ok: false, error: "Something broke." })
+      await toRefusal()
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      await waitFor(() => expect(startParse).toHaveBeenCalled())
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeEnabled()
+      expect(screen.getByRole("heading", { name: "Couldn’t read this manual" })).toBeInTheDocument()
+    })
   })
 
   it("the end: Add more items under the list, and one filled button, Go to Home", async () => {
