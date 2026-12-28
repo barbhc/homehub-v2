@@ -138,7 +138,7 @@ test.describe("journey walks", () => {
     await expect(page.getByText("You changed this. Winterizing stays on.")).toBeVisible()
     await page.getByRole("button", { name: "Undo" }).click()
     await expect(page.getByText("Pipes rarely freeze here")).toBeVisible()
-    await page.getByRole("radio", { name: /Condo/ }).click()
+    await page.getByRole("radio", { name: /condo or TIC/ }).click()
     await snap(page, "J1", "area", "Step 2 of 3: 94110 · San Francisco County — 'Pipes rarely freeze here' (USDA 10b) and 'Earthquake risk is high' (FEMA), each with Not true here; Condo picked",
       page.getByText("What your area means for upkeep"))
     await page.getByRole("button", { name: "See this month" }).click()
@@ -270,7 +270,7 @@ test.describe("journey walks", () => {
     await zipField.fill("94110")
     await page.getByRole("button", { name: /^Continue$/ }).click()
     await expect(page.getByText("94110 · San Francisco County")).toBeVisible({ timeout: 20_000 })
-    await page.getByRole("radio", { name: /Condo/ }).click()
+    await page.getByRole("radio", { name: /condo or TIC/ }).click()
     await page.getByRole("button", { name: "See this month" }).click()
     await expect(page.getByText("Worth doing this month")).toBeVisible({ timeout: 20_000 })
     // Not now on the list: nothing is added, and the sheet asks to keep the area and home type.

@@ -14,6 +14,7 @@
  *   3. Write the profile the steps collected: zip, area, home type, answers —
  *      and own-or-rent when the home type answered it and nothing is stored.
  *   4. Add each picked task, skipping any a failed attempt already added.
+ *   5. Add each thing she listed, with its common task (firstMinuteItems.ts).
  */
 import { collection, getDocs } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
@@ -25,6 +26,7 @@ import { entryByKey, type ExistingTask } from "../../../../shared/care/library"
 import { assertServed } from "@/lib/assertServed"
 import { track } from "@/lib/analytics"
 import { reportFirstMinute } from "./firstMinuteTelemetry"
+import { addItems, type PendingItem } from "./firstMinuteItems"
 
 /** D1a: the home is named for her; she renames it from the switcher. */
 export const FIRST_HOME_NAME = "My home"
@@ -33,15 +35,17 @@ export type CommitInput = {
   userId: string
   patch: DraftProfile
   tasks: PendingTask[]
+  items?: PendingItem[]
   createdHomeId: string | null
   addedKeys: string[]
+  createdItems?: Record<string, string>
 }
 
 export type CommitResult =
-  | { kind: "saved"; homeId: string; addedKeys: string[] }
+  | { kind: "saved"; homeId: string; addedKeys: string[]; createdItems?: Record<string, string> }
   /** The account already has a different home. Nothing was written. */
   | { kind: "existing"; homeId: string; homeName: string }
-  | { kind: "failed"; message: string; createdHomeId: string | null; addedKeys: string[] }
+  | { kind: "failed"; message: string; createdHomeId: string | null; addedKeys: string[]; createdItems?: Record<string, string> }
 
 const OFFLINE = "Unable to connect. Check your internet connection and try again."
 
@@ -87,17 +91,27 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
 
   const added = await addTasks(homeId, input.tasks, input.addedKeys)
   if (added.failed.length) return fail(added.message, homeId, added.addedKeys)
-  return { kind: "saved", homeId, addedKeys: added.addedKeys }
+  return addTheItems(homeId, homeId, input.items ?? [], input.createdItems ?? {}, added.addedKeys)
+}
+
+async function addTheItems(homeId: string, createdHomeId: string | null, items: PendingItem[], created: Record<string, string>, addedKeys: string[]): Promise<CommitResult> {
+  if (items.length === 0) return { kind: "saved", homeId, addedKeys }
+  const r = await addItems(homeId, items, { created, addedKeys })
+  return r.message
+    ? { kind: "failed", message: r.message, createdHomeId, addedKeys: r.addedKeys, createdItems: r.created }
+    : { kind: "saved", homeId, addedKeys: r.addedKeys, createdItems: r.created }
 }
 
 /**
  * Add the picked tasks to a home that already existed ("Add them to it").
  * Its own profile answers are left alone.
  */
-export async function addToExistingHome(homeId: string, tasks: PendingTask[], addedKeys: string[]): Promise<CommitResult> {
+export async function addToExistingHome(
+  homeId: string, tasks: PendingTask[], addedKeys: string[], items: PendingItem[] = [], createdItems: Record<string, string> = {},
+): Promise<CommitResult> {
   const added = await addTasks(homeId, tasks, addedKeys)
   if (added.failed.length) return { kind: "failed", message: added.message, createdHomeId: null, addedKeys: added.addedKeys }
-  return { kind: "saved", homeId, addedKeys: added.addedKeys }
+  return addTheItems(homeId, null, items, createdItems, added.addedKeys)
 }
 
 /** Their own home, with nothing set up yet? "unknown" when the profile can't be read. */

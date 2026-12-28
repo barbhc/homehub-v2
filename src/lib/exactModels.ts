@@ -58,6 +58,18 @@ export function careForTicked(ticked: Appliance[], ctx: HomeContext): { applianc
   })
 }
 
+/**
+ * After several things are added at once: "Add the brand and model", asked once
+ * for all of them (Barb, 2026-12-28). A thing that is hard to identify is never
+ * on that page; all hard, and there is nothing to ask, so Home.
+ */
+export function modelsPath(made: { id: string; kind: CareKind | null }[]): string {
+  const isHard = (m: { kind: CareKind | null }) => m.kind !== null && hardToIdentify(m.kind)
+  const easy = made.filter((m) => !isHard(m)).map((m) => m.id)
+  const hard = made.filter(isHard).map((m) => m.id)
+  return easy.length ? `/onboarding/models?ids=${easy.join(",")}${hard.length ? `&hard=${hard.join(",")}` : ""}` : "/home"
+}
+
 /** The step-through's query: easy ids are the steps, hard ids are listed at the end. */
 export function parseStepsQuery(params: URLSearchParams): { steps: string[]; hard: string[] } {
   const ids = (k: string) => (params.get(k) ?? "").split(",").map((s) => s.trim()).filter(Boolean)

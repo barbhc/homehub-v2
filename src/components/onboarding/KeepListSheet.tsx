@@ -23,7 +23,8 @@ export type KeepSheetView =
   | { kind: "ask"; title: string; description: string; error?: string | null }
   | { kind: "saving"; title: string; slow?: boolean }
   | { kind: "error"; message: string }
-  | { kind: "existing"; homeName: string; count: number }
+  /** `what`: "this task", "these 3 tasks", "3 items and 2 tasks"; `add` is the button's. */
+  | { kind: "existing"; homeName: string; what: string; add: string }
 
 type Props = {
   view: KeepSheetView | null
@@ -34,7 +35,6 @@ type Props = {
 }
 
 const TITLE = "font-display text-[1.375rem] leading-7 font-bold tracking-[-0.01em]"
-const tasks = (n: number) => `${n} task${n === 1 ? "" : "s"}`
 
 export function KeepListSheet({ view, onClose, onRetry, onAddToExisting, onSkipExisting }: Props) {
   // While saving the sheet can't be dismissed — until it has been slow, then it
@@ -71,10 +71,10 @@ export function KeepListSheet({ view, onClose, onRetry, onAddToExisting, onSkipE
           <>
             <SheetHeader>
               <SheetTitle className={TITLE}>You already have a home</SheetTitle>
-              <SheetDescription>Add {view.count === 1 ? "this task" : `these ${tasks(view.count)}`} to “{view.homeName}”?</SheetDescription>
+              <SheetDescription>Add {view.what} to “{view.homeName}”?</SheetDescription>
             </SheetHeader>
             <div className="flex flex-col gap-1 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-              <Button className="h-12 w-full text-base" onClick={onAddToExisting}>Add {tasks(view.count)}</Button>
+              <Button className="h-12 w-full text-base" onClick={onAddToExisting}>Add {view.add}</Button>
               <button type="button" onClick={onSkipExisting} className="block min-h-11 w-full text-center font-medium text-muted-foreground">
                 Don’t add
               </button>

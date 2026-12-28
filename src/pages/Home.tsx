@@ -25,6 +25,7 @@ import { MonthlyRefreshCard } from "@/components/home/MonthlyRefreshCard"
 import { useReminderAsk } from "@/hooks/useReminderAsk"
 import { askStartersForHome } from "../../shared/care/dayOne"
 import { localToday } from "../../shared/dates/calendar"
+import { useFirstThing } from "@/hooks/useFirstThing"
 import { DesktopHome } from "@/components/home/DesktopHome"
 import { ZipRow } from "@/components/home/ZipRow"
 import { collapsedKey, readLocal } from "@/components/home/dayOneData"
@@ -232,6 +233,9 @@ export default function Home() {
   // The forward schedule feeds the same week list, so a row taken off it must
   // leave this feed too — or a Done task in its Undo window would still show.
   const visibleUpcoming = useMemo(() => upcoming?.filter(notJustDone) ?? upcoming, [upcoming, notJustDone])
+
+  // Read from the visible rows, so a Done takes the card away and its Undo brings it back.
+  const first = useFirstThing(homeId || null, homeTasks, visibleUpcoming)
 
   // Skeleton ONLY when there is genuinely nothing to paint — see
   // shouldShowHomeSkeleton for why `isLoading` alone was the wrong gate.
@@ -465,6 +469,7 @@ export default function Home() {
               onRetryExtras={() => void refresh()}
               nextStep={nextStep}
               belowNextUp={zipRowFor("phone")}
+              first={first}
               cleaningGuides={cleaningGuides}
               level={level}
               homeId={homeId || null}
@@ -498,6 +503,7 @@ export default function Home() {
             onSnooze={handleSnooze}
             nextStep={nextStep ?? undefined}
             belowNextUp={zipRowFor("desktop")}
+            first={first}
           />
         </div>
           </>

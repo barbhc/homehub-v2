@@ -17,6 +17,7 @@ export type FirstMinuteStage =
   | "lookup"
   | "create_home"
   | "profile"
+  | "items"
   | "tasks"
   /** Making the account, or signing in, from the "Keep your list" sheet. */
   | "auth"

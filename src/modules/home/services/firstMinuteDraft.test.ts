@@ -39,8 +39,8 @@ describe("parseDraft", () => {
       createdHomeId: 7, addedKeys: ["a", 3],
     }))
     expect(d).toEqual({
-      v: 1, step: "zip", profile: { climate: "cold", care_facts: { has_fireplace: false } },
-      list: null, pending: null, createdHomeId: null, addedKeys: ["a"], savedAt: 0,
+      v: 1, step: "choose", start: null, profile: { climate: "cold", care_facts: { has_fireplace: false } },
+      list: null, items: { ids: [], untasked: [] }, createdItems: {}, pending: null, createdHomeId: null, addedKeys: ["a"], savedAt: 0,
     })
   })
 })

@@ -1,19 +1,29 @@
 /**
- * "Their exact models", one at a time — after several things are added on
- * Home (Sonia's test 2026-12-14, I2: "bulk select and then go into detail for
- * each"; owner, 2026-12-23, mock: project files multi-select/3-easy-first).
+ * Several items, one at a time (Sonia's test 2026-12-14, I2: "bulk select and
+ * then go into detail for each"; Barb, 2026-12-28: finish one, "and then after
+ * doing that for one item, continuing on to another"; mock ad54504b).
  *
  * `/items/models?ids=a,b,c&hard=d`: the steps are the items easy to identify
  * (appliances); the hard ones (a furnace, central air, a water heater) are
- * never a step, only listed at the end with a quiet way in. Each step is the
- * exact-model screen for that item, then its manual. It WRITES TO THOSE ITEMS
- * and never creates one. Close leaves at any point; what was saved stays.
+ * never a step, only listed at the end with a quiet way in. One item's step is
+ *
+ *   brand and model → its manual → the read → its full task list → "Washer done"
+ *
+ * and every part can be passed. A read takes minutes, so the next item can
+ * start while it runs; its list then waits on "done" and at the end. It WRITES
+ * TO THOSE ITEMS and never creates one. Close leaves at any point; what was
+ * saved stays.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Link, useNavigate, useSearchParams } from "react-router-dom"
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom"
+import { CheckIcon, ChevronRightIcon, PlusIcon } from "lucide-react"
 import { PageContainer, PageTitle, SplitPage, LoadErrorState } from "@/components/layout"
-import { PicturePanel } from "@/components/ItemPicture"
+import { Button } from "@/components/ui/button"
+import { ParsePickupCard } from "@/components/manuals/ParsePickupCard"
+import { useItemManuals } from "@/hooks/useItemManuals"
+import { isAwaitingReview, isReading } from "@/lib/manualReviewState"
+import { lowerFirst } from "@/lib/homeWeek"
+import { ItemPicture, PicturePanel } from "@/components/ItemPicture"
 import { kindOf } from "../../shared/care/library"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
 import { ManualStep } from "@/components/smart-add/ManualStep"
@@ -29,20 +39,21 @@ import type { ItemUnit } from "@/integrations/types"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", LINE = "var(--hh-line)", SURFACE = "var(--hh-surface)"
 
-type Outcome = "reading" | "manual" | "saved" | "skipped"
-type Phase = "model" | "manual" | "end"
+type Outcome =
+  | { kind: "saved" | "manual" | "reading" | "skipped" }
+  /** Its task list was reviewed; `saved` tasks and tips were kept. */
+  | { kind: "reviewed"; saved: number }
+type Outcomes = Record<string, Outcome>
+type Phase = "model" | "manual" | "reading" | "done" | "end"
 
-const OUTCOME_WORDS: Record<Exclude<Outcome, "skipped">, string> = {
-  reading: "Reading the manual",
-  manual: "Manual added",
-  saved: "Model saved",
-}
-
-const modelLine = (item: ItemUnit) => [item.brand, item.model].filter(Boolean).join(" ")
+/** The end survives a visit to "Add more items" and back. */
+const outcomesFrom = (state: unknown): Outcomes | null =>
+  state && typeof state === "object" && "outcomes" in state && state.outcomes && typeof state.outcomes === "object" ? state.outcomes as Outcomes : null
 
 export default function ItemModelsPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { home } = useCurrentHome()
   const { user } = useAuth()
   const homeId = home?.home_id
@@ -51,8 +62,10 @@ export default function ItemModelsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [index, setIndex] = useState(0)
-  const [phase, setPhase] = useState<Phase>(steps.length ? "model" : "end")
-  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
+  const [phase, setPhase] = useState<Phase>(steps.length && !outcomesFrom(location.state) ? "model" : "end")
+  const [outcomes, setOutcomes] = useState<Outcomes>(() => outcomesFrom(location.state) ?? {})
+  /** An earlier item whose list came in while a later one was being done. */
+  const [reviewing, setReviewing] = useState<string | null>(null)
   const [data, setData] = useState<IdentifyData>(DEFAULT_IDENTIFY_DATA)
   const [labelPhoto, setLabelPhoto] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
@@ -82,8 +95,20 @@ export default function ItemModelsPage() {
   const nextName = nextId && items?.[nextId]?.display_name
   const counted = steps.length > 1
 
+  const top = () => window.scrollTo?.(0, 0)
+  const record = (itemId: string, outcome: Outcome): Outcomes => {
+    const next = { ...outcomes, [itemId]: outcome }
+    setOutcomes(next)
+    return next
+  }
+  const toEnd = (all: Outcomes) => {
+    setPhase("end")
+    void navigate({ search: location.search }, { replace: true, state: { outcomes: all } })
+  }
+
+  /** On to the next item's model, or the end. */
   const advance = (outcome: Outcome) => {
-    setOutcomes((o) => ({ ...o, [id]: outcome }))
+    const all = record(id, outcome)
     setError(null)
     setLabelPhoto(null)
     if (index + 1 < steps.length) {
@@ -91,8 +116,16 @@ export default function ItemModelsPage() {
       setIndex(index + 1)
       setData(next ? identifyFromItem(next) : DEFAULT_IDENTIFY_DATA)
       setPhase("model")
-    } else setPhase("end")
-    window.scrollTo?.(0, 0)
+    } else toEnd(all)
+    top()
+  }
+
+  /** This item is finished: say so, unless it was the last. */
+  const finished = (outcome: Outcome) => {
+    const all = record(id, outcome)
+    if (index + 1 < steps.length) setPhase("done")
+    else toEnd(all)
+    top()
   }
 
   const save = async (thenManual: boolean) => {
@@ -105,10 +138,10 @@ export default function ItemModelsPage() {
     const saved = res.item
     setItems((xs) => ({ ...xs, [id]: saved }))
     if (thenManual) {
-      setOutcomes((o) => ({ ...o, [id]: "saved" }))
+      record(id, { kind: "saved" })
       setPhase("manual")
-      window.scrollTo?.(0, 0)
-    } else advance("saved")
+      top()
+    } else advance({ kind: "saved" })
   }
 
   const close = () => navigate("/home")
@@ -122,13 +155,40 @@ export default function ItemModelsPage() {
   }
   if (!items) return <PageContainer><div /></PageContainer>
 
+  const back = reviewing ? items[reviewing] : undefined
+  if (back && homeId) {
+    return (
+      <PageContainer>
+        <ReadingPhase
+          key={back.item_unit_id}
+          homeId={homeId}
+          item={back}
+          header={<StepHeader name={back.display_name ?? ""} index={steps.indexOf(back.item_unit_id)} total={steps.length} counted={counted} onClose={close} />}
+          wayOn="Back"
+          onWayOn={() => { setReviewing(null); top() }}
+          onSaved={(saved) => {
+            const all = record(back.item_unit_id, { kind: "reviewed", saved })
+            if (phase === "end") toEnd(all)
+            setReviewing(null)
+            top()
+          }}
+        />
+      </PageContainer>
+    )
+  }
+
+  const present = (ids: string[]) => ids.map((x) => items[x]).filter((x): x is ItemUnit => !!x)
   if (phase === "end") {
+    const all = present(steps)
     return (
       <PageContainer>
         <EndScreen
-          steps={steps.map((s) => items[s]).filter((x): x is ItemUnit => !!x)}
-          hard={hard.map((h) => items[h]).filter((x): x is ItemUnit => !!x)}
+          homeId={homeId}
+          header={counted && all.length > 0 ? <StepHeader name={all[all.length - 1].display_name ?? ""} index={steps.length - 1} total={steps.length} counted={counted} onClose={close} /> : null}
+          steps={all}
+          hard={present(hard)}
           outcomes={outcomes}
+          onReview={(x) => { setReviewing(x); top() }}
           onDone={close}
         />
       </PageContainer>
@@ -141,7 +201,7 @@ export default function ItemModelsPage() {
       <PageContainer>
         <StepHeader name="" index={index} total={steps.length} counted={counted} onClose={close} />
         <p className="text-[0.9375rem]" style={{ color: SUB }}>This item isn't here any more.</p>
-        <button type="button" onClick={() => advance("skipped")} className="min-h-11 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
+        <button type="button" onClick={() => advance({ kind: "skipped" })} className="min-h-11 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
           {nextName ? `Next: ${nextName}` : "Finish"}
         </button>
       </PageContainer>
@@ -170,13 +230,41 @@ export default function ItemModelsPage() {
             saveLabel={nextName ? `Save · next: ${nextName}` : "Save"}
             saveNote={
               <div className="flex justify-center">
-                <button type="button" onClick={() => advance("skipped")} disabled={saving} className="min-h-11 px-2 text-[0.9375rem] font-semibold" style={{ color: SUB }}>
+                <button type="button" onClick={() => advance({ kind: "skipped" })} disabled={saving} className="min-h-11 px-2 text-[0.9375rem] font-semibold" style={{ color: SUB }}>
                   Skip this one
                 </button>
               </div>
             }
           />
         </SplitPage>
+      ) : phase === "done" ? (
+        <SplitPage eyebrow={header} title={`${name} done`} picture={<PicturePanel kinds={[kindOf(item) ?? "other"]} done />}>
+          <Rows>
+            {steps.map((s, i) => {
+              const x = items[s]
+              return x && (
+                <StepRow key={s} homeId={homeId} item={x} outcome={i <= index ? outcomes[s] : undefined}
+                  waiting={i === index + 1 ? "Up next" : i > index ? "After that" : undefined}
+                  onReview={() => { setReviewing(s); top() }} />
+              )
+            })}
+          </Rows>
+          <div className="flex flex-col gap-1">
+            <Button className="h-12 w-full text-base" onClick={() => advance(outcomes[id])}>{nextName ? `Next: ${lowerFirst(nextName)}` : "Next"}</Button>
+            <button type="button" onClick={close} className="min-h-11 w-full text-[0.9375rem] font-semibold" style={{ color: SUB }}>Finish later</button>
+          </div>
+        </SplitPage>
+      ) : homeId && phase === "reading" ? (
+        <ReadingPhase
+          key={id}
+          homeId={homeId}
+          item={item}
+          header={header}
+          wayOn={nextName ? `Do the ${lowerFirst(nextName)} while it reads` : "Finish up while it reads"}
+          laterLabel={nextName ? `Review later · next: ${lowerFirst(nextName)}` : "Review later"}
+          onWayOn={() => advance({ kind: "reading" })}
+          onSaved={(saved) => finished({ kind: "reviewed", saved })}
+        />
       ) : homeId ? (
         <ManualPhase
           key={id}
@@ -186,11 +274,80 @@ export default function ItemModelsPage() {
           header={header}
           picture={picture}
           skipLabel={nextName ? `Skip the manual · next: ${nextName}` : "Skip the manual"}
-          onAdded={(reading) => advance(reading ? "reading" : "manual")}
-          onSkip={() => advance("saved")}
+          onAdded={(reading) => {
+            if (!reading) { finished({ kind: "manual" }); return }
+            record(id, { kind: "reading" })
+            setPhase("reading")
+            top()
+          }}
+          onSkip={() => advance({ kind: "saved" })}
         />
       ) : null}
     </PageContainer>
+  )
+}
+
+/**
+ * The read, then its full task list, in place (mock "Reading the manual").
+ * Leaving is safe: the read runs on the server and its list waits. Parsing
+ * reports no percentage, so the bar moves without claiming one.
+ */
+function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn, onSaved }: {
+  homeId: string
+  item: ItemUnit
+  header: ReactNode
+  /** The way past while it reads. */
+  wayOn: string
+  /** The way past once its list is here. */
+  laterLabel?: string
+  onWayOn: () => void
+  onSaved: (saved: number) => void
+}) {
+  const live = useItemManuals(homeId, item.item_unit_id)
+  const listReady = live.manuals.some(isAwaitingReview)
+  const failed = !listReady && !live.manuals.some(isReading) && live.manuals.some((m) => m.parse_stage === "error")
+  const later = (label: string) => (
+    <button type="button" onClick={onWayOn} className="min-h-11 w-full text-[0.9375rem] font-semibold" style={{ color: SUB }}>{label}</button>
+  )
+
+  if (listReady) {
+    return (
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-5 lg:max-w-[930px]" data-testid="step-review">
+        {header}
+        <ParsePickupCard homeId={homeId} itemUnitId={item.item_unit_id} itemName={item.display_name ?? "This item"}
+          itemCategory={item.category} itemBrand={item.brand} itemModel={item.model}
+          manuals={live.manuals} watched={live.watched} openHere onReviewSaved={onSaved} />
+        {later(laterLabel)}
+      </div>
+    )
+  }
+  const trouble = failed || live.status === "failed"
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14" data-testid="step-reading">
+      <div className="flex flex-col gap-5">
+        {header}
+        <PicturePanel kinds={[kindOf(item) ?? "other"]} />
+      </div>
+      <div className="flex flex-col gap-5 lg:pt-12">
+        <div className="text-center" role={trouble ? "alert" : "status"}>
+          <PageTitle>{failed ? "Couldn\u2019t read this manual" : trouble ? "Couldn\u2019t check on the manual" : "Reading the manual"}</PageTitle>
+          <p className="mt-1.5 text-[0.9375rem] leading-snug" style={{ color: SUB }}>
+            {failed ? "It\u2019s saved. Try again from the item\u2019s page."
+              : trouble ? "Check your connection. The read goes on without you."
+                : "About 4 minutes. Its full task list opens here when ready."}
+          </p>
+        </div>
+        {!trouble && (
+          <div className="mx-auto h-1.5 w-4/5 overflow-hidden rounded-full" style={{ background: LINE }} role="progressbar" aria-label="Reading the manual">
+            <div className="hh-scanrail h-full rounded-full" style={{ background: "var(--hh-teal-fill)" }} />
+          </div>
+        )}
+        {live.status === "failed" && <Button variant="outline" className="h-12 w-full text-base" onClick={live.retry}>Try again</Button>}
+        <button type="button" onClick={onWayOn} className="min-h-12 w-full rounded-xl px-4 text-base font-semibold" style={{ background: "var(--hh-teal-wash)", color: TEAL }}>
+          {trouble ? "Go on" : wayOn}
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -260,60 +417,103 @@ function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded
   )
 }
 
-function EndScreen({ steps, hard, outcomes, onDone }: { steps: ItemUnit[]; hard: ItemUnit[]; outcomes: Record<string, Outcome>; onDone: () => void }) {
-  const row = (item: ItemUnit, outcome: Outcome | undefined, hardOne: boolean) => {
-    const ok = !hardOne && outcome !== undefined && outcome !== "skipped"
+function Rows({ children }: { children: ReactNode }) {
+  return <ul className="divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: LINE }}>{children}</ul>
+}
+
+function Row({ item, line, now = false, children }: { item: ItemUnit; line: ReactNode; now?: boolean; children?: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3.5 p-3.5" style={now ? { background: "var(--hh-teal-wash)" } : undefined} data-testid="end-row">
+      <ItemPicture item={item} size={52} className={now ? "bg-[var(--hh-surface)]!" : undefined} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[1rem] font-bold leading-snug" style={{ color: INK }}>{item.display_name}</span>
+        <span className="mt-0.5 block text-[0.8125rem] leading-snug" style={now ? { color: TEAL, fontWeight: 600 } : { color: SUB }}>{line}</span>
+      </span>
+      {children}
+    </li>
+  )
+}
+
+const Tick = () => (
+  <span className="grid size-[26px] shrink-0 place-items-center rounded-full" style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}>
+    <CheckIcon className="size-3.5" strokeWidth={3} aria-label="Done" />
+  </span>
+)
+
+function AddLink({ item, label }: { item: ItemUnit; label: string }) {
+  return (
+    <Link to={`/items/${item.item_unit_id}/model`} className="inline-flex min-h-11 shrink-0 items-center gap-0.5 text-[0.875rem] font-semibold" style={{ color: TEAL }} aria-label={`${label}: ${item.display_name}`}>
+      {label}
+      <ChevronRightIcon className="size-4" aria-hidden />
+    </Link>
+  )
+}
+
+/** One item on "Washer done" and "That's all 3": what was saved, or what is still to come. */
+function StepRow({ homeId, item, outcome, waiting, onReview }: {
+  homeId: string | undefined
+  item: ItemUnit
+  outcome: Outcome | undefined
+  /** Not reached yet. */
+  waiting?: "Up next" | "After that"
+  onReview: () => void
+}) {
+  if (waiting) return <Row item={item} line={waiting} now={waiting === "Up next"} />
+  if (!outcome || outcome.kind === "skipped") return <Row item={item} line="Skipped"><AddLink item={item} label="Add it" /></Row>
+  if (outcome.kind === "reading") return <ReadingRow homeId={homeId} item={item} onReview={onReview} />
+  const line = outcome.kind === "reviewed" ? `${outcome.saved} saved` : outcome.kind === "manual" ? "Manual added" : "Model saved. Manual any time"
+  return <Row item={item} line={line}><Tick /></Row>
+}
+
+/** An item left while its manual was being read: live, so its list can be opened from here. */
+function ReadingRow({ homeId, item, onReview }: { homeId: string | undefined; item: ItemUnit; onReview: () => void }) {
+  const { manuals } = useItemManuals(homeId, item.item_unit_id)
+  if (manuals.some(isAwaitingReview)) {
     return (
-      <div key={item.item_unit_id} className="flex min-h-14 items-center gap-3 px-3.5 py-2.5" style={{ borderTop: `1px solid ${LINE}` }} data-testid="end-row">
-        <span className="grid size-[22px] shrink-0 place-items-center rounded-full" style={ok ? { background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" } : { border: `1.5px solid ${LINE}` }} aria-hidden>
-          {ok && <CheckIcon className="size-3.5" strokeWidth={3} />}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[0.9375rem] font-semibold" style={{ color: INK }}>{item.display_name}</span>
-          <span className="block text-[0.8125rem]" style={{ color: SUB }}>
-            {hardOne ? "Typical care is set" : ok ? modelLine(item) : "Skipped"}
-          </span>
-        </span>
-        {ok ? (
-          <span className="text-[0.8125rem]" style={{ color: SUB }}>{OUTCOME_WORDS[outcome as Exclude<Outcome, "skipped">]}</span>
-        ) : (
-          <Link to={`/items/${item.item_unit_id}/model`} className="inline-flex min-h-11 items-center gap-0.5 text-[0.875rem] font-semibold" style={{ color: TEAL }} aria-label={`${hardOne ? "Add model" : "Add it"}: ${item.display_name}`}>
-            {hardOne ? "Add model" : "Add it"}
-            <ChevronRightIcon className="size-4" aria-hidden />
-          </Link>
-        )}
-      </div>
+      <Row item={item} line="Its task list is ready">
+        <button type="button" onClick={onReview} aria-label={`Review: ${item.display_name}`} className="min-h-11 shrink-0 rounded-full border px-4 text-[0.875rem] font-semibold" style={{ borderColor: TEAL, color: TEAL }}>Review</button>
+      </Row>
     )
   }
+  const failed = !manuals.some(isReading) && manuals.some((m) => m.parse_stage === "error")
+  return <Row item={item} line={failed ? "Couldn\u2019t read its manual. Try again from its page" : "Reading its manual"} />
+}
+
+function EndScreen({ homeId, header, steps, hard, outcomes, onReview, onDone }: {
+  homeId: string | undefined
+  header: ReactNode
+  steps: ItemUnit[]
+  hard: ItemUnit[]
+  outcomes: Outcomes
+  onReview: (itemId: string) => void
+  onDone: () => void
+}) {
+  const only = steps.length === 1 ? steps[0] : null
+  const title = only
+    ? (outcomes[only.item_unit_id] && outcomes[only.item_unit_id].kind !== "skipped" ? `${only.display_name} done` : "That's it")
+    : steps.length ? `That's all ${steps.length}` : "That's all"
   return (
-    <div className="pt-2" data-testid="exact-models-end">
-      <div className="text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: TEAL }}>Your exact models</div>
-      <PageTitle className="mt-1">
-        {steps.length === 1 ? "That's it" : `That's all ${steps.length}`}
-      </PageTitle>
-      <p className="mt-1 text-[0.9375rem]" style={{ color: SUB }}>Each manual's own schedule comes in for you to review once it's read.</p>
-      {steps.length > 0 && (
-        <div className="mt-4 overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: LINE }}>
-          <div style={{ marginTop: -1 }}>{steps.map((s) => row(s, outcomes[s.item_unit_id], false))}</div>
-        </div>
-      )}
-      {hard.length > 0 && (
-        <>
-          <h2 className="mt-6 text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: SUB }}>Typical care is fine for now</h2>
-          <div className="mt-2 overflow-hidden rounded-2xl border" style={{ background: SURFACE, borderColor: LINE }}>
-            <div style={{ marginTop: -1 }}>{hard.map((h) => row(h, undefined, true))}</div>
+    <div data-testid="exact-models-end">
+      <SplitPage eyebrow={header} title={title} picture={<PicturePanel kinds={[...steps, ...hard].map((x) => kindOf(x) ?? "other")} done />}>
+        {steps.length > 0 && (
+          <Rows>
+            {steps.map((x) => <StepRow key={x.item_unit_id} homeId={homeId} item={x} outcome={outcomes[x.item_unit_id]} onReview={() => onReview(x.item_unit_id)} />)}
+          </Rows>
+        )}
+        {hard.length > 0 && (
+          <div>
+            <h2 className="text-[0.8125rem] font-bold uppercase tracking-[0.4px]" style={{ color: SUB }}>Typical care is fine for now</h2>
+            <div className="mt-2"><Rows>{hard.map((x) => <Row key={x.item_unit_id} item={x} line="Typical care is set"><AddLink item={x} label="Add model" /></Row>)}</Rows></div>
+            <p className="mt-2 text-[0.8125rem] leading-snug" style={{ color: SUB }}>Their labels can be hard to reach. If you or a pro find one, add it any time.</p>
           </div>
-          <p className="mt-2 text-[0.8125rem] leading-snug" style={{ color: SUB }}>
-            Water heaters, furnaces and central air are harder to identify. The label can be hard to reach, so we didn't ask. If you or a pro find it, add it from its page.
-          </p>
-        </>
-      )}
-      {steps.some((s) => outcomes[s.item_unit_id] === "skipped") && (
-        <p className="mt-2 text-[0.8125rem]" style={{ color: SUB }}>Skipped ones wait on each item's page, under Make Homehub more useful.</p>
-      )}
-      <button type="button" onClick={onDone} className="mt-5 inline-flex min-h-11 w-full items-center justify-center rounded-full px-5 text-[0.9375rem] font-bold" style={{ background: "var(--hh-teal-fill)", color: "var(--hh-on-fill)" }}>
-        Done
-      </button>
+        )}
+        <Link to="/items/more" className="flex min-h-[76px] items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed px-4" style={{ borderColor: TEAL, color: TEAL }}>
+          <PlusIcon className="size-6 shrink-0" strokeWidth={2.4} aria-hidden />
+          <span className="flex-1 text-[1rem] font-bold">Add more items</span>
+          <ChevronRightIcon className="size-[18px]" aria-hidden />
+        </Link>
+        <Button className="h-12 w-full text-base" onClick={onDone}>Go to Home</Button>
+      </SplitPage>
     </div>
   )
 }

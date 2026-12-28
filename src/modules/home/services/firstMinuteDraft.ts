@@ -16,6 +16,7 @@ import { toArea } from "./homeProfileService"
 import type { CareFacts } from "../../../../shared/care/library"
 import type { Hazard } from "../../../../shared/area/zipArea"
 import { reportFirstMinute } from "./firstMinuteTelemetry"
+import { NO_ITEMS, thingFor, type DraftItems, type PendingItem } from "./firstMinuteItems"
 
 export const DRAFT_KEY = "homehub:firstMinuteDraft"
 /** Set (sessionStorage) when a save is asked for in THIS browser visit. A
@@ -25,7 +26,11 @@ export const SAVE_MARK_KEY = "homehub:firstMinuteSaveAsked"
 /** A draft nobody has touched for this long is from a different time; start over. */
 export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 
-export type Step = "zip" | "area" | "list" | "addzip"
+/** `choose` is the front door; `tick` and `jobs` are "List what I own". */
+export type Step = "choose" | "zip" | "area" | "list" | "addzip" | "tick" | "jobs"
+/** What she came to do first (Barb, 2026-12-28). It decides where the save lands
+ *  and which first thing Home leads with. */
+export type Start = "needs" | "own" | "one" | "fix"
 export type Answer = "yes" | "no" | "unsure"
 export type WhyNot = "building" | "none" | "recent" | "not_for_me"
 
@@ -49,32 +54,39 @@ export type PendingTask = { key: string; due: string }
 
 /** What they asked to save while signed out: their list, or just the home ("Not now"). */
 export type Pending =
+  /** "Add 3 items and 2 tasks". */
+  | { kind: "items"; patch: DraftProfile; items: PendingItem[] }
   | { kind: "add"; patch: DraftProfile; tasks: PendingTask[] }
   | { kind: "keep"; patch: DraftProfile }
 
 export type FirstMinuteDraft = {
   v: 1
   step: Step
+  start: Start | null
   profile: DraftProfile
   list: DraftList | null
+  items: DraftItems
   pending: Pending | null
   /** A home this flow created on a save that then failed part way: Try again reuses it. */
   createdHomeId: string | null
   /** Tasks already written on such a save: Try again skips them. */
   addedKeys: string[]
+  /** Items already made on such a save (picked id → item id): Try again reuses them. */
+  createdItems: Record<string, string>
   /** When it was last written (ms), so an old draft can be dropped. */
   savedAt: number
 }
 
 export const EMPTY_DRAFT: FirstMinuteDraft = {
-  v: 1, step: "zip", profile: {}, list: null, pending: null, createdHomeId: null, addedKeys: [], savedAt: 0,
+  v: 1, step: "choose", start: null, profile: {}, list: null, items: NO_ITEMS, pending: null, createdHomeId: null, addedKeys: [], createdItems: {}, savedAt: 0,
 }
 
 // ── parsing ──────────────────────────────────────────────────────────────────
 
 type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x)
-const STEPS: readonly Step[] = ["zip", "area", "list", "addzip"]
+const STEPS: readonly Step[] = ["choose", "zip", "area", "list", "addzip", "tick", "jobs"]
+const STARTS: readonly Start[] = ["needs", "own", "one", "fix"]
 const HOME_TYPES: readonly HomeType[] = ["house", "condo", "townhouse", "apartment", "other"]
 const CLIMATES: readonly Climate[] = ["mild", "moderate", "cold", "hot"]
 const OWNERSHIPS = ["own", "rent"] as const
@@ -158,10 +170,28 @@ function parseList(x: unknown): DraftList | null {
   }
 }
 
+const strings = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : [])
+
+function parseItems(x: unknown): DraftItems {
+  if (!isObj(x)) return NO_ITEMS
+  const ids = [...new Set(strings(x.ids))].filter((id) => thingFor(id) !== null)
+  return { ids, untasked: strings(x.untasked).filter((id) => ids.includes(id)) }
+}
+
 function parsePending(x: unknown): Pending | null {
   if (!isObj(x)) return null
   const patch = parseProfile(x.patch)
   if (x.kind === "keep") return { kind: "keep", patch }
+  if (x.kind === "items" && Array.isArray(x.items)) {
+    // The name and kind are read from the id again, never from storage.
+    const items = x.items.flatMap((i): PendingItem[] => {
+      const thing = isObj(i) && typeof i.id === "string" ? thingFor(i.id) : null
+      if (!isObj(i) || !thing) return []
+      const t = i.task
+      return [{ ...thing, task: isObj(t) && typeof t.key === "string" && isDate(t.due) ? { key: t.key, due: t.due } : null }]
+    })
+    return items.length ? { kind: "items", patch, items } : null
+  }
   if (x.kind !== "add" || !Array.isArray(x.tasks)) return null
   const tasks = x.tasks.flatMap((t): PendingTask[] =>
     isObj(t) && typeof t.key === "string" && isDate(t.due) ? [{ key: t.key, due: t.due }] : [])
@@ -181,12 +211,15 @@ export function parseDraft(raw: string | null): FirstMinuteDraft | null {
   if (!isObj(x) || x.v !== 1) return null
   return {
     v: 1,
-    step: oneOf(STEPS, x.step) ?? "zip",
+    step: oneOf(STEPS, x.step) ?? "choose",
+    start: oneOf(STARTS, x.start) ?? null,
     profile: parseProfile(x.profile),
     list: parseList(x.list),
+    items: parseItems(x.items),
     pending: parsePending(x.pending),
     createdHomeId: typeof x.createdHomeId === "string" && x.createdHomeId ? x.createdHomeId : null,
-    addedKeys: Array.isArray(x.addedKeys) ? x.addedKeys.filter((k): k is string => typeof k === "string") : [],
+    addedKeys: strings(x.addedKeys),
+    createdItems: stringRecord(x.createdItems, (v) => (typeof v === "string" && v ? v : undefined)),
     savedAt: typeof x.savedAt === "number" && Number.isFinite(x.savedAt) ? x.savedAt : 0,
   }
 }
@@ -270,5 +303,5 @@ export function startingDraft(): FirstMinuteDraft {
       extra: { step: d.step, kind: d.pending?.kind ?? null, ageMinutes: Math.round((Date.now() - d.savedAt) / 60_000) },
     })
   }
-  return { ...d, pending: null, createdHomeId: null, addedKeys: [] }
+  return { ...d, pending: null, createdHomeId: null, addedKeys: [], createdItems: {} }
 }

@@ -6,7 +6,7 @@ import { readPreviewDraft, commitReviewedDraft } from "@/modules/knowledge/servi
 import { startRescanForReview } from "@/lib/manualRescan"
 import { capacityNotice } from "@/lib/scanCapacity"
 import { TaskReviewSheet } from "./TaskReviewSheet"
-import { draftReviewCounts, keepTheseSummary, rowsFrom, savePayloadFrom } from "./reviewRows"
+import { draftReviewCounts, keepTheseSummary, rowsFrom, savedCount, savePayloadFrom } from "./reviewRows"
 import { upkeepKindsPhrase } from "@/lib/upkeepKinds"
 import { recordParseFeedback } from "@/modules/knowledge/services/parseFeedbackService"
 import type { PreviewChunk, PreviewResult, PreviewTask } from "@/modules/knowledge/types/previewTypes"
@@ -85,6 +85,7 @@ export function ParsePickupCard({
   watched,
   onReviewSaved,
   onFound,
+  openHere = false,
 }: {
   homeId: string
   itemUnitId: string
@@ -98,7 +99,11 @@ export function ParsePickupCard({
   manuals: ManualDocument[]
   /** Manuals whose current read this page watched run (useItemManuals). */
   watched: ReadonlySet<string>
-  onReviewSaved: () => void
+  /** `saved`: how many tasks and tips were kept. */
+  onReviewSaved: (saved: number) => void
+  /** The page exists to review this read (one item at a time, after it is added):
+   *  the review opens in place as soon as its draft is here, watched or not. */
+  openHere?: boolean
   /** What the read found, once its draft is on hand (null while it isn't): the
    *  empty Upkeep card counts it too, from this one count. */
   onFound?: (found: ManualFound | null) => void
@@ -144,7 +149,8 @@ export function ParsePickupCard({
   // a door asking), so they read the latest values through refs.
   const watchedRef = useRef(watched)
   const openRef = useRef(open)
-  useEffect(() => { watchedRef.current = watched; openRef.current = open })
+  const openHereRef = useRef(openHere)
+  useEffect(() => { watchedRef.current = watched; openRef.current = open; openHereRef.current = openHere })
   /** The run whose draft is on hand. */
   const loadedRef = useRef<{ manualId: string; runKey: string } | null>(null)
   /** Runs whose draft has nothing to decide (HH-137): they never open the
@@ -161,7 +167,10 @@ export function ParsePickupCard({
   const openIfDue = useCallback((manualId: string, runKey: string) => {
     const asked = takeReviewRequest(manualId)
     if (openRef.current) return
-    if (asked) {
+    if (openHereRef.current && !quietRuns.current.has(runKey)) {
+      autoOpened.add(runKey)
+      setOpen("inline")
+    } else if (asked) {
       setDismissed((prev) => ({ ...prev, [manualId]: false }))
       setOpen("sheet")
     } else if (watchedRef.current.has(manualId) && !autoOpened.has(runKey) && !quietRuns.current.has(runKey)) {
@@ -329,7 +338,7 @@ export function ParsePickupCard({
     if (!res.ok) { setKeepError(res.error); return }
     setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
     clearParsePending(manualId)
-    onReviewSaved()
+    onReviewSaved(savedCount({ tasks, chunks }))
   }
 
   // The one review element, built once and rendered in exactly one place —
@@ -374,7 +383,7 @@ export function ParsePickupCard({
         setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
         setOpen(null)
         clearParsePending(manualId)
-        onReviewSaved()
+        onReviewSaved(savedCount({ tasks, chunks }))
         return null
       }}
       // The one review that HAS a manual behind it, so the one that can offer
