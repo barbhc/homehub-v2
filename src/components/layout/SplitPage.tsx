@@ -33,7 +33,7 @@ export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, pictu
   className?: string
 }) {
   return (
-    <div data-testid="split-page" className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14", className)}>
+    <div data-testid="split-page" data-duo-split="" className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14", className)}>
       <div className="flex min-w-0 flex-col gap-5">
         {eyebrow}
         {titleHidden ? <h1 className="sr-only">{title}</h1> : <div>
@@ -41,7 +41,7 @@ export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, pictu
           {subtitle && <p className="mt-1.5 text-[0.9375rem] leading-snug" style={{ color: "var(--hh-sub)" }}>{subtitle}</p>}
         </div>}
         {left}
-        {picture && <div className="hidden lg:block">{picture}</div>}
+        {picture && <div data-duo-picture="" className="hidden lg:block">{picture}</div>}
       </div>
       {children !== undefined && <div className="flex min-w-0 flex-col gap-5">{children}</div>}
     </div>

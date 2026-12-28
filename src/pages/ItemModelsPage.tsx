@@ -323,7 +323,7 @@ function ReadingPhase({ homeId, item, header, wayOn, laterLabel = wayOn, onWayOn
   }
   const trouble = failed || live.status === "failed"
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14" data-testid="step-reading">
+    <div data-duo-split="" className="mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14" data-testid="step-reading">
       <div className="flex flex-col gap-5">
         {header}
         <PicturePanel kinds={[kindOf(item) ?? "other"]} />

@@ -59,6 +59,9 @@ const EXTRA_STATES = [
   "manual dock: item",
   "ask saved toast",
   "first minute",
+  "first run: front door",
+  "first run: tick list",
+  "first run: answer",
   "ui dropdown open",
   "ui select open",
 ]

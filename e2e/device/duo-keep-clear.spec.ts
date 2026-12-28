@@ -393,6 +393,39 @@ const EXTRA_STATES: GateState[] = [
     // Its footer (the Continue bar) is the thing judged.
     mustShow: (p) => p.getByRole("button", { name: /^Continue$/ }).filter(visible).first(),
   },
+  // The first run (2026-12-28). Open, these are two sides across both pages.
+  {
+    name: "first run: front door",
+    signedOut: true,
+    open: (p) => gotoStable(p, "/onboarding/first"),
+    mustShow: (p) => p.getByRole("button", { name: /^Something else/ }).filter(visible).first(),
+  },
+  {
+    name: "first run: tick list",
+    signedOut: true,
+    open: async (p) => {
+      await gotoStable(p, "/onboarding/first")
+      await p.getByRole("button", { name: /^List what I own/ }).click()
+      for (const n of ["Washer", "Microwave"]) await p.getByRole("button", { name: n, exact: true }).click()
+    },
+    mustShow: (p) => p.getByRole("button", { name: "Next", exact: true }).filter(visible).first(),
+  },
+  {
+    name: "first run: answer",
+    signedOut: true,
+    open: async (p) => {
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" }
+      const answer = { aboutHome: true, headline: "Usually a clogged filter.", steps: ["Turn it off.", "Rinse the filter."], note: "Still full? Call a repair person.", pro: false, kind: "dishwasher" }
+      await p.route("**/frontDoor", (r) => (r.request().method() === "POST"
+        ? r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ result: { answer } }) })
+        : r.fulfill({ status: 204, headers: cors })))
+      await gotoStable(p, "/onboarding/first")
+      await p.getByRole("button", { name: /^Fix or figure something out/ }).click()
+      await p.getByRole("button", { name: "The toilet keeps running" }).click()
+      await p.getByRole("button", { name: "Continue" }).click()
+    },
+    mustShow: (p) => p.getByRole("button", { name: "Add my dishwasher" }).filter(visible).first(),
+  },
   // Radix poppers place themselves beside their trigger and treat the window
   // as their boundary (r2r3 spec 2.6, "known gaps"), so one of each is judged
   // open, in every setup.
@@ -672,7 +705,10 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           // the header or the column strip. The frame itself (the open
           // phone's fixed AppLayout root, which holds them all) is the one
           // container that may span them.
-          if (zones && !el.querySelector("[data-duo-main]") && !Object.values(zones).some((z) => inside(r, z))) {
+          // The manual review (mock ad54504b) is that kind of container too:
+          // it draws nothing itself, and each of its two panels is judged.
+          const boxes = el.matches('[data-duo-review="panels"]') ? Array.from(el.querySelectorAll("[data-duo-split] > section")).map((s) => s.getBoundingClientRect()) : [r]
+          if (zones && !el.querySelector("[data-duo-main]") && !(boxes.length && boxes.every((b) => Object.values(zones).some((z) => inside(b, z))))) {
             outsideZones.add(`${describe(el)} ${cs.position} ${rectStr(r)}`)
           }
         }
@@ -680,6 +716,8 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         if (lowerTop !== undefined) {
           for (const el of Array.from(document.querySelectorAll('[role=dialog], [role=alertdialog], [data-slot="sheet-content"], [data-slot="dialog-content"], [data-duo-dock]'))) {
             if (hidden(el)) continue
+            // The manual review is a whole page here, not a sheet (mock ad54504b).
+            if (el.matches('[data-duo-review="page"]')) continue
             const r = el.getBoundingClientRect()
             if (r.width < 1 || r.height < 1 || scrimOf(el) === el) continue
             if (r.top < lowerTop - 0.5 || r.bottom > H + 0.5) notLower.add(`${describe(el)} ${rectStr(r)}`)
@@ -769,6 +807,16 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           await frame()
           const b = el.getBoundingClientRect()
           stays = Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5
+        }
+        // The review page scrolls its own list, not the document.
+        const list = el.closest<HTMLElement>('[data-duo-review="page"] [data-duo-review-list]')
+        if (stays && list) {
+          const a = el.getBoundingClientRect().top
+          const was = list.scrollTop
+          list.scrollTop = was > 0 ? 0 : 100
+          await frame()
+          stays = Math.abs(el.getBoundingClientRect().top - a) < 0.5
+          list.scrollTop = was
         }
         if (stays) {
           const h = hits.get(el) ?? { hazards: new Set<string>(), box: c.box }
