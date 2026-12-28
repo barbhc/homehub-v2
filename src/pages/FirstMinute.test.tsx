@@ -215,6 +215,23 @@ describe("the front door — what would you like to do first", () => {
     expect(svc.commit.mock.calls[1][0]).toMatchObject({ createdHomeId: "h1", createdItems: { washer: "i1" } })
   })
 
+  it("Try again tapped the instant it appears still knows the home already made", async () => {
+    seed({ step: "jobs", start: "own", items: { ids: ["washer"], untasked: [] } })
+    renderFlow()
+    svc.commit.mockResolvedValueOnce({ kind: "failed", message: "Offline.", createdHomeId: "h1", addedKeys: [], createdItems: { washer: "i1" } })
+    // Runs as soon as the button is in the page, before React's passive effects.
+    const watch = new MutationObserver(() => {
+      const again = [...document.querySelectorAll("button")].find((b) => b.textContent === "Try again")
+      if (again) { watch.disconnect(); again.click() }
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+    tap("Add 1 item and 1 task")
+    await screen.findByText(/^MODELS|^HOME/)
+    watch.disconnect()
+    expect(svc.commit).toHaveBeenCalledTimes(2)
+    expect(svc.commit.mock.calls[1][0]).toMatchObject({ createdHomeId: "h1", createdItems: { washer: "i1" } })
+  })
+
   it("Start with one appliance: an account, then straight to it", async () => {
     svc.user = null
     const { rerender } = renderFlow()

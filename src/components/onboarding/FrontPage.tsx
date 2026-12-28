@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { ChevronLeftIcon } from "lucide-react"
 import { PageContainer, SplitPage } from "@/components/layout"
-import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { useTwoSides } from "@/duo/useTwoSides"
 
 export function BackButton({ onClick, label = "Back" }: { onClick: () => void; label?: string }) {
   return (
@@ -13,7 +13,8 @@ export function BackButton({ onClick, label = "Back" }: { onClick: () => void; l
 
 /**
  * A full-screen onboarding page, before the app's own bars exist: one column
- * and a footer pinned to the bottom on a phone; two sides on a wide screen,
+ * and a footer pinned to the bottom on a phone; two sides on a wide screen
+ * (and on the open iPhone Duo),
  * where the footer sits under the side it belongs to.
  */
 export function FrontPage({ inApp = false, onBack, eyebrow, footer, footerSide = "right", left, children, ...page }: {
@@ -31,7 +32,7 @@ export function FrontPage({ inApp = false, onBack, eyebrow, footer, footerSide =
   footerSide?: "left" | "right"
   children?: ReactNode
 }) {
-  const wide = useIsDesktop()
+  const wide = useTwoSides()
   const pinned = !!footer && !wide && !inApp
   const inline = !!footer && !pinned
   const split = (
@@ -43,7 +44,7 @@ export function FrontPage({ inApp = false, onBack, eyebrow, footer, footerSide =
   )
   if (inApp) return <PageContainer>{split}</PageContainer>
   return (
-    <div className="min-h-screen bg-background">
+    <div data-duo-front="" className="min-h-screen bg-background">
       <div className={`px-5 pt-[max(1.5rem,env(safe-area-inset-top))] lg:pt-16 ${pinned ? "pb-48" : "pb-10"}`}>
         {split}
       </div>

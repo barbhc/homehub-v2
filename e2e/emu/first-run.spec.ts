@@ -105,11 +105,34 @@ async function modelAndManual(page: Page, brand: string, model: string) {
 
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first()
 
-for (const [device, viewport] of [["phone", { width: 390, height: 844 }], ["desktop", DESKTOP_VIEWPORT]] as const) {
+/**
+ * The iPhone Duo's three poses are walked only when asked for
+ * (FIRST_RUN_DUO=1): CI judges their layout in e2e/device/duo-keep-clear.
+ */
+type Device = { viewport: { width: number; height: number }; insets?: { top: number; right: number; bottom: number; left: number } }
+const DEVICES: Record<string, Device> = process.env.FIRST_RUN_DUO
+  ? {
+      open: { viewport: { width: 951, height: 669 }, insets: { top: 0, right: 84, bottom: 34, left: 0 } },
+      upright: { viewport: { width: 669, height: 951 }, insets: { top: 82, right: 0, bottom: 34, left: 0 } },
+      closed: { viewport: { width: 466, height: 678 }, insets: { top: 0, right: 84, bottom: 34, left: 0 } },
+    }
+  : { phone: { viewport: { width: 390, height: 844 } }, desktop: { viewport: DESKTOP_VIEWPORT } }
+const DUO_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+
+for (const [device, { viewport, insets }] of Object.entries(DEVICES)) {
   test.describe(`first run (${device})`, () => {
-    test.use({ viewport, storageState: { cookies: [], origins: [] } })
+    test.use({ viewport, storageState: { cookies: [], origins: [] }, ...(insets ? { userAgent: DUO_UA, hasTouch: true, isMobile: true } : {}) })
+    test.beforeEach(async ({ page }) => {
+      if (!insets) return
+      await page.addInitScript(() => {
+        const stamp = () => { document.documentElement.setAttribute("data-native", "true"); document.documentElement.setAttribute("data-platform", "ios") }
+        if (document.documentElement) stamp()
+        else document.addEventListener("readystatechange", stamp, { once: true })
+      })
+      await (await page.context().newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets })
+    })
     const shot = async (page: Page, name: string) => {
-      if (SHOTS) { await page.waitForTimeout(350); await page.screenshot({ path: `${SHOTS}/${device}-${test.info().project.use.colorScheme ?? "light"}-${name}.png` }) }
+      if (SHOTS) { await page.waitForTimeout(650); await page.screenshot({ path: `${SHOTS}/${device}-${test.info().project.use.colorScheme ?? "light"}-${name}.png` }) }
     }
 
     test("List what I own: three things, one at a time, then Home leads with the first task", async ({ page }) => {
@@ -154,6 +177,11 @@ for (const [device, viewport] of [["phone", { width: 390, height: 844 }], ["desk
       await expect(button(page, "Save all 4")).toBeVisible({ timeout: 20_000 })
       await expect(page.getByRole("button", { name: "What saving does" })).toBeVisible()
       await shot(page, "review")
+      // Any task opens to change; Done closes it and keeps the list.
+      await page.getByText("Clean the water inlet filters").filter({ visible: true }).first().click()
+      await expect(page.getByText("How often?").filter({ visible: true }).first()).toBeVisible()
+      await shot(page, "edit")
+      await button(page, "Done").click()
       await button(page, "Save all 4").click()
       await expect(page.getByRole("heading", { name: "Washer done" })).toBeVisible({ timeout: 20_000 })
       await expect(page.getByText("4 saved")).toBeVisible()

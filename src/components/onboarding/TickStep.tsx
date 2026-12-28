@@ -88,7 +88,7 @@ export function TickStep({ inApp, title, offer, picked, onChange, onBack, onNext
         </>
       }>
       {/* Wide screens only: what is ticked, drawn beside the list. */}
-      <div className="hidden lg:block" aria-hidden>
+      <div data-duo-picture="" className="hidden lg:block" aria-hidden>
         {picked.length === 0 ? <PicturePanel kinds={["house"]} /> : (
           <div className="grid grid-cols-3 gap-2.5" data-testid="ticked-pictures">
             {picked.map((id) => {

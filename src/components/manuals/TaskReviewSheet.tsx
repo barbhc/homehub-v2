@@ -29,7 +29,8 @@ import {
 import { TASK_LEVEL_COPY, type TaskLevel } from "../../../shared/tasks/taskLevel"
 import type { KindInput } from "../../../shared/care/library"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
-import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { useTwoSides } from "@/duo/useTwoSides"
+import { useDuoPose } from "@/duo/useDuoPose"
 import { NextDueLine } from "@/components/care/NextDue"
 import { HowOften } from "./HowOften"
 import { planFor, type CadenceFacts } from "@/modules/care/services/cadenceChangeService"
@@ -322,7 +323,9 @@ export function TaskReviewSheet({
   const [saveError, setSaveError] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   /** Wide screens show the list on the left and the open task on the right. */
-  const wide = useIsDesktop()
+  const wide = useTwoSides()
+  // The unfolded phone held upright: tall enough for a page of its own.
+  const fullPage = useDuoPose() === "upright"
 
   // A new draft (or focus) starts the review over — in the render that brings
   // it, so no frame shows the old rows against the new draft.
@@ -1036,7 +1039,7 @@ export function TaskReviewSheet({
   })
 
   const body = (
-    <div ref={scrollRef} className={cn("flex-1 overflow-y-auto overscroll-contain py-3", (!inline || wide) && "min-h-0 px-4")}>
+    <div ref={scrollRef} data-duo-review-list="" className={cn("flex-1 overflow-y-auto overscroll-contain py-3", (!inline || wide) && "min-h-0 px-4")}>
       {/* Before anything else, because it changes what the whole review means: a
           tester downloaded only the cover page, we accepted it in silence, and
           the generic tasks we produced were indistinguishable from
@@ -1097,7 +1100,7 @@ export function TaskReviewSheet({
       ? <section className="flex flex-col gap-0">{header}{body}{footer}</section>
       : (
         <Sheet open={open} onOpenChange={onOpenChange}>
-          <SheetContent side="bottom" className="flex h-[92dvh] flex-col gap-0 overflow-hidden rounded-t-3xl p-0">
+          <SheetContent side="bottom" data-duo-review={fullPage ? "page" : undefined} className="flex h-[92dvh] flex-col gap-0 overflow-hidden rounded-t-3xl p-0">
             <SheetHeader className="gap-0 p-0">{header}</SheetHeader>
             {body}
             {footer}
@@ -1107,7 +1110,7 @@ export function TaskReviewSheet({
   }
 
   const panels = (
-    <div className={cn("mx-auto grid w-full max-w-[1000px] grid-cols-2 gap-6", inline ? "h-[calc(100dvh-var(--review-top,10rem))] min-h-[26rem]" : "h-full px-6 py-8")}>
+    <div data-duo-split="review" className={cn("mx-auto grid w-full max-w-[1000px] grid-cols-2 gap-6", inline ? "h-[calc(100dvh-var(--review-top,10rem))] min-h-[26rem]" : "h-full px-6 py-8")}>
       <section aria-label="Tasks" className="flex min-h-0 max-h-full flex-col self-start overflow-hidden rounded-[22px] border border-border bg-background">
         {header}
         {body}
@@ -1142,7 +1145,7 @@ function PageContent({ children }: { children: React.ReactNode }) {
   const [top] = useState(() =>
     Math.max(0, document.querySelector("header")?.getBoundingClientRect().bottom ?? 0))
   return (
-    <SheetContent side="bottom" showCloseButton={false} overlayClassName="bg-transparent"
+    <SheetContent side="bottom" data-duo-review="panels" showCloseButton={false} overlayClassName="bg-transparent"
       className="h-auto border-0 p-0 shadow-none" style={{ top }}>
       {children}
     </SheetContent>

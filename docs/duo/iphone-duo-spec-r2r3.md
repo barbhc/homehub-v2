@@ -110,7 +110,9 @@ Open phone:
 - **O7** The row whose page is open on the right is marked on the left (`aria-current="true"`)
   and no other row is.
 - **O8** Every fixed, sticky or portalled surface lies wholly inside one page, the header or the
-  column strip. Nothing spans the gutter. Full-window scrims are the one exception, on purpose.
+  column strip. Nothing spans the gutter. Full-window scrims are one exception, on purpose.
+  The other (Barb's first-run mock, 2026-12-28): screens drawn as two sides (`data-duo-split`: the
+  first run, one item at a time, the manual review) use both pages, each side wholly inside its own.
 - **O9** The lit tab is the left page's section.
 
 Upright:
@@ -122,7 +124,9 @@ Upright:
   dialog, toast, popover or sticky header. "Stays put" is measured, not judged by CSS: a control
   whose box is the same at two scroll positions of the page, or any control on a page that cannot
   scroll.
-- **U4** Sheets, dialogs and the manual dock sit wholly in the lower half (y ≥ 507.5).
+- **U4** Sheets, dialogs and the manual dock sit wholly in the lower half (y ≥ 507.5). The manual
+  review is not a sheet here: it is a page of its own under the camera block (Barb's first-run mock,
+  2026-12-28), and its list can always scroll the band's height.
 - **U5** Scrolling content may pass through the band (it is one full page; question 1 in section
   5). The gate counts the controls resting in the band when each page opens and prints the
   number. It is reported, not failed, until the owner answers.

@@ -502,3 +502,67 @@ html[data-duo="upright"] [data-duo-dock] {
 html[data-duo="upright"] [data-preview-scenario] {
   padding-top: env(safe-area-inset-top);
 }
+
+/* ── The open phone: one page in two sides (first run, "one item at a time",
+   the manual review; mock ad54504b) ─────────────────────────────────────────
+   SplitPage and the review's panels are two sides from `lg` up. Open, the
+   phone's two pages are those sides: 20 in from the left page's edges, then
+   past the gutter. Both start under the inner camera. */
+html[data-duo="open"] #root:has([data-duo-front] [data-duo-split]) {
+  padding-right: 84px; /* the column strip (spec section 1) */
+}
+html[data-duo="open"][data-native="true"] [data-duo-main]:has([data-duo-split]) {
+  width: 867px; /* both pages */
+}
+html[data-duo="open"] [data-duo-split] {
+  display: grid;
+  grid-template-columns: 403.5px 339.5px; /* each page less its 20 margins */
+  column-gap: 84px; /* the left page's margin and the gutter */
+  align-items: start;
+  width: 827px;
+  max-width: none;
+  margin: 0;
+}
+html[data-duo="open"] [data-duo-split] [data-duo-picture] {
+  display: block;
+}
+html[data-duo="open"] [data-duo-front] > :first-child {
+  padding-top: 72px; /* clear of the inner camera's bottom edge, 58 */
+}
+/* The review as a page: under the header row, both pages wide. */
+html[data-duo="open"] [data-slot="sheet-content"][data-duo-review="panels"] {
+  top: 58px !important; /* the header row; PageContent sets its own inline */
+  left: 0;
+  right: 84px; /* the column strip (spec section 1) */
+  max-height: none;
+}
+html[data-duo="open"] [data-duo-review="panels"] [data-duo-split] {
+  align-items: stretch;
+  width: 847px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom)) 20px;
+}
+/* Upright: the review is a page of its own, under the camera block. */
+html[data-duo="upright"] [data-slot="sheet-content"][data-duo-review="page"] {
+  height: 100dvh;
+  max-height: none; /* not the lower half: this one is a page */
+  overflow-y: hidden; /* its list scrolls, its header and Save stay */
+  border-radius: 0;
+  padding-top: env(safe-area-inset-top);
+}
+html[data-duo="upright"] [data-duo-review="page"] > :not([data-duo-sheet-close]) {
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+}
+/* As on every upright page, its list can always scroll the fold guard band's
+   height, so no control has to rest across the fold. */
+html[data-duo="upright"] [data-duo-review="page"] > [data-duo-review-list]::before {
+  content: "";
+  float: left;
+  width: 0;
+  height: calc(100% + 64px); /* the band (spec section 1) */
+}
+html[data-duo="upright"] [data-duo-review="page"] > [data-duo-sheet-close] {
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc((100% - 36rem) / 2 + 8px); /* the 36rem page's own corner */
+}
