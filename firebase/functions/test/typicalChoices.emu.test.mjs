@@ -165,7 +165,7 @@ test("A similarity-only match sends the matcher's default, Keep Both (D11), and 
   const title = "Replace water inlet hoses"
   const [m] = matchManualToTypical([title], [{ templateId: WATER_FILTER.id, title: WATER_FILTER.title, libraryKey: "refrigerator.water" }])
   assert.equal(m.by, "similarity")
-  const choice = defaultChoiceFor(m.by)
+  const choice = defaultChoiceFor(m)
   assert.equal(choice, "keep_both")
   const res = await save(H, [row(title)], { typicalChoices: [{ title, templateId: WATER_FILTER.id, choice }] })
   assert.equal(res.ok, true)
