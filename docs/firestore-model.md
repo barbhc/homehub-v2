@@ -85,6 +85,8 @@ homes/{homeId}                       ← home
 supplyCatalog/{supplyItemId}         ← supply_item  (GLOBAL, server-write only)
   options/{supplyOptionId}           ← supply_option (GLOBAL)
 webRetrievals/{id}                   ← web_retrieval (GLOBAL cache, server-only)
+anonUse/{hash}, anonUseTotals/{day|month} ← the no-account limits of `frontDoor` (server-only, no rule: default deny; no addresses kept)
+firstRunRequests/{id}                ← a sentence someone chose to share from "Something else": {text, createdAt} only (server-only, default deny)
 productLookupCache/{id}              ← product_lookup_cache (GLOBAL cache, server-only; Phase 4)
 ```
 

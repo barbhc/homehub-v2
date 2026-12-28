@@ -22,6 +22,15 @@ const svc = vi.hoisted(() => ({
   signUp: vi.fn(),
   track: vi.fn(),
   redirectError: null as string | null,
+  suggest: vi.fn(),
+  answer: vi.fn(),
+  share: vi.fn(),
+}))
+
+vi.mock("@/modules/home/services/frontDoorService", () => ({
+  suggestStart: (...a: unknown[]) => svc.suggest(...a),
+  answerOnce: (...a: unknown[]) => svc.answer(...a),
+  shareRequest: (...a: unknown[]) => svc.share(...a),
 }))
 
 vi.mock("@/modules/auth", () => ({
@@ -56,7 +65,7 @@ const MN: DraftProfile = {
 }
 
 function seed(over: Partial<FirstMinuteDraft>) {
-  const d: FirstMinuteDraft = { v: 1, step: "zip", start: "needs", profile: {}, list: null, items: { ids: [], untasked: [] }, createdItems: {}, pending: null, createdHomeId: null, addedKeys: [], savedAt: Date.now(), ...over }
+  const d: FirstMinuteDraft = { v: 1, step: "zip", start: "needs", profile: {}, list: null, items: { ids: [], untasked: [] }, createdItems: {}, pending: null, createdHomeId: null, addedKeys: [], said: "", suggestion: null, answer: null, savedAt: Date.now(), ...over }
   window.localStorage.setItem(DRAFT_KEY, JSON.stringify(d))
 }
 /** The save was asked for in this browser visit (what Apple's redirect keeps). */
@@ -89,6 +98,8 @@ const tree = () => (
       <Route path="/onboarding/models" element={<At name="MODELS" />} />
       <Route path="/inventory/add" element={<At name="ADD" />} />
       <Route path="/chat" element={<At name="ASK" />} />
+      <Route path="/providers" element={<At name="PROS" />} />
+      <Route path="/inventory/notes" element={<At name="NOTES" />} />
     </Routes>
   </MemoryRouter>
 )
@@ -107,10 +118,10 @@ async function toList(type: RegExp) {
 const atArea = (profile: DraftProfile) => { seed({ step: "area", profile }); return renderFlow() }
 
 describe("the front door — what would you like to do first", () => {
-  const TITLES = ["See what my home needs", "List what I own", "Start with one appliance", "Fix or figure something out"]
+  const TITLES = ["See what my home needs", "List what I own", "Start with one appliance", "Fix or figure something out", "Something else"]
   const dish = () => screen.getByRole("button", { name: "Dishwasher" })
 
-  it("four choices in order and the way in for an account; no account ask, no zip field", () => {
+  it("four choices in order, then Something else, and the way in for an account; no account ask, no zip field", () => {
     svc.user = null
     renderFlow()
     expect(screen.getByRole("heading", { name: "What would you like to do first?" })).toBeInTheDocument()
@@ -204,18 +215,15 @@ describe("the front door — what would you like to do first", () => {
     expect(svc.commit.mock.calls[1][0]).toMatchObject({ createdHomeId: "h1", createdItems: { washer: "i1" } })
   })
 
-  it.each([
-    [/^Start with one appliance/, "Then scan the label. Homehub keeps the brand, model and schedule.", "ADD ?lane=appliance"],
-    [/^Fix or figure something out/, "Then ask your question.", "ASK "],
-  ])("%s: an account, then straight to it", async (choice, words, lands) => {
+  it("Start with one appliance: an account, then straight to it", async () => {
     svc.user = null
     const { rerender } = renderFlow()
-    tap(choice)
+    tap(/^Start with one appliance/)
     expect(screen.getByRole("heading", { name: "Make a free account" })).toBeInTheDocument()
-    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.getByText("Then scan the label. Homehub keeps the brand, model and schedule.")).toBeInTheDocument()
     svc.user = { id: "u1" }
     rerender()
-    expect(await screen.findByText(lands.trim())).toBeInTheDocument()
+    expect(await screen.findByText("ADD ?lane=appliance")).toBeInTheDocument()
   })
 
   it("an account that already has a home is asked before the items go into it, and gets no first card", async () => {
@@ -228,6 +236,209 @@ describe("the front door — what would you like to do first", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Add 2 items and 1 task" }).at(-1)!)
     expect(await screen.findByText("MODELS ?ids=i1,i2")).toBeInTheDocument()
     expect(window.localStorage.getItem("hh.firstThing.h9")).toBeNull()
+  })
+})
+
+const say = (words: string) => fireEvent.change(screen.getByRole("textbox"), { target: { value: words } })
+async function signUp(rerender: () => void) {
+  svc.user = { id: "u1" }
+  await act(async () => rerender())
+}
+
+describe("Something else — in their own words", () => {
+  const open = () => { svc.user = null; const r = renderFlow(); tap(/^Something else/); return r }
+
+  it("an example fills the box and sends nothing; Continue waits for words", () => {
+    open()
+    expect(screen.getByRole("heading", { name: "What brings you here?" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    say("   ")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    tap("I want to know what is still under warranty")
+    expect(screen.getByRole("textbox")).toHaveValue("I want to know what is still under warranty")
+    expect(svc.suggest).not.toHaveBeenCalled()
+  })
+
+  it("one suggestion with the other three under it, and no account ask", async () => {
+    svc.suggest.mockResolvedValue({ data: { fits: true, start: "own", why: "warranty" }, error: null })
+    open()
+    say("what is under warranty")
+    tap("Continue")
+    const card = await screen.findByTestId("suggested")
+    expect(screen.getByTestId("said")).toHaveTextContent("what is under warranty")
+    expect(card).toHaveTextContent("List what you own")
+    expect(card).toHaveTextContent("Each item keeps its warranty: what’s covered and until when.")
+    expect(within(screen.getByTestId("other-starts")).getAllByRole("button").map((b) => b.textContent)).toEqual(["See what my home needs", "Start with one appliance", "Fix or figure something out"])
+    expect(screen.queryByTestId("keep-list-sheet")).toBeNull()
+    tap("Start there")
+    expect(screen.getByRole("heading", { name: "What's in your home?" })).toBeInTheDocument()
+  })
+
+  it("a question is answered straight away, not asked for again", async () => {
+    svc.suggest.mockResolvedValue({ data: { fits: true, start: "fix", why: "question" }, error: null })
+    svc.answer.mockResolvedValue({ data: DRAIN, error: null })
+    open()
+    say("dishwasher full of water")
+    tap("Continue")
+    fireEvent.click(await screen.findByRole("button", { name: "Start there" }))
+    expect(await screen.findByText(DRAIN.headline)).toBeInTheDocument()
+    expect(svc.answer).toHaveBeenCalledWith("dishwasher full of water")
+  })
+
+  it("when nothing fits: says so, sharing starts off and sends only when ticked", async () => {
+    svc.suggest.mockResolvedValue({ data: { fits: false, cannot: "find you a plumber", closest: "pros" }, error: null })
+    svc.share.mockResolvedValue({ data: true, error: null })
+    const { rerender } = open()
+    say("find me a plumber")
+    tap("Continue")
+    expect(await screen.findByText("Homehub can’t find you a plumber.")).toBeInTheDocument()
+    const box = screen.getByRole("checkbox", { name: /Share this request/ })
+    expect(box).toHaveAttribute("aria-checked", "false")
+    expect(svc.share).not.toHaveBeenCalled()
+    fireEvent.click(box)
+    expect(await screen.findByText("Shared. Thank you.")).toBeInTheDocument()
+    fireEvent.click(box)
+    expect(svc.share.mock.calls).toEqual([["find me a plumber"]])
+    tap("Save a pro")
+    expect(screen.getByText("Then save a pro’s name and number.")).toBeInTheDocument()
+    await signUp(rerender)
+    expect(await screen.findByText("PROS")).toBeInTheDocument()
+  })
+
+  it("a share that doesn't send says so and is unticked again", async () => {
+    svc.suggest.mockResolvedValue({ data: { fits: false, cannot: null, closest: "none" }, error: null })
+    svc.share.mockResolvedValue({ data: null, error: { limit: false } })
+    open()
+    say("x")
+    tap("Continue")
+    expect(await screen.findByText("Homehub may not do what you need yet.")).toBeInTheDocument()
+    expect(screen.queryByText(/closest thing/)).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox"))
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn't send.")
+    expect(screen.getByRole("checkbox")).toHaveAttribute("aria-checked", "false")
+  })
+
+  it("no reply: all four ways in, and a late reply after Back changes nothing", async () => {
+    svc.suggest.mockResolvedValueOnce({ data: null, error: { limit: false } })
+    open()
+    say("hm")
+    tap("Continue")
+    expect(await screen.findByRole("alert")).toBeInTheDocument()
+    expect(within(screen.getByTestId("other-starts")).getAllByRole("button")).toHaveLength(4)
+    let late!: (v: unknown) => void
+    svc.suggest.mockReturnValueOnce(new Promise((r) => { late = r }))
+    tap("Back")
+    expect(screen.getByRole("textbox")).toHaveValue("hm")
+    tap("Continue")
+    expect(screen.getByTestId("reply-waiting")).toBeInTheDocument()
+    tap("Back")
+    await act(async () => late({ data: { fits: true, start: "own", why: "manuals" }, error: null }))
+    expect(screen.getByRole("heading", { name: "What brings you here?" })).toBeInTheDocument()
+  })
+
+  it("a reload while waiting comes back to the words, not a dead page", () => {
+    svc.user = null
+    seed({ step: "suggested", said: "my manuals" })
+    renderFlow()
+    expect(screen.getByRole("textbox")).toHaveValue("my manuals")
+  })
+})
+
+const DRAIN = { aboutHome: true, headline: "Usually a clogged filter.", steps: ["Turn it off.", "Rinse the filter."], note: "Still full? Check the hose.", pro: false, kind: "dishwasher" as const }
+
+describe("Fix something — one answer before an account", () => {
+  const open = async (reply: unknown) => {
+    svc.user = null
+    svc.answer.mockResolvedValue({ data: reply, error: null })
+    const r = renderFlow()
+    tap(/^Fix or figure something out/)
+    say("Dishwasher won't drain")
+    tap("Continue")
+    await screen.findByTestId("said")
+    return r
+  }
+
+  it("the answer first; No thanks keeps it; the task starts off", async () => {
+    await open(DRAIN)
+    expect(await screen.findByText("General guidance · no manual yet")).toBeInTheDocument()
+    expect(within(screen.getByTestId("answer")).getAllByRole("listitem").map((l) => l.textContent)).toEqual(DRAIN.steps)
+    expect(screen.queryByTestId("keep-list-sheet")).toBeNull()
+    expect(screen.getByRole("checkbox", { name: /Also add a task/ })).toHaveAttribute("aria-checked", "false")
+    tap("No thanks")
+    expect(screen.queryByTestId("keep-offer")).toBeNull()
+    expect(screen.getByText(DRAIN.headline)).toBeInTheDocument()
+  })
+
+  it.each([[false], [true]])("Add my dishwasher (task ticked: %s) saves the item with the answer", async (ticked) => {
+    const { rerender } = await open(DRAIN)
+    if (ticked) fireEvent.click(screen.getByRole("checkbox"))
+    tap("Add my dishwasher")
+    expect(screen.getByText("Make a free account to save it with your dishwasher.")).toBeInTheDocument()
+    await signUp(rerender)
+    const [saved] = svc.commit.mock.calls[0]
+    expect(saved.items).toHaveLength(1)
+    expect(saved.items[0].id).toBe("dishwasher")
+    expect(!!saved.items[0].task).toBe(ticked)
+    expect(saved.note).toContain("Dishwasher won't drain\n\nUsually a clogged filter.\n1. Turn it off.")
+  })
+
+  it("something the list can't add is saved as a note, and lands on the notes", async () => {
+    const { rerender } = await open({ ...DRAIN, kind: null })
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    tap("Save this answer")
+    await signUp(rerender)
+    expect(await screen.findByText("NOTES")).toBeInTheDocument()
+    expect(svc.commit.mock.calls[0][0]).toMatchObject({ items: [], note: expect.stringContaining("clogged filter") })
+  })
+
+  it("an account that already has a home is asked before the answer goes into it", async () => {
+    const { rerender } = await open({ ...DRAIN, kind: null })
+    svc.commit.mockResolvedValueOnce({ kind: "existing", homeId: "h9", homeName: "SF Condo" })
+    tap("Save this answer")
+    await signUp(rerender)
+    expect(await screen.findByText("Add this answer to “SF Condo”?")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Add this answer" }))
+    expect(await screen.findByText("NOTES")).toBeInTheDocument()
+    expect(svc.addToExisting.mock.calls[0][5]).toContain("clogged filter")
+  })
+
+  it("a professional's job: what to do meanwhile; told to get out, no offer at all", async () => {
+    await open({ ...DRAIN, headline: "Leave the house and call from outside.", steps: ["Don't use switches."], pro: true, kind: "furnace" })
+    expect(await screen.findByText("What you can do now")).toBeInTheDocument()
+    expect(screen.queryByTestId("keep-offer")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Ask another/ })).toBeNull()
+  })
+
+  it("not about a home: says so and takes another question", async () => {
+    await open({ aboutHome: false, headline: "", steps: [], note: null, pro: false, kind: null })
+    fireEvent.click(await screen.findByRole("button", { name: "Ask something else" }))
+    expect(screen.getByRole("textbox")).toHaveValue("")
+  })
+
+  it("a second visit shows the answer they had; the next question needs an account", async () => {
+    svc.user = null
+    seed({ step: "choose", said: "Dishwasher won't drain", answer: { question: "Dishwasher won't drain", reply: DRAIN } })
+    const { rerender } = renderFlow()
+    tap(/^Fix or figure something out/)
+    expect(screen.getByText(DRAIN.headline)).toBeInTheDocument()
+    expect(svc.answer).not.toHaveBeenCalled()
+    tap("Ask another question")
+    await signUp(rerender)
+    expect(await screen.findByText("ASK")).toBeInTheDocument()
+  })
+
+  it.each([[false, 1], [true, 0]])("no answer (allowance used: %s): the question goes along to Ask", async (limit, retries) => {
+    svc.user = null
+    svc.answer.mockResolvedValue({ data: null, error: { limit } })
+    const { rerender } = renderFlow()
+    tap(/^Fix or figure something out/)
+    say("Why does it hum?")
+    tap("Continue")
+    await screen.findByTestId("answer-failed")
+    expect(screen.queryAllByRole("button", { name: "Try again" })).toHaveLength(retries)
+    tap("Ask it with a free account")
+    await signUp(rerender)
+    expect(await screen.findByText("ASK ?q=Why%20does%20it%20hum%3F")).toBeInTheDocument()
   })
 })
 
@@ -675,7 +886,7 @@ describe("when the save fails or finds a home", () => {
     expect(screen.getByText("Add this task to “SF Condo”?")).toBeInTheDocument()
     tap("Add 1 task")
     expect(await screen.findByText("HOME")).toBeInTheDocument()
-    expect(svc.addToExisting).toHaveBeenCalledWith("h9", [{ key: "home.alarm_test", due: "2026-11-21" }], [], [], {})
+    expect(svc.addToExisting).toHaveBeenCalledWith("h9", [{ key: "home.alarm_test", due: "2026-11-21" }], [], [], {}, undefined)
   })
 
   it("Don't add goes Home without touching the existing home", async () => {

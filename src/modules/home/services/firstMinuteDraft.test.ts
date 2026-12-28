@@ -40,8 +40,18 @@ describe("parseDraft", () => {
     }))
     expect(d).toEqual({
       v: 1, step: "choose", start: null, profile: { climate: "cold", care_facts: { has_fireplace: false } },
-      list: null, items: { ids: [], untasked: [] }, createdItems: {}, pending: null, createdHomeId: null, addedKeys: ["a"], savedAt: 0,
+      list: null, items: { ids: [], untasked: [] }, createdItems: {}, pending: null, createdHomeId: null, addedKeys: ["a"], said: "", suggestion: null, answer: null, savedAt: 0,
     })
+  })
+
+  it("keeps a reply that holds up, and what was asked; drops one that doesn't", () => {
+    const answer = { question: "It won't drain", reply: { aboutHome: true, headline: "Usually a clogged filter.", steps: ["Twist it out."], note: null, pro: false, kind: "dishwasher" as const } }
+    const suggestion = { fits: true as const, start: "own" as const, why: "warranty" as const }
+    const kept = { ...EMPTY_DRAFT, step: "answered" as const, start: "fix" as const, said: "It won't drain", suggestion, answer, pending: { kind: "keep" as const, patch: {}, door: "notes" as const, note: "Saved words" } }
+    expect(parseDraft(JSON.stringify(kept))).toMatchObject({ step: "answered", start: "fix", said: "It won't drain", suggestion, answer, pending: { door: "notes", note: "Saved words" } })
+    const bad = parseDraft(JSON.stringify({ ...kept, suggestion: { fits: true, why: "magic" }, answer: { question: "x", reply: { headline: 4 } }, pending: { kind: "keep", patch: {}, door: "admin" } }))
+    expect(bad).toMatchObject({ suggestion: null, answer: null })
+    expect(bad!.pending).not.toHaveProperty("door")
   })
 })
 

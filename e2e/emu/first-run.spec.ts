@@ -71,6 +71,19 @@ async function worker(page: Page) {
   }
 }
 
+/** The AI's side of the first screen, answered with fixed replies. The calls made are returned. */
+async function frontDoor(page: Page, reply: { suggestion?: unknown; answer?: unknown }, asked: { ask: string; text: string }[] = []) {
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" }
+  await page.unroute("**/frontDoor")
+  await page.route("**/frontDoor", async (r) => {
+    if (r.request().method() !== "POST") return r.fulfill({ status: 204, headers: cors })
+    const { data } = r.request().postDataJSON() as { data: { ask: string; text: string } }
+    asked.push(data)
+    return r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ result: data.ask === "share" ? { shared: true } : reply }) })
+  })
+  return asked
+}
+
 async function makeAccount(page: Page, tag: string) {
   const sheet = page.getByTestId("keep-list-sheet")
   await sheet.getByRole("button", { name: "Continue with email" }).click()
@@ -211,15 +224,63 @@ for (const [device, viewport] of [["phone", { width: 390, height: 844 }], ["desk
       await shot(page, "home-needs")
     })
 
-    for (const [name, lands] of [[/^Start with one appliance/, /\/inventory\/add\?lane=appliance/], [/^Fix or figure something out/, /\/chat/]] as const) {
-      test(`${name.source.slice(1)}: an account, then straight to it`, async ({ page }) => {
-        await page.goto("/onboarding/first")
-        await button(page, name).click()
-        await expect(page.getByRole("heading", { name: "Make a free account" })).toBeVisible()
-        await makeAccount(page, `direct-${device}`)
-        await page.waitForURL(lands, { timeout: 30_000 })
-        await shot(page, `lands-${name.source.slice(1, 4)}`)
-      })
-    }
+    test("Start with one appliance: an account, then straight to it", async ({ page }) => {
+      await page.goto("/onboarding/first")
+      await button(page, /^Start with one appliance/).click()
+      await expect(page.getByRole("heading", { name: "Make a free account" })).toBeVisible()
+      await makeAccount(page, `direct-${device}`)
+      await page.waitForURL(/\/inventory\/add\?lane=appliance/, { timeout: 30_000 })
+      await shot(page, "lands-Sta")
+    })
+
+    test("Fix something: one answer with no account, then the dishwasher is added with it", async ({ page }) => {
+      await frontDoor(page, { answer: { aboutHome: true, headline: "Usually a clogged filter or a kinked drain hose.", steps: ["Turn it off and scoop out the water.", "Twist out the filter in the floor of the tub. Rinse it.", "Check the hose behind it for a kink."], note: "Still full? It may be the drain pump, which is a repair call.", pro: false, kind: "dishwasher" } })
+      await page.goto("/onboarding/first")
+      await button(page, /^Fix or figure something out/).click()
+      await expect(button(page, "Continue")).toBeDisabled()
+      await page.getByRole("textbox").fill("The dishwasher is full of water and won’t drain")
+      await shot(page, "fix")
+      await button(page, "Continue").click()
+      await expect(page.getByText("Usually a clogged filter or a kinked drain hose.")).toBeVisible()
+      await expect(page.getByTestId("keep-list-sheet")).toHaveCount(0)
+      await shot(page, "answer")
+      await button(page, "Add my dishwasher").click()
+      await makeAccount(page, `fix-${device}`)
+      await page.waitForURL(/\/onboarding\/models|\/home/, { timeout: 30_000 })
+      await shot(page, "answer-saved")
+      const id = new URL(page.url()).searchParams.get("ids")!
+      const notes = await emulatorDb().collectionGroup("careNotes").get()
+      const kept = notes.docs.map((d) => d.data()).filter((d) => JSON.stringify(d).includes(id))
+      expect(kept.map((d) => String(d.content))).toEqual([expect.stringContaining("won’t drain\n\nUsually a clogged filter")])
+    })
+
+    test("Something else: one suggestion; when nothing fits, the closest thing and a share box that starts off", async ({ page }) => {
+      const asked = await frontDoor(page, { suggestion: { fits: true, start: "own", why: "records" } })
+      await page.goto("/onboarding/first")
+      await button(page, /^Something else/).click()
+      await button(page, "I want all my manuals in one place").click()
+      expect(asked).toEqual([])
+      await page.getByRole("textbox").fill("We just bought a house and I got a big folder of papers from the seller")
+      await shot(page, "else1")
+      await button(page, "Continue").click()
+      await expect(page.getByTestId("suggested")).toBeVisible()
+      await shot(page, "else2")
+      await button(page, "Back").click()
+      await frontDoor(page, { suggestion: { fits: false, cannot: "find or book pros", closest: "pros" } }, asked)
+      await page.getByRole("textbox").fill("Find me a good plumber nearby")
+      await button(page, "Continue").click()
+      await expect(page.getByText("Homehub can’t find or book pros.")).toBeVisible()
+      const box = page.getByTestId("share-request")
+      await expect(box).toHaveAttribute("aria-checked", "false")
+      await shot(page, "else3")
+      expect(asked.map((a) => a.ask)).toEqual(["suggest", "suggest"])
+      await box.click()
+      await expect(page.getByText("Shared. Thank you.")).toBeVisible()
+      expect(asked.at(-1)).toEqual({ ask: "share", text: "Find me a good plumber nearby" })
+      await button(page, "Save a pro").click()
+      await makeAccount(page, `else-${device}`)
+      await page.waitForURL(/\/providers/, { timeout: 30_000 })
+      await shot(page, "lands-pros")
+    })
   })
 }

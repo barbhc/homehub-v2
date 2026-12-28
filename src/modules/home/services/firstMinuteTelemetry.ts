@@ -19,6 +19,8 @@ export type FirstMinuteStage =
   | "profile"
   | "items"
   | "tasks"
+  /** The answer kept from before there was an account. */
+  | "note"
   /** Making the account, or signing in, from the "Keep your list" sheet. */
   | "auth"
   /** The save has run past the point where the sheet says it is slow. */

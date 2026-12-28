@@ -1,29 +1,24 @@
 import { Link } from "react-router-dom"
-import { CalendarIcon, CameraIcon, ChevronRightIcon, PackageIcon, WrenchIcon, type LucideIcon } from "lucide-react"
+import { ChevronRightIcon } from "lucide-react"
 import { PicturePanel } from "@/components/ItemPicture"
 import type { Start } from "@/modules/home/services/firstMinuteDraft"
+import { cn } from "@/lib/utils"
 import { FrontPage } from "./FrontPage"
-
-const CHOICES: { start: Start; icon: LucideIcon; title: string; hint: string }[] = [
-  { start: "needs", icon: CalendarIcon, title: "See what my home needs", hint: "A short list for this month, from your zip code" },
-  { start: "own", icon: PackageIcon, title: "List what I own", hint: "Tick your appliances. Details can wait." },
-  { start: "one", icon: CameraIcon, title: "Start with one appliance", hint: "Scan its label for the maker’s schedule" },
-  { start: "fix", icon: WrenchIcon, title: "Fix or figure something out", hint: "Ask a question, get a short answer" },
-]
+import { CHOICES, ELSE } from "./frontDoorWords"
 
 /**
  * The front door (Barb, 2026-12-27: people arrive for different reasons, so ask
  * "what you would like to do first"). It asks nothing else and never mentions
  * an account beyond the way in for someone who has one.
  */
-export function ChooseStep({ signedIn, onPick }: { signedIn: boolean; onPick: (s: Start) => void }) {
+export function ChooseStep({ signedIn, onPick }: { signedIn: boolean; onPick: (s: Start | "else") => void }) {
   return (
     <FrontPage title="What would you like to do first?" subtitle="Pick one. The others stay one tap away." picture={<PicturePanel kinds={["house"]} />}>
       <div className="flex flex-col gap-2.5" data-testid="front-door">
-        {CHOICES.map(({ start, icon: Icon, title, hint }) => (
+        {[...CHOICES, ELSE].map(({ start, icon: Icon, title, hint }) => (
           <button key={start} type="button" onClick={() => onPick(start)}
-            className="flex w-full items-center gap-3.5 rounded-2xl border bg-[var(--hh-surface)] p-4 text-left transition-colors hover:border-[var(--hh-teal)]"
-            style={{ borderColor: "var(--hh-line)" }}>
+            className={cn("flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition-colors hover:border-[var(--hh-teal)]", start === "else" ? "border-dashed" : "bg-[var(--hh-surface)]")}
+            style={{ borderColor: start === "else" ? "var(--hh-line2)" : "var(--hh-line)" }}>
             <span className="grid size-10 shrink-0 place-items-center rounded-xl" style={{ background: "var(--hh-teal-wash)", color: "var(--hh-teal)" }} aria-hidden>
               <Icon className="size-[22px]" />
             </span>

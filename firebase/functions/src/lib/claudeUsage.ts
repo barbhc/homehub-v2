@@ -32,6 +32,7 @@ export type ClaudeCallSite =
   | "discussTask"
   | "classifyExistingTasks"
   | "guideWorker"
+  | "frontDoor"
 
 export const CLAUDE_USAGE_MESSAGE = "claude usage"
 

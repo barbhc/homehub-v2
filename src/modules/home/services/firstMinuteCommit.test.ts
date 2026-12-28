@@ -8,6 +8,7 @@ const svc = vi.hoisted(() => ({
   getPrimaryHome: vi.fn(),
   createHome: vi.fn(),
   upsert: vi.fn(),
+  note: vi.fn(),
   getProfile: vi.fn(),
   addLibraryTask: vi.fn(),
 }))
@@ -20,6 +21,7 @@ vi.mock("./homeProfileService", () => ({
   getHomeProfile: (...a: unknown[]) => svc.getProfile(...a),
 }))
 vi.mock("@/modules/care/services/careSuggestionService", () => ({ addLibraryTask: (...a: unknown[]) => svc.addLibraryTask(...a) }))
+vi.mock("@/modules/care/services/careNoteService", () => ({ createCareNote: (...a: unknown[]) => svc.note(...a) }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 const report = vi.hoisted(() => vi.fn())
 vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report }))
@@ -170,3 +172,16 @@ describe("commitFirstMinute — own or rent is never implied", () => {
   })
 })
 
+describe("the answer she kept", () => {
+  it("is saved once, on the home when there is no item, and Try again never repeats it", async () => {
+    svc.note.mockReset()
+    svc.note.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } }).mockResolvedValue({ data: {}, error: null })
+    const first = await addToExistingHome("h9", [], [], [], {}, "Kept words")
+    expect(first).toMatchObject({ kind: "failed", message: "Couldn’t save the answer. Everything else was saved. Try again." })
+    const again = await addToExistingHome("h9", [], first.kind === "failed" ? first.addedKeys : [], [], {}, "Kept words")
+    expect(again).toMatchObject({ kind: "saved", addedKeys: ["answer_note"] })
+    expect(svc.note).toHaveBeenLastCalledWith(expect.objectContaining({ home_id: "h9", scope: "home", item_unit_id: null, content: "Kept words" }))
+    await addToExistingHome("h9", [], ["answer_note"], [], {}, "Kept words")
+    expect(svc.note).toHaveBeenCalledTimes(2)
+  })
+})

@@ -440,7 +440,7 @@ test("census: every onCall / onRequest / onTaskDispatched export parses its inpu
       handlers.push({ name: m[1], kind: m[2], parses: /parseCallableInput\(|parseHttpInput\(|parseTaskPayload\(|parseGuideTaskPayload\(|handleCompleteTask\(/.test(body) })
     }
   }
-  assert.equal(handlers.length, 24, handlers.map((h) => h.name).join(", "))
+  assert.equal(handlers.length, 25, handlers.map((h) => h.name).join(", "))
   const skipped = handlers.filter((h) => !h.parses).map((h) => h.name)
   assert.deepEqual(skipped, [], "a handler that destructures its input without a schema")
 })

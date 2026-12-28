@@ -9,7 +9,8 @@
  *   List what I own         → tick things, one common task each, then their
  *                             brand and model (/onboarding/models)
  *   Start with one appliance → the add screen
- *   Fix or figure something out → Ask
+ *   Fix or figure something out → one short answer, then an offer to keep it
+ *   Something else → typed in their own words; one of the above is suggested
  *
  * See what my home needs:
  *   1. Where's home? — a zip, or Skip.
@@ -42,6 +43,11 @@ import { ChooseStep } from "@/components/onboarding/ChooseStep"
 import { TickStep } from "@/components/onboarding/TickStep"
 import { JobsStep } from "@/components/onboarding/JobsStep"
 import { FrontPage } from "@/components/onboarding/FrontPage"
+import { SayStep } from "@/components/onboarding/SayStep"
+import { SuggestedStep } from "@/components/onboarding/SuggestedStep"
+import { AnsweredStep } from "@/components/onboarding/AnsweredStep"
+import { answerOnce, suggestStart } from "@/modules/home/services/frontDoorService"
+import { answerNote } from "@/modules/home/services/frontDoorReplies"
 import { PicturePanel } from "@/components/ItemPicture"
 import { countWords, jobRows, pendingItems } from "@/modules/home/services/firstMinuteItems"
 import { writeFirstThing } from "@/lib/firstThing"
@@ -53,7 +59,7 @@ import type { HomeProfile, HomeType, Climate, Ownership } from "@/modules/home/s
 import { lookupZipArea, toHomeArea, type ZipLookup } from "@/modules/home/services/zipAreaService"
 import {
   clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
-  type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Start, type Step, type WhyNot,
+  type Answer, type Door, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Start, type Step, type WhyNot,
 } from "@/modules/home/services/firstMinuteDraft"
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
 import { reportFirstMinute } from "@/modules/home/services/firstMinuteTelemetry"
@@ -93,6 +99,10 @@ function asProfile(p: DraftProfile): HomeProfile {
 
 /** The account ask, worded for what they are about to keep. */
 function askFor(pending: Pending, profile: DraftProfile, start: Start | null, error: string | null): KeepSheetView {
+  if (pending.kind !== "add" && pending.note) {
+    return { kind: "ask", title: "Keep this answer", description: pending.kind === "items" ? `Make a free account to save it with your ${pending.items[0].label.toLowerCase()}.` : "Make a free account to save it in your home’s notes.", error }
+  }
+  if (pending.kind === "keep" && pending.door) return { kind: "ask", title: "Make a free account", description: DOOR_ASK[pending.door], error }
   if (pending.kind === "items") {
     return { kind: "ask", title: "Keep your list", description: `Make a free account to save ${itemsWords(pending)}.`, error }
   }
@@ -101,10 +111,14 @@ function askFor(pending: Pending, profile: DraftProfile, start: Start | null, er
   }
   // These two do their first thing inside the app, so the account comes first.
   if (start === "one") return { kind: "ask", title: "Make a free account", description: "Then scan the label. Homehub keeps the brand, model and schedule.", error }
-  if (start === "fix") return { kind: "ask", title: "Make a free account", description: "Then ask your question.", error }
   return profile.zip || profile.home_type
     ? { kind: "ask", title: "Keep your area and home type", description: "Make a free account so they’re here next time.", error }
     : { kind: "ask", title: "Save your home", description: "Make a free account to start your home.", error }
+}
+
+const DOOR_ASK: Record<Door, string> = {
+  home: "Then look around your new home.", ask: "Then ask your question.", pros: "Then save a pro’s name and number.",
+  notes: "Then write your note.", own_task: "Then add your own task.", share_home: "Then invite the people you live with.",
 }
 
 const itemsWords = (p: Extract<Pending, { kind: "items" }>) => countWords(p.items.length, p.items.filter((i) => i.task).length)
@@ -169,9 +183,10 @@ export default function FirstMinute() {
     const d = draftRef.current
     const tasks = pending.kind === "add" ? pending.tasks : []
     const items = pending.kind === "items" ? pending.items : []
+    const note = pending.kind === "add" ? undefined : pending.note
     const save = intoExisting
-      ? addToExistingHome(intoExisting, tasks, d.addedKeys, items, d.createdItems)
-      : commitFirstMinute({ userId: user.id, patch: pending.patch, tasks, items, createdHomeId: d.createdHomeId, addedKeys: d.addedKeys, createdItems: d.createdItems })
+      ? addToExistingHome(intoExisting, tasks, d.addedKeys, items, d.createdItems, note)
+      : commitFirstMinute({ userId: user.id, patch: pending.patch, tasks, items, note, createdHomeId: d.createdHomeId, addedKeys: d.addedKeys, createdItems: d.createdItems })
     // A write that stalls offline never rejects. Say so and let them close the
     // sheet; the save keeps going and still lands them on Home when it finishes.
     const slow = window.setTimeout(() => {
@@ -185,19 +200,19 @@ export default function FirstMinute() {
       if (pending.kind === "add") track("first_list_added", { count: r.addedKeys.length, keys: r.addedKeys.join(",") })
       // A new home leads with the first thing she came for (src/lib/firstThing.ts):
       // a task just picked, or the first one her appliance brings.
-      if (!intoExisting && d.start && (pending.kind !== "keep" || d.start === "one")) writeFirstThing(r.homeId, { start: d.start, taskId: null })
+      if (!intoExisting && d.start && (pending.kind !== "keep" || (d.start === "one" && !pending.door))) writeFirstThing(r.homeId, { start: d.start, taskId: null })
       if (pending.kind === "items") track("first_items_added", { items: items.length, tasks: r.addedKeys.length })
       const made = items.flatMap((i) => { const id = r.createdItems?.[i.id]; return id ? [{ id, kind: i.kind }] : [] })
-      const to = pending.kind === "items" ? modelsPath(made) : pending.kind === "keep" ? AFTER_KEEP[d.start ?? "needs"] : "/home"
+      const to = pending.kind === "items" ? modelsPath(made) : pending.kind === "keep" ? afterKeep(pending, d) : "/home"
       await finish(r.homeId, savingTitle(pending), to)
       return
     }
     if (r.kind === "existing") {
       // Nothing to add ("Not now"): the home they already have is where they go.
-      if (pending.kind === "keep") { await finish(r.homeId, undefined, AFTER_KEEP[d.start ?? "needs"]); return }
+      if (pending.kind === "keep" && !pending.note) { await finish(r.homeId, undefined, afterKeep(pending, d)); return }
       setExistingHomeId(r.homeId)
-      const words = pending.kind === "items" ? itemsWords(pending) : tasksWord(tasks.length)
-      setSheet({ kind: "existing", homeName: r.homeName, what: pending.kind === "items" ? words : theseTasks(tasks.length), add: words })
+      const words = pending.kind === "items" ? itemsWords(pending) : pending.kind === "keep" ? "this answer" : tasksWord(tasks.length)
+      setSheet({ kind: "existing", homeName: r.homeName, what: pending.kind === "add" ? theseTasks(tasks.length) : words, add: words })
       return
     }
     update((x) => ({ ...x, createdHomeId: r.createdHomeId, addedKeys: r.addedKeys, createdItems: r.createdItems ?? x.createdItems }))
@@ -415,7 +430,15 @@ export function ZipForHome() {
   )
 }
 
-const AFTER_KEEP: Record<Start, string> = { needs: "/home", own: "/home", one: "/inventory/add?lane=appliance", fix: "/chat" }
+const DOOR_PATH: Record<Door, string> = {
+  home: "/home", ask: "/chat", pros: "/providers", notes: "/inventory/notes", own_task: "/maintenance/custom", share_home: "/settings/members",
+}
+/** Where "just the home" lands: what they asked for. A question comes along to Ask. */
+function afterKeep(p: Extract<Pending, { kind: "keep" }>, d: FirstMinuteDraft): string {
+  if (p.door === "ask" && !d.answer && d.said.trim()) return `/chat?q=${encodeURIComponent(d.said.trim())}`
+  if (p.door) return DOOR_PATH[p.door]
+  return d.start === "one" ? "/inventory/add?lane=appliance" : "/home"
+}
 
 /** The way back, beside "Step n of 3". */
 function StepLink({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
@@ -470,13 +493,94 @@ function Flow({ draft, update, onRequest, signedIn }: FlowProps) {
 
   const rows = useMemo(() => jobRows(draft.items.ids, { existingTitles: [], area: draft.profile.area?.hazards ?? [] }), [draft.items.ids, draft.profile.area])
 
+  // "Something else" and "Fix something" each wait on a reply. Only the latest
+  // request counts: Back, or a new question, leaves an old reply unread.
+  const [waiting, setWaiting] = useState<"suggest" | "answer" | null>(null)
+  const [failed, setFailed] = useState<{ limit: boolean } | null>(null)
+  const request = useRef(0)
+  const leave = (next: Step) => { request.current += 1; setWaiting(null); setFailed(null); go(next) }
+  const keep = (door?: Door) => onRequest({ kind: "keep", patch: draft.profile, ...(door ? { door } : {}) })
+
+  async function findStart(text: string) {
+    const mine = ++request.current
+    setFailed(null)
+    setWaiting("suggest")
+    update((d) => ({ ...d, said: text, suggestion: null, step: "suggested" }))
+    const r = await suggestStart(text)
+    if (mine !== request.current) return
+    setWaiting(null)
+    if (r.error) { setFailed(r.error); return }
+    track("first_something_else", r.data.fits ? { fits: true, start: r.data.start, why: r.data.why } : { fits: false, closest: r.data.closest })
+    update((d) => ({ ...d, suggestion: r.data }))
+  }
+
+  async function findAnswer(text: string) {
+    const mine = ++request.current
+    setFailed(null)
+    setWaiting("answer")
+    update((d) => ({ ...d, said: text, start: "fix", step: "answered" }))
+    const r = await answerOnce(text)
+    if (mine !== request.current) return
+    setWaiting(null)
+    if (r.error) { setFailed(r.error); return }
+    track("first_answer", { about_home: r.data.aboutHome, pro: r.data.pro, kind: r.data.kind })
+    update((d) => ({ ...d, answer: { question: text, reply: r.data } }))
+  }
+
+  const pick = (start: Start, via: "door" | "suggested") => {
+    track("first_start_picked", { start, via })
+    // One answer before an account: a second visit shows the one they had.
+    const first: Step = start === "needs" ? "zip" : start === "own" ? "tick" : start === "fix" ? (draft.answer ? "answered" : "fix") : draft.step
+    if (first !== draft.step) leave(first)
+    update((d) => ({ ...d, start }))
+    if (start === "one") keep()
+  }
+
   if (step === "choose") return (
     <ChooseStep signedIn={signedIn} onPick={(start) => {
-      track("first_start_picked", { start })
-      update((d) => ({ ...d, start, step: start === "needs" ? "zip" : start === "own" ? "tick" : "choose" }))
-      if (start === "one" || start === "fix") onRequest({ kind: "keep", patch: draft.profile })
+      if (start !== "else") { pick(start, "door"); return }
+      track("first_start_picked", { start, via: "door" })
+      leave("else")
     }} />
   )
+  // Reloaded while waiting: the words are kept, the reply never came.
+  if (step === "else" || (step === "suggested" && !draft.suggestion && !waiting && !failed)) return (
+    <SayStep title="What brings you here?" subtitle="Tell me in your own words. I’ll suggest where to start." value={draft.said}
+      examples={["I want all my manuals in one place", "I never remember when I last changed a filter", "I want to know what is still under warranty"]}
+      onChange={(said) => update((d) => ({ ...d, said }))} onBack={() => leave("choose")} onContinue={() => void findStart(draft.said.trim())} />
+  )
+  if (step === "suggested") return (
+    <SuggestedStep said={draft.said} suggestion={draft.suggestion} failed={!!failed} onBack={() => leave("else")}
+      onStart={(s) => {
+        // They have already said what is wrong: answer it, don't ask again.
+        if (s === "fix" && !draft.answer && draft.suggestion?.fits && draft.suggestion.start === "fix") { track("first_start_picked", { start: s, via: "suggested" }); void findAnswer(draft.said.trim()); return }
+        pick(s, "suggested")
+      }}
+      onDoor={keep}
+      onNoneFit={() => update((d) => ({ ...d, suggestion: { fits: false, cannot: null, closest: "none" } }))} />
+  )
+  if (step === "fix" || (step === "answered" && !draft.answer && !waiting && !failed)) return (
+    <SayStep title="What’s going on?" subtitle="Ask one question and get a short answer. No account needed." value={draft.said}
+      examples={["My dishwasher isn’t draining", "The toilet keeps running", "The dryer takes two cycles"]}
+      onChange={(said) => update((d) => ({ ...d, said }))} onBack={() => leave("choose")} onContinue={() => void findAnswer(draft.said.trim())} />
+  )
+  if (step === "answered") {
+    const reply = waiting || failed ? null : draft.answer?.reply ?? null
+    const row = reply?.kind ? jobRows([reply.kind], { existingTitles: [], area: draft.profile.area?.hazards ?? [] })[0] ?? null : null
+    return (
+      <AnsweredStep question={reply ? draft.answer?.question ?? draft.said : draft.said} answer={reply} failed={failed} task={row?.entry ?? null}
+        onBack={() => leave("choose")} onRetry={() => void findAnswer(draft.said.trim())}
+        onAskElse={() => { update((d) => ({ ...d, answer: null, said: "" })); leave("fix") }}
+        onKeep={(withTask) => {
+          if (!draft.answer) return
+          const note = answerNote(draft.answer.question, draft.answer.reply)
+          onRequest(row
+            ? { kind: "items", patch: draft.profile, items: pendingItems([row], withTask ? [] : [row.id], localToday()), note }
+            : { kind: "keep", patch: draft.profile, door: "notes", note })
+        }}
+        onAskWithAccount={() => keep("ask")} />
+    )
+  }
   if (step === "tick") return (
     <TickStep title="What's in your home?" offer={TICK_LIST} picked={draft.items.ids}
       onChange={(ids) => update((d) => ({ ...d, items: { ids, untasked: d.items.untasked.filter((x) => ids.includes(x)) } }))}

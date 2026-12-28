@@ -26,7 +26,7 @@ export function JobsStep({ inApp, rows, untasked, onChange, onBack, onAdd, busy 
       footer={
         <div className="flex flex-col gap-2">
           {error && <p role="alert" className="text-sm font-medium" style={{ color: "var(--hh-clay-ink)" }}>{error}</p>}
-          <Button className="h-12 w-full text-base" disabled={busy} onClick={onAdd}>{busy ? "Adding…" : `Add ${countWords(rows.length, tasks)}`}</Button>
+          <Button className="h-auto min-h-12 w-full whitespace-normal text-base" disabled={busy} onClick={onAdd}>{busy ? "Adding…" : `Add ${countWords(rows.length, tasks)}`}</Button>
         </div>
       }>
       <ul className="divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }} data-testid="common-tasks">

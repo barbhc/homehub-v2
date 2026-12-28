@@ -14,9 +14,27 @@ Research and the four versions that lost: https://claude.ai/artifact/K9hhfgysCBH
 > People come for different reasons, so `/onboarding/first` asks first: **"What
 > would you like to do first?"** See what my home needs (the three steps below,
 > unchanged) · List what I own (`docs/add-item-flow.md`) · Start with one
-> appliance (an account, then the add screen) · Fix or figure something out (an
-> account, then Ask) · I already have an account. "Something else" and an answer
-> before the account come later: both need a server update.
+> appliance (an account, then the add screen) · Fix or figure something out (one
+> answer first) · Something else · I already have an account.
+>
+> **Fix or figure something out** answers ONE question with no account ("Yes,
+> answer one question first"). The answer is general guidance and says so. The
+> offer to keep it comes after: "Add my dishwasher" saves the item with the
+> answer as its note, and its common task only if ticked. Anything the list
+> can't add is kept as a note about the home. "No thanks" leaves the answer. An
+> answer that says to get out of the house carries no offer. The next question,
+> or one that got no answer, goes to Ask with an account.
+>
+> **Something else** takes their own words and gives exactly one suggestion with
+> the other choices under it, or says plainly that Homehub can't do it and what
+> comes closest. The model picks from fixed reasons; every sentence about
+> Homehub is the app's own (`frontDoorWords.ts`). Sharing the sentence with the
+> team starts unticked and sends that sentence only (`firstRunRequests`).
+>
+> Both use the `frontDoor` function, which has its own limits per visitor, per
+> day and per month (`firebase/functions/src/lib/anonQuota.ts`). When it is out
+> or fails, the page says so and the other ways in still work. A prompt change
+> runs `scripts/front-door-eval/run.ts` first.
 >
 > Afterwards everyone has the same Home, with one difference: a dark **Start
 > here** card with their first task stands in Next up's place until they do,

@@ -860,6 +860,10 @@ test("duo gate: reset the totals", async () => {
   rmSync(resultsDir(), { recursive: true, force: true })
 })
 
+/** A page error with where it came from: a bare "Maximum call stack size
+ *  exceeded" on CI (Ask's save, 2026-12-28) could not be traced to anything. */
+const thrown = (e: Error) => (e.stack ?? String(e)).split("\n").slice(0, 8).join("\n")
+
 async function judgeState(
   page: Page, setup: DuoSetup, state: GateState, errors: string[], key = `${setup.name} ${state.name}`,
   opts: { record?: boolean; readyTimeout?: number } = {},
@@ -929,7 +933,7 @@ for (const setup of SETUPS) {
         if (state.signedOut) test.use({ storageState: { cookies: [], origins: [] } })
         test(`${setup.name}: ${state.name} keeps clear`, async ({ page }) => {
           const errors: string[] = []
-          page.on("pageerror", (e) => errors.push(String(e).split("\n")[0]))
+          page.on("pageerror", (e) => errors.push(thrown(e)))
           await markNative(page)
           await presentAs(page, setup.insets)
           try {
@@ -947,7 +951,7 @@ for (const setup of SETUPS) {
     // must keep clear; with the side column there is no "down here", so none.
     test(`${setup.name}: the first-visit tip keeps clear`, async ({ page }) => {
       const errors: string[] = []
-      page.on("pageerror", (e) => errors.push(String(e).split("\n")[0]))
+      page.on("pageerror", (e) => errors.push(thrown(e)))
       await markNative(page)
       await presentAs(page, setup.insets)
       await setTourCompleted(false)

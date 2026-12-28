@@ -122,7 +122,7 @@ test.describe("journey walks", () => {
     await page.getByRole("link", { name: "Get started" }).first().click()
     // The front door (Barb, 2026-12-28): why someone came, before anything else.
     await expect(page.getByRole("heading", { name: "What would you like to do first?" })).toBeVisible({ timeout: 20_000 })
-    await snap(page, "J1", "front-door", "What would you like to do first? — four choices in order (See what my home needs, List what I own, Start with one appliance, Fix or figure something out), 'I already have an account'; no account ask, no zip field",
+    await snap(page, "J1", "front-door", "What would you like to do first? — four choices in order (See what my home needs, List what I own, Start with one appliance, Fix or figure something out), then a lighter 'Something else', 'I already have an account'; no account ask, no zip field",
       page.getByTestId("front-door"))
     await page.getByRole("button", { name: /^See what my home needs/ }).click()
     const zipField = page.getByLabel("Zip code")

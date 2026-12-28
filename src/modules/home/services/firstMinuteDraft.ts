@@ -16,6 +16,8 @@ import { toArea } from "./homeProfileService"
 import type { CareFacts } from "../../../../shared/care/library"
 import type { Hazard } from "../../../../shared/area/zipArea"
 import { reportFirstMinute } from "./firstMinuteTelemetry"
+import { FRONT_DOOR_MAX_CHARS, type FrontAnswer, type Suggestion } from "../../../../shared/frontDoor/replies"
+import { parseAnswer, parseSuggestion } from "./frontDoorReplies"
 import { NO_ITEMS, thingFor, type DraftItems, type PendingItem } from "./firstMinuteItems"
 
 export const DRAFT_KEY = "homehub:firstMinuteDraft"
@@ -26,8 +28,9 @@ export const SAVE_MARK_KEY = "homehub:firstMinuteSaveAsked"
 /** A draft nobody has touched for this long is from a different time; start over. */
 export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
 
-/** `choose` is the front door; `tick` and `jobs` are "List what I own". */
-export type Step = "choose" | "zip" | "area" | "list" | "addzip" | "tick" | "jobs"
+/** `choose` is the front door; `tick` and `jobs` are "List what I own"; `else`
+ *  and `suggested` are "Something else"; `fix` and `answered` are "Fix something". */
+export type Step = "choose" | "zip" | "area" | "list" | "addzip" | "tick" | "jobs" | "else" | "suggested" | "fix" | "answered"
 /** What she came to do first (Barb, 2026-12-28). It decides where the save lands
  *  and which first thing Home leads with. */
 export type Start = "needs" | "own" | "one" | "fix"
@@ -52,12 +55,16 @@ export type DraftList = {
 
 export type PendingTask = { key: string; due: string }
 
-/** What they asked to save while signed out: their list, or just the home ("Not now"). */
+/** Where "just the home" goes next, when it isn't what `start` says. */
+export type Door = "home" | "ask" | "pros" | "notes" | "own_task" | "share_home"
+
+/** What they asked to save while signed out: their list, or just the home ("Not now").
+ *  `note` is the answer they kept, saved with the thing it is about. */
 export type Pending =
   /** "Add 3 items and 2 tasks". */
-  | { kind: "items"; patch: DraftProfile; items: PendingItem[] }
+  | { kind: "items"; patch: DraftProfile; items: PendingItem[]; note?: string }
   | { kind: "add"; patch: DraftProfile; tasks: PendingTask[] }
-  | { kind: "keep"; patch: DraftProfile }
+  | { kind: "keep"; patch: DraftProfile; door?: Door; note?: string }
 
 export type FirstMinuteDraft = {
   v: 1
@@ -66,6 +73,12 @@ export type FirstMinuteDraft = {
   profile: DraftProfile
   list: DraftList | null
   items: DraftItems
+  /** What was typed on "Something else" or "Fix something". */
+  said: string
+  /** The reply to it; null while there is none. */
+  suggestion: Suggestion | null
+  /** The one answer given before an account. It stays, so a second ask goes to the account. */
+  answer: { question: string; reply: FrontAnswer } | null
   pending: Pending | null
   /** A home this flow created on a save that then failed part way: Try again reuses it. */
   createdHomeId: string | null
@@ -78,14 +91,16 @@ export type FirstMinuteDraft = {
 }
 
 export const EMPTY_DRAFT: FirstMinuteDraft = {
-  v: 1, step: "choose", start: null, profile: {}, list: null, items: NO_ITEMS, pending: null, createdHomeId: null, addedKeys: [], createdItems: {}, savedAt: 0,
+  v: 1, step: "choose", start: null, profile: {}, list: null, items: NO_ITEMS, said: "", suggestion: null, answer: null, pending: null, createdHomeId: null, addedKeys: [], createdItems: {}, savedAt: 0,
 }
 
 // ── parsing ──────────────────────────────────────────────────────────────────
 
 type Obj = Record<string, unknown>
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x)
-const STEPS: readonly Step[] = ["choose", "zip", "area", "list", "addzip", "tick", "jobs"]
+const STEPS: readonly Step[] = ["choose", "zip", "area", "list", "addzip", "tick", "jobs", "else", "suggested", "fix", "answered"]
+const DOORS: readonly Door[] = ["home", "ask", "pros", "notes", "own_task", "share_home"]
+const MAX_NOTE = 4000
 const STARTS: readonly Start[] = ["needs", "own", "one", "fix"]
 const HOME_TYPES: readonly HomeType[] = ["house", "condo", "townhouse", "apartment", "other"]
 const CLIMATES: readonly Climate[] = ["mild", "moderate", "cold", "hot"]
@@ -181,7 +196,9 @@ function parseItems(x: unknown): DraftItems {
 function parsePending(x: unknown): Pending | null {
   if (!isObj(x)) return null
   const patch = parseProfile(x.patch)
-  if (x.kind === "keep") return { kind: "keep", patch }
+  const note = typeof x.note === "string" && x.note.trim() ? { note: x.note.slice(0, MAX_NOTE) } : {}
+  const door = oneOf(DOORS, x.door)
+  if (x.kind === "keep") return { kind: "keep", patch, ...(door ? { door } : {}), ...note }
   if (x.kind === "items" && Array.isArray(x.items)) {
     // The name and kind are read from the id again, never from storage.
     const items = x.items.flatMap((i): PendingItem[] => {
@@ -190,12 +207,17 @@ function parsePending(x: unknown): Pending | null {
       const t = i.task
       return [{ ...thing, task: isObj(t) && typeof t.key === "string" && isDate(t.due) ? { key: t.key, due: t.due } : null }]
     })
-    return items.length ? { kind: "items", patch, items } : null
+    return items.length ? { kind: "items", patch, items, ...note } : null
   }
   if (x.kind !== "add" || !Array.isArray(x.tasks)) return null
   const tasks = x.tasks.flatMap((t): PendingTask[] =>
     isObj(t) && typeof t.key === "string" && isDate(t.due) ? [{ key: t.key, due: t.due }] : [])
   return tasks.length ? { kind: "add", patch, tasks } : null
+}
+
+function parseKeptAnswer(x: unknown): FirstMinuteDraft["answer"] {
+  const reply = isObj(x) ? parseAnswer(x.reply) : null
+  return isObj(x) && reply && typeof x.question === "string" ? { question: x.question.slice(0, FRONT_DOOR_MAX_CHARS), reply } : null
 }
 
 /** A stored draft, checked; null when there is none or it doesn't hold up. */
@@ -216,6 +238,9 @@ export function parseDraft(raw: string | null): FirstMinuteDraft | null {
     profile: parseProfile(x.profile),
     list: parseList(x.list),
     items: parseItems(x.items),
+    said: typeof x.said === "string" ? x.said.slice(0, FRONT_DOOR_MAX_CHARS) : "",
+    suggestion: parseSuggestion(x.suggestion),
+    answer: parseKeptAnswer(x.answer),
     pending: parsePending(x.pending),
     createdHomeId: typeof x.createdHomeId === "string" && x.createdHomeId ? x.createdHomeId : null,
     addedKeys: strings(x.addedKeys),

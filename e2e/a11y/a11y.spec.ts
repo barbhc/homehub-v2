@@ -148,6 +148,37 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByTestId("common-tasks").waitFor()
       await expectCleanScan(page, "first minute (common tasks)")
     })
+
+    test(`first minute, "Something else" and the answer (${colorScheme}) have no critical/serious a11y violations`, async ({ page }) => {
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" }
+      const cant = { fits: false, cannot: "find or book pros", closest: "pros" }
+      const answer = { aboutHome: true, headline: "Usually a clogged filter.", steps: ["Turn it off.", "Rinse the filter."], note: "Still full? Call a repair person.", pro: false, kind: "dishwasher" }
+      await page.route("**/frontDoor", async (r) => {
+        if (r.request().method() !== "POST") return r.fulfill({ status: 204, headers: cors })
+        const { ask, text } = (r.request().postDataJSON() as { data: { ask: string; text: string } }).data
+        const result = ask === "answer" ? { answer } : { suggestion: text.includes("plumber") ? cant : { fits: true, start: "own", why: "manuals" } }
+        return r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ result }) })
+      })
+      await page.goto("/onboarding/first")
+      await page.getByRole("button", { name: /^Something else/ }).click()
+      await page.getByRole("button", { name: "I want all my manuals in one place" }).click()
+      await expectCleanScan(page, "first minute (something else)")
+      await page.getByRole("button", { name: "Continue" }).click()
+      await page.getByTestId("suggested").waitFor()
+      await expectCleanScan(page, "first minute (suggested)")
+      await page.getByRole("button", { name: "Back" }).click()
+      await page.getByRole("textbox").fill("Find me a plumber")
+      await page.getByRole("button", { name: "Continue" }).click()
+      await page.getByTestId("cant-do").waitFor()
+      await expectCleanScan(page, "first minute (nothing fits)")
+      await page.goto("/onboarding/first")
+      await page.getByRole("button", { name: "Back" }).click()
+      await page.getByRole("button", { name: "Back" }).click()
+      await page.getByRole("button", { name: /^Fix or figure something out/ }).click()
+      await page.getByRole("button", { name: "Continue" }).click()
+      await page.getByTestId("answer").waitFor()
+      await expectCleanScan(page, "first minute (an answer)")
+    })
   })
 }
 
