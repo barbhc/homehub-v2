@@ -1140,7 +1140,7 @@ export function TaskReviewSheet({
  */
 function PageContent({ children }: { children: React.ReactNode }) {
   const [top] = useState(() =>
-    Math.max(0, document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0))
+    Math.max(0, document.querySelector("header")?.getBoundingClientRect().bottom ?? 0))
   return (
     <SheetContent side="bottom" showCloseButton={false} overlayClassName="bg-transparent"
       className="h-auto border-0 p-0 shadow-none" style={{ top }}>
