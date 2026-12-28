@@ -618,7 +618,7 @@ export function IdentifyStep({
   if (asksKind && screen === "kind") {
     const typed = data.kindTyped ?? ""
     return (
-      <div className="@container flex flex-col gap-5 max-w-xl mx-auto" data-testid="identify-kind-screen">
+      <div className="@container flex flex-col gap-5 w-full max-w-xl mx-auto" data-testid="identify-kind-screen">
         <div className="flex flex-col gap-1">
           <BackLink onClick={goBackToLanes} disabled={isCreating} />
           <PageHeader title="What is it?" subtitle="Pick one, or type it. It names the item and finds its usual care." />
@@ -693,7 +693,7 @@ export function IdentifyStep({
 
   // ── Form lanes (appliance / simple) ───────────────────────────────────────
   return (
-    <div className="@container flex flex-col gap-6 max-w-xl mx-auto">
+    <div className="@container flex flex-col gap-6 w-full max-w-xl mx-auto">
       {twoRoutes && (
         <div className="flex flex-col gap-3" data-testid="identify-model-screen">
           {/* An existing item's page has its own title and way out. */}

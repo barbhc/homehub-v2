@@ -14,7 +14,9 @@ import { test, expect } from "@playwright/test"
 for (const width of [375, 390, 430, 752, 1440]) {
   test(`the two routes are equal and readable at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })
-    await page.goto("/items/microwave/model")
+    // A new appliance's 2b and an existing item's page are the same two cards;
+    // every seeded item has a model, so the untouched pair is measured on 2b.
+    await page.goto("/inventory/add?lane=appliance&kind=dishwasher")
     const cards = [page.getByRole("button", { name: /^Scan the label/ }), page.getByRole("button", { name: /^Type it/ })]
     await expect(cards[0]).toBeVisible({ timeout: 15_000 })
 
@@ -39,10 +41,22 @@ for (const width of [375, 390, 430, 752, 1440]) {
 
     // Once Type it is open the pair is one short row and the fields are on screen.
     await cards[1].click()
+    // The names may take two lines here; the row stays short.
     const [a, b] = await Promise.all(cards.map((c) => c.evaluate((e) => e.getBoundingClientRect().height)))
     expect(a).toBe(b)
     expect(a).toBeGreaterThanOrEqual(44)
     expect(a).toBeLessThan(scan.h)
     await expect(page.getByLabel(/^Brand/)).toBeInViewport()
+  })
+
+  // The page itself once collapsed its answer to a sliver (a shrink-wrapped
+  // column, 2026-12-28), with every unit test green.
+  test(`an existing item's model page uses its width at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto("/items/microwave/model")
+    const brand = page.getByLabel(/^Brand/)
+    await expect(brand).toBeVisible({ timeout: 15_000 })
+    const save = await page.getByRole("button", { name: "Save and find the manual" }).evaluate((e) => e.getBoundingClientRect().width)
+    expect(save).toBeGreaterThan(Math.min(width, 768) * 0.55)
   })
 }

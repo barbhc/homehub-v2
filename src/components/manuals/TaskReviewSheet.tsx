@@ -717,7 +717,7 @@ export function TaskReviewSheet({
         )}
 
         </div>
-        <div className={cn("flex gap-2", wide ? "shrink-0 border-t p-4" : "mt-3.5")}>
+        <div className={cn("flex gap-2", wide ? "shrink-0 border-t border-border p-4" : "mt-3.5")}>
           <button type="button" onClick={() => { patch(r.id, { included: false }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
             className="hit-44 inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-border py-2.5 text-[0.78125rem] font-bold text-muted-foreground">Skip <XIcon className="size-3.5" aria-hidden /></button>
           <button type="button" onClick={() => { patch(r.id, { included: true }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
@@ -867,7 +867,7 @@ export function TaskReviewSheet({
   const Title = inline ? InlineTitle : SheetTitle
 
   const header = (
-    <div className={cn("flex items-start gap-2 border-b pb-2.5", wide ? "px-4 pt-3.5" : inline ? "" : "px-4 pt-3")}>
+    <div className={cn("flex items-start gap-2 border-b border-border pb-2.5", wide ? "px-4 pt-3.5" : inline ? "" : "px-4 pt-3")}>
       <div className="min-w-0 flex-1">
         <Title className="text-[1.0625rem] font-extrabold tracking-[-0.02em]">{itemName}</Title>
         {/* HH-35: a sentence, so not mono, and at a readable size. It says what
@@ -1064,7 +1064,7 @@ export function TaskReviewSheet({
   )
 
   const footer = (
-    <div className={cn("flex min-h-[69px] items-center gap-2.5 border-t py-3", inline && !wide ? "" : "px-4", !wide && "pb-5")}>
+    <div className={cn("flex min-h-[69px] items-center gap-2.5 border-t border-border py-3", inline && !wide ? "" : "px-4", !wide && "pb-5")}>
       {/* HH-83: mid-walk there is NO finish button. One sat under card 1 of 11
           and read as the walk's own next step. "Whole list" above is the way
           out, with every decision kept and nothing saved; Save comes back with
@@ -1097,7 +1097,7 @@ export function TaskReviewSheet({
       ? <section className="flex flex-col gap-0">{header}{body}{footer}</section>
       : (
         <Sheet open={open} onOpenChange={onOpenChange}>
-          <SheetContent side="bottom" className="h-[92dvh] flex flex-col p-0 gap-0">
+          <SheetContent side="bottom" className="flex h-[92dvh] flex-col gap-0 overflow-hidden rounded-t-3xl p-0">
             <SheetHeader className="gap-0 p-0">{header}</SheetHeader>
             {body}
             {footer}
@@ -1108,7 +1108,7 @@ export function TaskReviewSheet({
 
   const panels = (
     <div className={cn("mx-auto grid w-full max-w-[1000px] grid-cols-2 gap-6", inline ? "h-[calc(100dvh-var(--review-top,10rem))] min-h-[26rem]" : "h-full px-6 py-8")}>
-      <section aria-label="Tasks" className="flex min-h-0 max-h-full flex-col self-start overflow-hidden rounded-[22px] border bg-background">
+      <section aria-label="Tasks" className="flex min-h-0 max-h-full flex-col self-start overflow-hidden rounded-[22px] border border-border bg-background">
         {header}
         {body}
         {footer}
