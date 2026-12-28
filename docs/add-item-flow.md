@@ -433,17 +433,40 @@ is easy to look up). Mock: project files `multi-select/3-easy-first-*.png`.
   at least one is easy; all hard → Items, as before; one → its own
   `/items/:id/model`). Steps are the easy ones only (`hardToIdentify`:
   `itemCategory === "system"` is hard).
-- Each step is IdentifyStep with `existingItemName` under a header "<Item> ·
-  i of N" with a progress bar and Close (no counter for one step). The outlined
-  button names what is next ("Save · next: Washer"), "Skip this one" replaces
-  "Saves to your …". **Save and find the manual** saves, then shows that item's
-  add-manual step (the item page's own `ManualStep` and `useManualManagement`
-  add path, so a manual read starts as from the item page) with "Skip the
-  manual · next: …". It writes to those items and never creates one.
-- The end, "That's all N": each easy item saved (its model, then "Reading the
-  manual" / "Model saved") or skipped (Add it → its model screen); then
-  "Typical care is fine for now" with the hard ones (Add model) and why we
-  didn't ask. Done → Home. A failed save keeps the step, its text and the error.
+- Barb (2026-12-28, mock ad54504b): finish one item, then the next. One step is
+  **Brand and model** → **Add the manual** → **Reading the manual** → its full
+  task list, the same review as everywhere → **"Washer done"** ("7 saved", Up
+  next, After that; **Next: dishwasher**, Finish later). Header "<Item> · i of N",
+  progress bar, Close (no counter for one step).
+- Every part can be passed: "Skip this one", "Save · next: Washer" and "Skip the
+  manual · next: …" go straight to the next item; "Do the dishwasher while it
+  reads" leaves the read running. Its row then says "Reading its manual", and
+  "Its task list is ready" with **Review**, on "done" and at the end. A read
+  that failed says so on its row and on the reading screen.
+- The reading bar moves without a percentage: the reader reports none.
+- It writes to those items and never creates one.
+- The end, "That's all N": what was saved for each, or Skipped (**Add it** → its
+  model screen); "Typical care is fine for now" with the hard ones (Add model);
+  a dashed **Add more items** row; one filled button, **Go to Home**. A failed
+  save keeps the step, its text and the error.
+- **Add more items** (`/items/more`, `MoreItemsPage`): "What else do you have?",
+  the first run's tick list and common tasks for a home that has things. What it
+  has is not offered again; new ones go through the same steps.
+
+### The first run's own way in: "List what I own" (Barb, 2026-12-28)
+
+`/onboarding/first` opens on "What would you like to do first?"
+(`design/first-minute-onboarding.md`, "The front door"). List what I own:
+
+- **What's in your home?** (`TickStep`): nothing starts ticked, Next is off until
+  one is, and the type-in field is always there (never behind a tap).
+- **A common task for each item** (`JobsStep`): one library task per thing, each
+  can be unticked, "No common task" when there is none. No word about manuals.
+- The account is asked for once, after "Add 3 items and 2 tasks". Items and
+  tasks are then saved with the home; a failed save keeps what was made.
+- **Add the brand and model** (`/onboarding/models`): asked once for all of them,
+  a statement, each picture a switch that starts on. Then the steps above. Hard
+  ones (a water heater, furnace, central air) are not asked about.
 
 ## The item page — where the value arrives
 
@@ -951,6 +974,8 @@ Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
 | "Go through them one by one" as a bar with "or tap any task to change it" | Read as floating. It is a switch, and the hint is under the title. |
 | Cadence chips with "I've been doing this already" | Three choices, then Repeats, Last done and Remind me. "Last done" holds the same date. |
 | D11: a match on wording alone always defaults to Keep Both | It left "Clean the filter" beside "Clean the dishwasher filter". It still defaults to Keep Both unless one title contains the other. |
+| "Several at once" collects every model and manual first; the reviews come later, on each item's page | "after doing that for one item, continuing on to another". Each item's list is reviewed before the next. |
+| Its end screen's "Done" and "Skipped ones wait on each item's page" | One filled button, "Go to Home", under "Add more items". A skipped row has its own "Add it". |
 
 ### Superseded by item 9, "What is it?" first (Barb, 2026-12-25)
 

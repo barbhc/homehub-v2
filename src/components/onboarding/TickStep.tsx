@@ -80,7 +80,7 @@ export function TickStep({ inApp, title, offer, picked, onChange, onBack, onNext
           </div>
           <form onSubmit={(e) => { e.preventDefault(); addTyped() }} className="flex gap-2">
             <Input value={words} onChange={(e) => setWords(e.target.value)} maxLength={60} aria-label="Something else"
-              placeholder="Something else? Type it" className="h-12 flex-1 text-base" />
+              placeholder="Something else? Type it" className="h-12 flex-1 bg-[var(--hh-surface)] text-base" />
             {words.trim() && (
               <Button type="submit" variant="outline" className="h-12 px-4 text-base"><PlusIcon className="size-4" aria-hidden /> Add</Button>
             )}
@@ -95,7 +95,7 @@ export function TickStep({ inApp, title, offer, picked, onChange, onBack, onNext
               const t = thingFor(id)
               return t && (
                 <div key={id} className="flex flex-col items-center gap-2 rounded-2xl border bg-[var(--hh-surface)] p-3" style={{ borderColor: "var(--hh-line)" }}>
-                  <ItemPicture kind={t.kind ?? "other"} size={72} className="bg-transparent" />
+                  <ItemPicture kind={t.kind ?? "other"} size={72} className="bg-transparent!" />
                   <span className="text-center text-[0.8125rem] font-bold leading-tight" style={{ color: "var(--hh-ink)" }}>{t.label}</span>
                 </div>
               )

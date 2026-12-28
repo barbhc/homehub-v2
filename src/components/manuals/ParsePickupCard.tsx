@@ -169,7 +169,7 @@ export function ParsePickupCard({
     if (openRef.current) return
     if (openHereRef.current && !quietRuns.current.has(runKey)) {
       autoOpened.add(runKey)
-      setOpen("inline")
+      setOpen("sheet")
     } else if (asked) {
       setDismissed((prev) => ({ ...prev, [manualId]: false }))
       setOpen("sheet")

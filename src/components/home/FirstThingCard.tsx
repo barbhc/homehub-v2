@@ -26,7 +26,7 @@ export function FirstThingCard({ row, homeId, start, completing, error, onComple
   const why = detail?.justification ?? detail?.description
   const lead = start === "one" && row.itemName ? row.itemName : "Start here"
   const minutes = detail?.estimatedMinutes
-  const kind = (row.itemName ? kindOf({ display_name: row.itemName }) : null) ?? kindOf({ display_name: row.title }) ?? (row.itemName ? "other" : "house")
+  const kind = (row.itemName ? kindOf({ display_name: row.itemName }) : null) ?? kindOf({ display_name: row.title }) ?? (/\balarms?\b/i.test(row.title) ? "smoke_alarm" : null) ?? (row.itemName ? "other" : "house")
   return (
     <section data-testid="first-thing" aria-label="Start here"
       className="relative overflow-hidden rounded-3xl px-5 pt-[18px] pb-5 shadow-[0_10px_24px_rgba(11,26,22,0.18)] dark:shadow-[inset_0_0_0_1px_var(--hh-line2)]"
