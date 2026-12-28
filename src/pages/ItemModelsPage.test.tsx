@@ -44,6 +44,22 @@ vi.mock("@/hooks/useManualManagement", () => ({
   },
 }))
 
+// Each item's live manuals, as the worker leaves them.
+const manualsOf = vi.hoisted(() => ({ now: {} as Record<string, object[]> }))
+vi.mock("@/hooks/useItemManuals", () => ({
+  useItemManuals: (_h: string, id: string) => ({ manuals: manualsOf.now[id] ?? [], status: "ready", error: null, watched: new Set(), retry: () => {} }),
+}))
+const picked = vi.hoisted(() => ({ props: null as null | { itemUnitId: string; openHere?: boolean } }))
+vi.mock("@/components/manuals/ParsePickupCard", () => ({
+  ParsePickupCard: (p: { itemUnitId: string; openHere?: boolean; onReviewSaved: (n: number) => void }) => {
+    picked.props = p
+    return <button type="button" onClick={() => p.onReviewSaved(7)}>SAVE THE LIST</button>
+  },
+}))
+const READING = [{ manual_id: "m", parse_stage: "claude_call", has_preview_draft: false, parsed_at: null, parse_mode: "preview" }]
+const READY = [{ manual_id: "m", parse_stage: "done", has_preview_draft: true, parsed_at: null, parse_mode: "preview" }]
+const FAILED = [{ manual_id: "m", parse_stage: "error", has_preview_draft: false, parsed_at: null, parse_mode: "preview" }]
+
 const unit = (id: string, display_name: string, category: string, item_category: string): ItemUnit => ({
   item_unit_id: id, home_id: "h1", room_id: null, display_name, category, item_category, sub_type: null,
   brand: null, model: null, serial_number: null, photo_storage_ref: null,
@@ -72,6 +88,7 @@ const fillModel = (brand: string, model: string) => { typeIt(); type(/^Brand/, b
 describe("ItemModelsPage — their exact models, one at a time", () => {
   beforeEach(() => {
     updateItemUnit.mockReset(); createItemUnit.mockReset(); getItemUnit.mockReset(); addManual.mockReset()
+    manualsOf.now = {}; picked.props = null
     getItemUnit.mockImplementation(async (_h: string, id: string) => ({ data: ITEMS[id], error: null }))
     updateItemUnit.mockResolvedValue({ data: null, error: null })
   })
@@ -111,14 +128,13 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
     expect(createItemUnit).not.toHaveBeenCalled()
     expect(within(end).getByRole("heading", { name: "That's all 3" })).toBeInTheDocument()
     const rows = within(end).getAllByTestId("end-row").map((r) => r.textContent)
-    expect(rows[0]).toContain("Bosch SHPM88Z75N")
-    expect(rows[0]).toContain("Model saved")
+    expect(rows[0]).toContain("Model saved. Manual any time")
     expect(rows[1]).toContain("Skipped")
     expect(rows[3]).toContain("Water heater")
     expect(within(end).getByRole("heading", { name: "Typical care is fine for now" })).toBeInTheDocument()
     expect(within(end).getByRole("link", { name: "Add it: Washer" })).toHaveAttribute("href", "/items/w/model")
     expect(within(end).getByRole("link", { name: "Add model: Water heater" })).toHaveAttribute("href", "/items/h/model")
-    fireEvent.click(within(end).getByRole("button", { name: "Done" }))
+    fireEvent.click(within(end).getByRole("button", { name: "Go to Home" }))
     expect(screen.getByTestId("where")).toHaveTextContent("/home")
   })
 
@@ -136,8 +152,42 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
     expect(addManual).not.toHaveBeenCalled()
   })
 
-  it("a manual attached: the step ends, and the end says it is being read", async () => {
-    const { container } = renderAt("/items/models?ids=d")
+  /** The first item's model and manual, up to the read. */
+  const toReading = async (url: string, first: string) => {
+    const { container } = renderAt(url)
+    await screen.findByRole("heading", { name: "Brand and model" })
+    fillModel("Bosch", "SHPM88Z75N")
+    fireEvent.click(screen.getByRole("button", { name: "Save and find the manual" }))
+    await screen.findByRole("heading", { name: "Add the manual" })
+    manualsOf.now[first] = READING
+    const input = container.querySelector('input[type="file"][accept*="pdf"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "manual.pdf", { type: "application/pdf" })] } })
+    fireEvent.click(await screen.findByRole("button", { name: "Scan the manual" }))
+    await screen.findByRole("heading", { name: "Reading the manual" })
+    expect(addManual).toHaveBeenCalledWith(first)
+  }
+
+  it("the read, its list in place, then \"Dishwasher done\" with what is next", async () => {
+    await toReading("/items/models?ids=d,w,y", "d")
+    expect(screen.getByRole("button", { name: "Do the washer while it reads" })).toBeInTheDocument()
+    // No percentage is claimed: the reader reports none.
+    expect(screen.getByRole("progressbar", { name: "Reading the manual" })).not.toHaveAttribute("aria-valuenow")
+    manualsOf.now.d = READY
+    fireEvent.click(screen.getByRole("button", { name: "Do the washer while it reads" }))
+    expect(await screen.findByText("Washer · 2 of 3")).toBeInTheDocument()
+  })
+
+  it("a list saved in place: how many, Up next, After that; Next goes to the next model", async () => {
+    manualsOf.now.d = READY
+    await toReadyAndSave()
+    expect(await screen.findByRole("heading", { name: "Dishwasher done" })).toBeInTheDocument()
+    expect(screen.getAllByTestId("end-row").map((r) => r.textContent)).toEqual(["Dishwasher7 saved", "WasherUp next", "DryerAfter that"])
+    expect(screen.getByRole("button", { name: "Finish later" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Next: washer" }))
+    expect(await screen.findByText("Washer · 2 of 3")).toBeInTheDocument()
+  })
+  const toReadyAndSave = async () => {
+    const { container } = renderAt("/items/models?ids=d,w,y")
     await screen.findByRole("heading", { name: "Brand and model" })
     fillModel("Bosch", "SHPM88Z75N")
     fireEvent.click(screen.getByRole("button", { name: "Save and find the manual" }))
@@ -145,10 +195,40 @@ describe("ItemModelsPage — their exact models, one at a time", () => {
     const input = container.querySelector('input[type="file"][accept*="pdf"]') as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "manual.pdf", { type: "application/pdf" })] } })
     fireEvent.click(await screen.findByRole("button", { name: "Scan the manual" }))
+    fireEvent.click(await screen.findByRole("button", { name: "SAVE THE LIST" }))
+    expect(picked.props).toMatchObject({ itemUnitId: "d", openHere: true })
+  }
+
+  it("a list that came in while the next item was done is reviewed from the end", async () => {
+    await toReading("/items/models?ids=d,w", "d")
+    fireEvent.click(screen.getByRole("button", { name: "Do the washer while it reads" }))
+    await screen.findByText("Washer · 2 of 2")
+    manualsOf.now.d = READY
+    fireEvent.click(screen.getByRole("button", { name: "Skip this one" }))
     const end = await screen.findByTestId("exact-models-end")
-    expect(addManual).toHaveBeenCalledWith("d")
+    expect(within(end).getAllByTestId("end-row")[0]).toHaveTextContent("Its task list is ready")
+    fireEvent.click(within(end).getByRole("button", { name: "Review: Dishwasher" }))
+    fireEvent.click(await screen.findByRole("button", { name: "SAVE THE LIST" }))
+    expect(within(await screen.findByTestId("exact-models-end")).getAllByTestId("end-row")[0]).toHaveTextContent("7 saved")
+  })
+
+  it("a read that failed says so and lets her go on", async () => {
+    await toReading("/items/models?ids=d,w", "d")
+    manualsOf.now.d = FAILED
+    fireEvent.click(screen.getByRole("button", { name: "Do the washer while it reads" }))
+    await screen.findByText("Washer · 2 of 2")
+    fireEvent.click(screen.getByRole("button", { name: "Skip this one" }))
+    expect(within(await screen.findByTestId("exact-models-end")).getAllByTestId("end-row")[0]).toHaveTextContent("Couldn’t read its manual")
+  })
+
+  it("the end: Add more items under the list, and one filled button, Go to Home", async () => {
+    renderAt("/items/models?ids=d")
+    await screen.findByRole("heading", { name: "Brand and model" })
+    fireEvent.click(screen.getByRole("button", { name: "Skip this one" }))
+    const end = await screen.findByTestId("exact-models-end")
     expect(within(end).getByRole("heading", { name: "That's it" })).toBeInTheDocument()
-    expect(within(end).getByTestId("end-row")).toHaveTextContent("Reading the manual")
+    expect(within(end).getByRole("link", { name: "Add more items" })).toHaveAttribute("href", "/items/more")
+    expect(within(end).getAllByRole("button").map((b) => b.textContent)).toEqual(["Go to Home"])
   })
 
   it("one step: no counter and no progress bar", async () => {

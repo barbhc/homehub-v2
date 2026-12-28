@@ -102,6 +102,8 @@ const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const ItemModelPage = lazyWithRetry(() => import("@/pages/ItemModelPage"))
 const ItemModelsPage = lazyWithRetry(() => import("@/pages/ItemModelsPage"))
+const OnboardingModelsPage = lazyWithRetry(() => import("@/pages/OnboardingModelsPage"))
+const MoreItemsPage = lazyWithRetry(() => import("@/pages/MoreItemsPage"))
 const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
 const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
 const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
@@ -188,6 +190,8 @@ function App() {
                   the first minute itself, for a signed-in person's existing home.
                   Behind the same gates as Home: it reads and writes that home. */}
               <Route path="/home/zip" element={<AuthGate><HomeGate><ZipForHome /></HomeGate></AuthGate>} />
+              {/* After several items are added at once: their brand and model, asked once. */}
+              <Route path="/onboarding/models" element={<AuthGate><HomeGate><OnboardingModelsPage /></HomeGate></AuthGate>} />
               {/* A task's step-by-step guide (docs/guides-technical-spec.md): full
                   screen, like the first minute, so the tab bar does not sit under
                   the guide's own Back and Next. Behind the same gates as the task. */}
@@ -232,6 +236,8 @@ function App() {
                 <Route path="/items/:id/model" element={<ItemModelPage />} />
                 {/* Several added on Home: their exact models, one at a time (Sonia I2). */}
                 <Route path="/items/models" element={<ItemModelsPage />} />
+                {/* "What else do you have?", from the end of that. */}
+                <Route path="/items/more" element={<MoreItemsPage />} />
                 {/* Items → "Edit rooms". Ranked above :id by React Router, as before. */}
                 <Route path="/inventory/rooms" element={<RoomsPage />} />
                 <Route path="/inventory/rooms/:roomId/notes" element={<NotesPage />} />

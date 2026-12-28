@@ -2,11 +2,23 @@
  * The first minute (D8, design/first-minute-onboarding.md), before any account
  * (design/account-after-list.md; approved mock PBDvYh7MXrHZzibneCCRUH).
  *
+ * The front door comes first (Barb, 2026-12-28; mock ad54504b): "What would you
+ * like to do first?" Four ways in, and each leads to what that person came for:
+ *
+ *   See what my home needs  → the three steps below, then Home
+ *   List what I own         → tick things, one common task each, then their
+ *                             brand and model (/onboarding/models)
+ *   Start with one appliance → the add screen
+ *   Fix or figure something out → Ask
+ *
+ * See what my home needs:
  *   1. Where's home? — a zip, or Skip.
  *   2. What your area means for upkeep — only the zip facts that change this
  *      month's list, each with its source and a one-tap "Not true here" with
  *      Undo; then the home type.
  *   3. Worth doing this month — at most three rows and two questions.
+ *
+ * Every way in ends in the same account ask and the same save.
  *
  * NOTHING is written to the database on the way. Every step writes to the
  * on-device draft (firstMinuteDraft.ts). "Add N tasks" or "Not now" asks for an
@@ -26,13 +38,22 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { KeepListSheet, type KeepSheetView } from "@/components/onboarding/KeepListSheet"
+import { ChooseStep } from "@/components/onboarding/ChooseStep"
+import { TickStep } from "@/components/onboarding/TickStep"
+import { JobsStep } from "@/components/onboarding/JobsStep"
+import { FrontPage } from "@/components/onboarding/FrontPage"
+import { PicturePanel } from "@/components/ItemPicture"
+import { countWords, jobRows, pendingItems } from "@/modules/home/services/firstMinuteItems"
+import { writeFirstThing } from "@/lib/firstThing"
+import { modelsPath } from "@/lib/exactModels"
+import { TICK_LIST } from "../../shared/care/dayOne"
 import { APPLE_REDIRECT_ERROR_EVENT, takeAppleRedirectError, useAuth } from "@/modules/auth"
 import { useCurrentHome } from "@/modules/home"
 import type { HomeProfile, HomeType, Climate, Ownership } from "@/modules/home/services/homeProfileService"
 import { lookupZipArea, toHomeArea, type ZipLookup } from "@/modules/home/services/zipAreaService"
 import {
   clearDraft, clearSaveAsked, markSaveAsked, saveDraft, startingDraft,
-  type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Step, type WhyNot,
+  type Answer, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Start, type Step, type WhyNot,
 } from "@/modules/home/services/firstMinuteDraft"
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
 import { reportFirstMinute } from "@/modules/home/services/firstMinuteTelemetry"
@@ -71,16 +92,23 @@ function asProfile(p: DraftProfile): HomeProfile {
 }
 
 /** The account ask, worded for what they are about to keep. */
-function askFor(pending: Pending, profile: DraftProfile, error: string | null): KeepSheetView {
+function askFor(pending: Pending, profile: DraftProfile, start: Start | null, error: string | null): KeepSheetView {
+  if (pending.kind === "items") {
+    return { kind: "ask", title: "Keep your list", description: `Make a free account to save ${itemsWords(pending)}.`, error }
+  }
   if (pending.kind === "add") {
     return { kind: "ask", title: "Keep your list", description: `Make a free account to save ${theseTasks(pending.tasks.length)}.`, error }
   }
+  // These two do their first thing inside the app, so the account comes first.
+  if (start === "one") return { kind: "ask", title: "Make a free account", description: "Then scan the label. Homehub keeps the brand, model and schedule.", error }
+  if (start === "fix") return { kind: "ask", title: "Make a free account", description: "Then ask your question.", error }
   return profile.zip || profile.home_type
     ? { kind: "ask", title: "Keep your area and home type", description: "Make a free account so they’re here next time.", error }
     : { kind: "ask", title: "Save your home", description: "Make a free account to start your home.", error }
 }
 
-const savingTitle = (p: Pending) => (p.kind === "add" ? "Saving your list…" : "Saving your home…")
+const itemsWords = (p: Extract<Pending, { kind: "items" }>) => countWords(p.items.length, p.items.filter((i) => i.task).length)
+const savingTitle = (p: Pending) => (p.kind === "keep" ? "Saving your home…" : "Saving your list…")
 /** After this long the saving sheet says so and can be closed; the save keeps going. */
 const SLOW_MS = 15_000
 
@@ -110,7 +138,7 @@ export default function FirstMinute() {
 
   const update = useCallback((fn: (d: FirstMinuteDraft) => FirstMinuteDraft) => setDraft(fn), [])
 
-  const finish = useCallback(async (homeId: string | null, title = "Opening your home…") => {
+  const finish = useCallback(async (homeId: string | null, title = "Opening your home…", to = "/home") => {
     done.current = true
     clearDraft()
     // The list and this sheet stay up while the homes are read again: that read
@@ -122,7 +150,7 @@ export default function FirstMinute() {
     const slow = window.setTimeout(() => setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v)), SLOW_MS)
     await refresh(homeId ?? undefined)
     window.clearTimeout(slow)
-    navigate("/home", { replace: true })
+    navigate(to, { replace: true })
   }, [refresh, navigate])
 
   const runSave = useCallback(async (pending: Pending, intoExisting?: string) => {
@@ -140,9 +168,10 @@ export default function FirstMinute() {
     setSheet({ kind: "saving", title: savingTitle(pending) })
     const d = draftRef.current
     const tasks = pending.kind === "add" ? pending.tasks : []
+    const items = pending.kind === "items" ? pending.items : []
     const save = intoExisting
-      ? addToExistingHome(intoExisting, tasks, d.addedKeys)
-      : commitFirstMinute({ userId: user.id, patch: pending.patch, tasks, createdHomeId: d.createdHomeId, addedKeys: d.addedKeys })
+      ? addToExistingHome(intoExisting, tasks, d.addedKeys, items, d.createdItems)
+      : commitFirstMinute({ userId: user.id, patch: pending.patch, tasks, items, createdHomeId: d.createdHomeId, addedKeys: d.addedKeys, createdItems: d.createdItems })
     // A write that stalls offline never rejects. Say so and let them close the
     // sheet; the save keeps going and still lands them on Home when it finishes.
     const slow = window.setTimeout(() => {
@@ -154,17 +183,24 @@ export default function FirstMinute() {
     running.current = false
     if (r.kind === "saved") {
       if (pending.kind === "add") track("first_list_added", { count: r.addedKeys.length, keys: r.addedKeys.join(",") })
-      await finish(r.homeId, savingTitle(pending))
+      // A new home leads with the first thing she came for (src/lib/firstThing.ts):
+      // a task just picked, or the first one her appliance brings.
+      if (!intoExisting && d.start && (pending.kind !== "keep" || d.start === "one")) writeFirstThing(r.homeId, { start: d.start, taskId: null })
+      if (pending.kind === "items") track("first_items_added", { items: items.length, tasks: r.addedKeys.length })
+      const made = items.flatMap((i) => { const id = r.createdItems?.[i.id]; return id ? [{ id, kind: i.kind }] : [] })
+      const to = pending.kind === "items" ? modelsPath(made) : pending.kind === "keep" ? AFTER_KEEP[d.start ?? "needs"] : "/home"
+      await finish(r.homeId, savingTitle(pending), to)
       return
     }
     if (r.kind === "existing") {
       // Nothing to add ("Not now"): the home they already have is where they go.
-      if (tasks.length === 0) { await finish(r.homeId); return }
+      if (pending.kind === "keep") { await finish(r.homeId, undefined, AFTER_KEEP[d.start ?? "needs"]); return }
       setExistingHomeId(r.homeId)
-      setSheet({ kind: "existing", homeName: r.homeName, count: tasks.length })
+      const words = pending.kind === "items" ? itemsWords(pending) : tasksWord(tasks.length)
+      setSheet({ kind: "existing", homeName: r.homeName, what: pending.kind === "items" ? words : theseTasks(tasks.length), add: words })
       return
     }
-    update((x) => ({ ...x, createdHomeId: r.createdHomeId, addedKeys: r.addedKeys }))
+    update((x) => ({ ...x, createdHomeId: r.createdHomeId, addedKeys: r.addedKeys, createdItems: r.createdItems ?? x.createdItems }))
     setSheet({ kind: "error", message: r.message })
   }, [user, finish, update])
 
@@ -205,11 +241,11 @@ export default function FirstMinute() {
   // failed (Home would be empty; the list and Try again are here).
   if (user && home && !draft.pending && !draft.createdHomeId) return <Navigate to="/home" replace />
 
-  const view = sheet ?? (draft.pending && !user ? askFor(draft.pending, draft.profile, redirectError) : null)
+  const view = sheet ?? (draft.pending && !user ? askFor(draft.pending, draft.profile, draft.start, redirectError) : null)
 
   return (
     <>
-      <Flow draft={draft} update={update} onRequest={request} />
+      <Flow draft={draft} update={update} onRequest={request} signedIn={!!user} />
       <KeepListSheet view={view}
         onClose={closeSheet}
         onRetry={() => { if (draftRef.current.pending) void runSave(draftRef.current.pending) }}
@@ -379,6 +415,17 @@ export function ZipForHome() {
   )
 }
 
+const AFTER_KEEP: Record<Start, string> = { needs: "/home", own: "/home", one: "/inventory/add?lane=appliance", fix: "/chat" }
+
+/** The way back, beside "Step n of 3". */
+function StepLink({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="hit-44 inline-flex items-center gap-0.5 text-sm font-semibold" style={{ color: "var(--hh-teal)" }}>
+      <ChevronLeftIcon className="size-4" aria-hidden /> {children}
+    </button>
+  )
+}
+
 function Shell({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
@@ -407,9 +454,10 @@ type FlowProps = {
   draft: FirstMinuteDraft
   update: (fn: (d: FirstMinuteDraft) => FirstMinuteDraft) => void
   onRequest: (p: Pending) => void
+  signedIn: boolean
 }
 
-function Flow({ draft, update, onRequest }: FlowProps) {
+function Flow({ draft, update, onRequest, signedIn }: FlowProps) {
   const step = draft.step
   const profile = useMemo(() => asProfile(draft.profile), [draft.profile])
   // Each step starts at its top: the list would otherwise open where step 2 was scrolled to.
@@ -420,10 +468,39 @@ function Flow({ draft, update, onRequest }: FlowProps) {
   const go = (next: Step, patch: DraftProfile = {}) =>
     update((d) => ({ ...d, step: next, profile: { ...d.profile, ...patch } }))
 
+  const rows = useMemo(() => jobRows(draft.items.ids, { existingTitles: [], area: draft.profile.area?.hazards ?? [] }), [draft.items.ids, draft.profile.area])
+
+  if (step === "choose") return (
+    <ChooseStep signedIn={signedIn} onPick={(start) => {
+      track("first_start_picked", { start })
+      update((d) => ({ ...d, start, step: start === "needs" ? "zip" : start === "own" ? "tick" : "choose" }))
+      if (start === "one" || start === "fix") onRequest({ kind: "keep", patch: draft.profile })
+    }} />
+  )
+  if (step === "tick") return (
+    <TickStep title="What's in your home?" offer={TICK_LIST} picked={draft.items.ids}
+      onChange={(ids) => update((d) => ({ ...d, items: { ids, untasked: d.items.untasked.filter((x) => ids.includes(x)) } }))}
+      onBack={() => go("choose")} onNext={() => go("jobs")} />
+  )
+  if (step === "jobs" && rows.length > 0) return (
+    <JobsStep rows={rows} untasked={draft.items.untasked}
+      onChange={(untasked) => update((d) => ({ ...d, items: { ...d.items, untasked } }))}
+      onBack={() => go("tick")}
+      onAdd={() => {
+        // Ticking a water heater answers "is there one that's yours to look after".
+        const facts: CareFacts = { ...draft.profile.care_facts }
+        for (const r of rows) { const f = TICK_LIST.find((a) => a.kind === r.kind)?.fact; if (f) facts[f] = true }
+        onRequest({
+          kind: "items",
+          patch: Object.keys(facts).length ? { ...draft.profile, care_facts: facts } : draft.profile,
+          items: pendingItems(rows, draft.items.untasked, localToday()),
+        })
+      }} />
+  )
   // Back on step 1 from step 2 (Change zip): the new answer REPLACES the old
   // zip's facts, so a zip we don't have, or Skip, never keeps the last one's area.
   if (step === "zip") return (
-    <ZipStep initialZip={draft.profile.zip ?? ""}
+    <ZipStep initialZip={draft.profile.zip ?? ""} onBack={() => go("choose")}
       onDone={(patch) => update((d) => ({ ...d, step: patch ? "area" : "list", profile: { ...withoutZip(d.profile), ...(patch ?? {}) } }))} />
   )
   if (step === "addzip") return <AddZip onBack={() => go("list")} onSaved={(patch) => go("area", patch)} />
@@ -442,8 +519,10 @@ function Flow({ draft, update, onRequest }: FlowProps) {
  * location (must-be-true 1) — and it is looked up in a table on the device (2).
  * `onDone(null)` is Skip.
  */
-function ZipStep({ onDone, skipLabel = "Skip for now", initialZip = "" }: {
+function ZipStep({ onDone, onBack, skipLabel = "Skip for now", initialZip = "" }: {
   onDone: (patch: DraftProfile | null) => void
+  /** To the front door; an existing home's zip has none. */
+  onBack?: () => void
   skipLabel?: string
   /** The zip entered before, when step 2's Change zip came back here. */
   initialZip?: string
@@ -490,7 +569,7 @@ function ZipStep({ onDone, skipLabel = "Skip for now", initialZip = "" }: {
 
   return (
     <Shell>
-      <OnboardingSteps step={1} />
+      <OnboardingSteps step={1} action={onBack && <StepLink onClick={onBack}>Back</StepLink>} />
       <h1 className={cn(H1, "mb-2")}>Where&apos;s home?</h1>
       <p className="mb-6 text-muted-foreground">A house in Minneapolis needs different care than one in Miami. Your zip tells Homehub your winters, your storm season and what homes near you usually need.</p>
       <form onSubmit={(e) => void handleContinue(e)} className="space-y-5">
@@ -613,53 +692,54 @@ function AreaStep({ profile, onSaved, onChangeZip, askType = true }: {
   }
 
   return (
-    <Shell footer={<Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>}>
-      <OnboardingSteps step={2} action={
-        <button type="button" onClick={() => onChangeZip(homeType)} className="hit-44 inline-flex items-center gap-0.5 text-sm font-semibold" style={{ color: "var(--hh-teal)" }}>
-          <ChevronLeftIcon className="size-4" aria-hidden /> Change zip
-        </button>
-      } />
-      {area && (
-        <>
-          <p className="mb-2 text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
-            {profile.zip}{area.county ? ` · ${area.county}` : ""}
-          </p>
-          <h1 className={cn(H1, "mb-4")}>What your area means for upkeep</h1>
-          {(showFreeze || hazards.length > 0) && (
-            <ul className="mb-8 divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }}>
-              {showFreeze && (() => {
-                const value = c.freeze ?? derivedFreeze!
-                const changed = c.freeze !== null
-                return (
-                  <FactRow
-                    title={value ? "Pipes can freeze here" : "Pipes rarely freeze here"}
-                    detail={changed
-                      ? `You changed this. Winterizing ${value ? "stays on" : "is off"}.`
-                      // Plain temperature, never the zone code: "USDA zone 8b" means nothing to most people.
-                      : range ? `A typical winter's coldest night is ${range[0]} to ${range[1]}°F.` : "Based on winter lows for your zip."}
-                    action={changed ? "Undo" : "Not true here"}
-                    onAction={() => setC((x) => ({ ...x, freeze: changed ? null : !derivedFreeze }))}
-                  />
-                )
-              })()}
-              {hazards.map((h) => {
-                const off = c.hazardsOff.includes(h)
-                return (
-                  <FactRow key={h}
-                    title={off ? HAZARD_TITLE[h].replace(" is high", ": not here") : HAZARD_TITLE[h]}
-                    detail={off ? "You changed this. We won’t suggest tasks for it." : `FEMA risk index for ${area.county ?? "this county"}.`}
-                    action={off ? "Undo" : "Not true here"}
-                    onAction={() => setC((x) => ({ ...x, hazardsOff: off ? x.hazardsOff.filter((k) => k !== h) : [...x.hazardsOff, h] }))}
-                  />
-                )
-              })}
-            </ul>
+    <FrontPage
+      title={area || !askType ? "What your area means for upkeep" : "What's your home like?"}
+      eyebrow={
+        <div className="-mb-3">
+          <OnboardingSteps step={2} action={<StepLink onClick={() => onChangeZip(homeType)}>Change zip</StepLink>} />
+          {area && (
+            <p className="text-xs font-bold uppercase tracking-[0.06em] text-muted-foreground">
+              {profile.zip}{area.county ? ` · ${area.county}` : ""}
+            </p>
           )}
-        </>
+        </div>
+      }
+      // Never a title alone on its side (Barb, 2026-12-28).
+      picture={!area || (!showFreeze && hazards.length === 0) ? <PicturePanel kinds={["house"]} /> : undefined}
+      left={area && (showFreeze || hazards.length > 0) && (
+        <ul className="divide-y divide-[var(--hh-line)] overflow-hidden rounded-2xl border bg-[var(--hh-surface)]" style={{ borderColor: "var(--hh-line)" }}>
+          {showFreeze && (() => {
+            const value = c.freeze ?? derivedFreeze!
+            const changed = c.freeze !== null
+            return (
+              <FactRow
+                title={value ? "Pipes can freeze here" : "Pipes rarely freeze here"}
+                detail={changed
+                  ? `You changed this. Winterizing ${value ? "stays on" : "is off"}.`
+                  // Plain temperature, never the zone code: "USDA zone 8b" means nothing to most people.
+                  : range ? `A typical winter's coldest night is ${range[0]} to ${range[1]}°F.` : "Based on winter lows for your zip."}
+                action={changed ? "Undo" : "Not true here"}
+                onAction={() => setC((x) => ({ ...x, freeze: changed ? null : !derivedFreeze }))}
+              />
+            )
+          })()}
+          {hazards.map((h) => {
+            const off = c.hazardsOff.includes(h)
+            return (
+              <FactRow key={h}
+                title={off ? HAZARD_TITLE[h].replace(" is high", ": not here") : HAZARD_TITLE[h]}
+                detail={off ? "You changed this. We won’t suggest tasks for it." : `FEMA risk index for ${area.county ?? "this county"}.`}
+                action={off ? "Undo" : "Not true here"}
+                onAction={() => setC((x) => ({ ...x, hazardsOff: off ? x.hazardsOff.filter((k) => k !== h) : [...x.hazardsOff, h] }))}
+              />
+            )
+          })}
+        </ul>
       )}
+      footer={<Button className="h-12 w-full text-base" disabled={!homeType} onClick={save}>See this month</Button>}
+    >
       {askType && (
-        <>
-          {!area && <h1 className={cn(H1, "mb-6")}>What&apos;s your home like?</h1>}
+        <div>
           {area && <p className="mb-3 font-medium">A zip can&apos;t tell us this. What&apos;s your home like?</p>}
           <div className="mb-8 space-y-2" role="radiogroup" aria-label="Home type">
             {HOME_TYPE_OPTIONS.map((o) => (
@@ -678,9 +758,9 @@ function AreaStep({ profile, onSaved, onChangeZip, askType = true }: {
               )}
             </div>
           )}
-        </>
+        </div>
       )}
-    </Shell>
+    </FrontPage>
   )
 }
 

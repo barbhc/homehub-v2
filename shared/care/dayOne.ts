@@ -50,6 +50,42 @@ export const APPLIANCES: Appliance[] = [
 ]
 
 /**
+ * The first run's "What's in your home?" list (Barb, 2026-12-28). It asks what
+ * someone OWNS, so it names things the library has no typical care for (a
+ * microwave, an oven) and says "No common task" for them; APPLIANCES above asks
+ * which typical care to add, so it leaves those out.
+ */
+export const TICK_LIST: Appliance[] = (() => {
+  const known = (kind: CareKind, more?: boolean): Appliance => {
+    const a = APPLIANCES.find((x) => x.kind === kind)
+    if (!a) throw new Error(`No appliance for kind ${kind}`)
+    return { ...a, more }
+  }
+  return [
+    known("refrigerator"), known("dishwasher"), known("washer"), known("dryer"),
+    { kind: "microwave", label: "Microwave", room: "Kitchen", itemCategory: "small_appliance" },
+    { kind: "oven_range", label: "Oven or range", room: "Kitchen", itemCategory: "major_appliance" },
+    known("range_hood"), known("coffee_machine", false),
+    known("air_purifier", true), known("food_recycler", true), known("furnace", true), known("hvac", true), known("water_heater", true),
+  ]
+})()
+
+/**
+ * One common task for each thing ticked, or null when the library has none: the
+ * first essential one, else the first. Nothing is offered twice, so a furnace
+ * and central air share their filter (the second says it has none).
+ */
+export function commonTasks(ticked: Appliance[], ctx: HomeContext): (CareEntry | null)[] {
+  const seen = [...ctx.existingTitles]
+  return ticked.map((a) => {
+    const rows = applianceCare(a, { ...ctx, existingTitles: seen })
+    const entry = (rows.find((r) => r.checked) ?? rows[0])?.entry ?? null
+    if (entry) seen.push(entry.title)
+    return entry
+  })
+}
+
+/**
  * Kinds a home often has more than one of, so adding one never hides the
  * offer to add another (Barb, 2026-12-25: "there are a couple of things where
  * they could have more than one item. Air purifier is one ... But that should

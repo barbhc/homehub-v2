@@ -9,6 +9,7 @@ import type { ComingUp as ComingUpLine } from "@/lib/homeWeek"
 import type { AskStarter } from "../../../shared/care/dayOne"
 import { useDisplayName } from "@/hooks/useDisplayName"
 import { useScanTray } from "@/components/manuals/scanStatus"
+import type { FirstThingUse } from "@/hooks/useFirstThing"
 import { AskField, ComingUp, HeadsUp, HomeLoadNote, NextUp, PinchAndPinned, type HomeExtras } from "@/components/home/HomeSections"
 
 // Calm palette (design/hh-home2.jsx)
@@ -47,6 +48,7 @@ export function RefinedHome({
   onRetryExtras,
   nextStep,
   belowNextUp,
+  first = null,
   setupRow,
   homeId,
   homeName,
@@ -77,6 +79,8 @@ export function RefinedHome({
   nextStep?: ReactNode
   /** One row under Next up: "Add your zip" when the home has none (mock m5). */
   belowNextUp?: ReactNode
+  /** A new home's first thing, in Next up's place. */
+  first?: FirstThingUse | null
   /** An empty home after Not now (mock m3): this row stands in Next up's place,
    *  and only In a pinch follows — no Next up, Coming up or "All quiet". */
   setupRow?: ReactNode
@@ -152,6 +156,7 @@ export function RefinedHome({
             only what the Tasks tab can't show. Each section hides when it has
             nothing to say, except In a pinch, which is fixed. */}
         <NextUp
+          first={first}
           homeId={homeId}
           tasks={tasks}
           upcoming={upcoming}

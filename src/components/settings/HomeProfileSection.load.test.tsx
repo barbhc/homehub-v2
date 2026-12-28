@@ -48,7 +48,7 @@ describe("HomeProfileSection · reading the profile", () => {
 
     rerender(<HomeProfileSection homeId="home-2" />)
     expect(screen.getByText("Loading profile…")).toBeInTheDocument()
-    await waitFor(() => expect(homeType()).toHaveTextContent("A unit in a building"))
+    await waitFor(() => expect(homeType()).toHaveTextContent("An apartment, condo or TIC"))
     expect(getHomeProfile).toHaveBeenLastCalledWith("home-2")
   })
 

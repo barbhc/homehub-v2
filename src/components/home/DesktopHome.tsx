@@ -5,6 +5,7 @@ import type { DashboardTask, ExpiringWarrantyItem, HomeNotices, MaintenanceTaskF
 import type { DeepCleanGuide } from "@/lib/cleanSession"
 import type { UserLevel } from "@/hooks/useUserLevel"
 import { greeting } from "@/lib/redesign/tokens"
+import type { FirstThingUse } from "@/hooks/useFirstThing"
 import { ComingUp, HeadsUp, HomeLoadNote, NextUp, PinchAndPinned, type HomeExtras } from "@/components/home/HomeSections"
 import { useScanTray } from "@/components/manuals/scanStatus"
 import type { ComingUp as ComingUpLine } from "@/lib/homeWeek"
@@ -23,7 +24,7 @@ function fullToday(): string {
 }
 
 export function DesktopHome({
-  tasks, upcoming, nextUp = null, goodNow = 0, comingUp = null, askStarters = [], warranties, notices, extras, onRetryExtras, homeId, completingId, actionError = null, onComplete, onSnooze, nextStep, belowNextUp, setupRow,
+  tasks, upcoming, nextUp = null, goodNow = 0, comingUp = null, askStarters = [], warranties, notices, extras, onRetryExtras, homeId, completingId, actionError = null, onComplete, onSnooze, nextStep, belowNextUp, first = null, setupRow,
 }: {
   tasks: DashboardTask[]
   /** Forward schedule for the Coming-up drawer. */
@@ -50,6 +51,8 @@ export function DesktopHome({
   nextStep?: ReactNode
   /** One row under Next up: "Add your zip" when the home has none (mock m5). */
   belowNextUp?: ReactNode
+  /** A new home's first thing, in Next up's place. */
+  first?: FirstThingUse | null
   /** An empty home after Not now (mock m3): this row stands in Next up's place,
    *  and only In a pinch follows. */
   setupRow?: ReactNode
@@ -84,6 +87,7 @@ export function DesktopHome({
           ) : (
           <div className="flex flex-col gap-6">
             <NextUp
+          first={first}
               homeId={homeId}
               tasks={tasks}
               upcoming={upcoming}

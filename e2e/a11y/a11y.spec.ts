@@ -62,7 +62,7 @@ const SIGNED_OUT_PAGES: PageCase[] = [
   { name: "reset-password (bad link)", path: "/reset-password", ready: /that link didn't work/i },
   { name: "not-found", path: "/no-such-page", ready: /page not found/i },
   // account-after-list: the first minute is a visitor's page now (no account).
-  { name: "first minute (zip)", path: "/onboarding/first", ready: /where's home/i },
+  { name: "first minute (front door)", path: "/onboarding/first", ready: /what would you like to do first/i },
 ]
 
 /**
@@ -133,6 +133,21 @@ for (const colorScheme of ["light", "dark"] as const) {
         await expectNoBlockingViolations(page, p)
       })
     }
+
+    test(`first minute, "List what I own" and the zip (${colorScheme}) have no critical/serious a11y violations`, async ({ page }) => {
+      await page.goto("/onboarding/first")
+      await page.getByRole("button", { name: /^See what my home needs/ }).click()
+      await page.getByLabel("Zip code").waitFor()
+      await expectCleanScan(page, "first minute (zip)")
+      await page.getByRole("button", { name: "Back" }).click()
+      await page.getByRole("button", { name: /^List what I own/ }).click()
+      await page.getByRole("button", { name: "Washer", exact: true }).click()
+      await page.getByRole("button", { name: "Microwave" }).click()
+      await expectCleanScan(page, "first minute (tick list)")
+      await page.getByRole("button", { name: "Next" }).click()
+      await page.getByTestId("common-tasks").waitFor()
+      await expectCleanScan(page, "first minute (common tasks)")
+    })
   })
 }
 

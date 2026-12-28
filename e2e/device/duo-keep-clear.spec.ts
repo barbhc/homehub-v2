@@ -387,6 +387,7 @@ const EXTRA_STATES: GateState[] = [
     signedOut: true,
     open: async (p) => {
       await gotoStable(p, "/onboarding/first")
+      await p.getByRole("button", { name: /^See what my home needs/ }).click()
       await p.getByLabel("Zip code").filter(visible).first().waitFor({ timeout: 20_000 })
     },
     // Its footer (the Continue bar) is the thing judged.

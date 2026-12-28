@@ -314,3 +314,7 @@ export function keepTheseSummary(
   const count = (b: ReviewBucket) => rows.filter((r) => bucketOfRow(r) === b).length
   return { cleaning: count("cleaning"), usage: count("usage"), setup: count("setup"), total: rows.length }
 }
+
+/** How many tasks and tips a save kept: the number Save's own button says. */
+export const savedCount = ({ tasks, chunks }: { tasks: PreviewTask[]; chunks: PreviewChunk[] }): number =>
+  tasks.length + chunks.filter((c) => (c.tags ?? []).includes(USAGE_TIP_TAG)).length

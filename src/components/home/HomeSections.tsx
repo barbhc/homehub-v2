@@ -13,6 +13,8 @@ import {
 } from "lucide-react"
 import type { CareNote, ServiceProvider } from "@/integrations/types"
 import type { DashboardTask, ExpiringWarrantyItem, HomeNotices, MaintenanceTaskFull } from "@/lib/dashboard"
+import { FirstThingCard } from "@/components/home/FirstThingCard"
+import type { FirstThingUse } from "@/hooks/useFirstThing"
 import { useTaskDetail } from "@/components/home/tasks/shared"
 import { InlineError } from "@/components/layout/LoadStates"
 import { IconTile, ListRow as Row, ListSection as Section } from "@/components/layout/RowList"
@@ -74,7 +76,7 @@ export function AskField() {
 export type HomeExtras = { ready: boolean; failed: string[] }
 const READY: HomeExtras = { ready: true, failed: [] }
 
-export function NextUp({ homeId, tasks, upcoming, nextUp = null, goodNow = 0, extras = READY, completingId, actionError, onComplete, onSnooze }: {
+export function NextUp({ first = null, homeId, tasks, upcoming, nextUp = null, goodNow = 0, extras = READY, completingId, actionError, onComplete, onSnooze }: {
   homeId: string | null
   /** While the forward schedule is still loading, or failed, an empty week is
    *  not known to be empty: nothing is claimed (HomeLoadNote says a failure). */
@@ -89,11 +91,28 @@ export function NextUp({ homeId, tasks, upcoming, nextUp = null, goodNow = 0, ex
   actionError?: { id: string; message: string } | null
   onComplete: (id: string) => void
   onSnooze: (id: string) => void
+  /** A new home's first thing: its card stands here instead, while its task is on the list. */
+  first?: FirstThingUse | null
 }) {
   const today = localToday()
   const rows = useMemo(() => weekRows(tasks, upcoming, today), [tasks, upcoming, today])
   const lead = rows[0] ?? null
   const more = rows.length - 1
+  const firstRow = first ? rows.find((r) => r.id === first.id) : undefined
+  if (first && firstRow) {
+    return (
+      <div className="flex flex-col gap-2" data-testid="next-up-first">
+        <FirstThingCard row={firstRow} homeId={homeId} start={first.start}
+          completing={completingId === firstRow.id}
+          error={actionError?.id === firstRow.id ? actionError.message : null}
+          onComplete={() => onComplete(firstRow.id)}
+          // A snoozed task comes back in two weeks; the card does not.
+          onSnooze={() => { first.end(); onSnooze(firstRow.id) }}
+          onHide={first.end} />
+        {more > 0 && <MoreThisWeek count={more} />}
+      </div>
+    )
+  }
   if (!lead) {
     if (!extras.ready || extras.failed.includes("upcoming")) return null
     const ahead = nextUpRows(upcoming, today, 1)[0]
@@ -132,16 +151,18 @@ export function NextUp({ homeId, tasks, upcoming, nextUp = null, goodNow = 0, ex
         onComplete={() => onComplete(lead.id)}
         onSnooze={() => onSnooze(lead.id)}
       />
-      {more > 0 && (
-        <div className="flex justify-end">
-          <Link to="/maintenance" className="hit-44 inline-flex items-center gap-0.5 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
-            {more} more this week <ChevronRightIcon className="size-4" aria-hidden />
-          </Link>
-        </div>
-      )}
+      {more > 0 && <MoreThisWeek count={more} />}
     </Section>
   )
 }
+
+const MoreThisWeek = ({ count }: { count: number }) => (
+  <div className="flex justify-end">
+    <Link to="/maintenance" className="hit-44 inline-flex items-center gap-0.5 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
+      {count} more this week <ChevronRightIcon className="size-4" aria-hidden />
+    </Link>
+  </div>
+)
 
 /** The task card at Home's size: title in Apple's Title 3 (20/25). */
 function NextUpCard({ row, homeId, completing, error, onComplete, onSnooze }: {

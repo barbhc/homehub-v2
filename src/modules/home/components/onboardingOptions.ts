@@ -27,13 +27,13 @@ export function freezeRiskFor(climate: Climate | null): boolean | null {
  */
 export const HOME_TYPE_OPTIONS: { value: HomeType; label: string; hint: string }[] = [
   { value: "house", label: "A house", hint: "No shared walls" },
-  { value: "townhouse", label: "Shares a wall, own front door", hint: "Townhouse, duplex, row house" },
-  { value: "condo", label: "A unit in a building", hint: "Condo, apartment, TIC, co-op" },
+  { value: "townhouse", label: "A townhouse or duplex", hint: "Shares a wall, with its own front door" },
+  { value: "condo", label: "An apartment, condo or TIC", hint: "One home inside a bigger building" },
 ]
 
 /** The words for a stored type, wherever a home's type is shown. */
 export const HOME_TYPE_WORDS: Record<HomeType, string> = {
-  house: "A house", townhouse: "Shares a wall, own front door", condo: "A unit in a building", apartment: "A unit in a building", other: "Other",
+  house: "A house", townhouse: "A townhouse or duplex", condo: "An apartment, condo or TIC", apartment: "An apartment, condo or TIC", other: "Other",
 }
 
 /** Asked once a type is picked; optional, saved only when tapped. */

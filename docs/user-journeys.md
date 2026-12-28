@@ -35,7 +35,13 @@ account and write nothing until **Keep your list** signs them in.
 
 ```mermaid
 flowchart LR
-    A[Marketing page /] -->|Get started| C["Where's home?" zip · Skip\n/onboarding/first, no account]
+    A[Marketing page /] -->|Get started| P["What would you like to do first?"\n/onboarding/first, no account]
+    P -->|List what I own| T["What's in your home?" ticks\n→ A common task for each item]
+    T -->|Add → account| M["Add the brand and model"\n/onboarding/models → /items/models, one item at a time]
+    M --> G
+    P -->|Start with one appliance → account| E
+    P -->|Fix or figure something out → account| Q[Ask /chat]
+    P -->|See what my home needs| C["Where's home?" zip · Skip\n/onboarding/first, no account]
     C -->|zip| D["What your area means for upkeep"\n/onboarding/first · facts + home type]
     C -->|unknown zip| C2[Pick a climate] --> D
     C -->|Skip| L
@@ -59,6 +65,7 @@ flowchart LR
 |---|---|---|---|---|
 | 1 | Marketing page → **Get started** (one button, no email box) / Sign in | `/` | `src/pages/Landing.tsx` | — |
 | 2 | (removed 2026-11-20: the account is asked for at step 5b) | | | |
+| 2b | **What would you like to do first?** Four ways in and "I already have an account"; it asks nothing else. **List what I own** ticks things, offers one common task each, then the account and `/onboarding/models` | `/onboarding/first` | `ChooseStep.tsx`, `TickStep.tsx`, `JobsStep.tsx`, `firstMinuteItems.ts` | the draft only; after the account: items, their tasks |
 | 3 | **Where's home?** — why the zip matters in one line; five digits, "Just the zip. Never your street.", looked up on the device (`src/data/zip-area.json`, its own chunk); **Skip for now**. No invite code. An unknown zip offers the four climate choices | `/onboarding/first` (public) | `FirstMinute.tsx` (`ZipStep`), `zipAreaService` | the on-device draft only (`firstMinuteDraft.ts`) |
 | 4 | **What your area means for upkeep** — only the facts that change this month's list, each with its source and **Not true here** / Undo; then "What's your home like?" and, optional, own or rent and who looks after the roof | `/onboarding/first` | `FirstMinute.tsx` (`AreaStep`) | the draft only |
 | 5 | **Worth doing this month** — ≤3 rows (name, priority, how often; no explanation line), ≤2 inline Yes / No / Not sure, "N picked, not added yet" above Add, × with an optional reason, **Not on your list** with "It’s my job" / "It does freeze" (adds the row at the end, with Undo). Nothing is saved until **Add** or **Not now**. Skip path: same list, no area words, an **Add zip** row | `/onboarding/first` | `FirstMinute.tsx` (`ListStep`), `shared/care/firstList.ts` | the draft only |
@@ -102,7 +109,7 @@ your home → two Adds → Done → the normal Home with no tip; the clock is pi
 the mock's day; steps 7b and the scan are J2's and `emu/item-page-manual`'s) ·
 `WhatsInYourHomeCard.test.tsx` (mock 1's must-be-true list, the take-back, the
 pin) · `a11y` ("What's in your home?" in its three states, both themes, 390px and desktop) ·
-`FirstMinute.test.tsx` (D8 must-be-true 1–15, the sheet, the redirect resume,
+`emu/first-run` (each way in, end to end, phone and desktop) · `FirstMinute.test.tsx` (the front door; D8 must-be-true 1–15, the sheet, the redirect resume,
 the failure paths, the existing-home question, the skip path) ·
 `firstMinuteCommit.test.ts` · `firstMinuteDraft.test.ts` · `emu/auth-home` · `emu/smart-add` (the spec that
 caught the accordion dead-end) · rules tests, `inviteActions.emu`, `membership.emu`.

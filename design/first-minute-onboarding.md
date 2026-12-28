@@ -10,6 +10,21 @@ Research and the four versions that lost: https://claude.ai/artifact/K9hhfgysCBH
 > then. The invite-code field on step 1 is gone. Decision 3 below ("the list comes
 > right after sign-in") now reads "the list comes before sign-in".
 
+> **The front door, 2026-12-28 (Barb; mock https://claude.ai/artifact/NQQCNZ6zFXqogHdytdAaE5).**
+> People come for different reasons, so `/onboarding/first` asks first: **"What
+> would you like to do first?"** See what my home needs (the three steps below,
+> unchanged) · List what I own (`docs/add-item-flow.md`) · Start with one
+> appliance (an account, then the add screen) · Fix or figure something out (an
+> account, then Ask) · I already have an account. "Something else" and an answer
+> before the account come later: both need a server update.
+>
+> Afterwards everyone has the same Home, with one difference: a dark **Start
+> here** card with their first task stands in Next up's place until they do,
+> snooze or hide it (`useFirstThing`, `FirstThingCard`; kept on the device).
+>
+> The home types are named **A house / A townhouse or duplex / An apartment,
+> condo or TIC**. The stored types did not change.
+
 ## Why
 
 A friend at the Nov 17 demo (BACKLOG D8) did not want setup before seeing anything
@@ -33,7 +48,7 @@ useful thing about *her* home in under a minute, with almost nothing typed.
 |---|---|---|---|
 | 0 | Sign in (unchanged) | | |
 | 1 | **What's your zip code?** | 5 digits, Continue. Or Skip for now. | The invite-code field moves here when the growth gate is on. The home is created on Continue or Skip, named "My home" (D1a), renamable from the switcher. |
-| 2 | **What your area means for upkeep** | "What's your home like?" (one tap: A house / Shares a wall, own front door / A unit in a building). Then, optional: Own / Rent, and for a shared building or wall "Who looks after the roof and outside?" (Me / Shared with the other owners / The building, HOA or landlord / Not sure). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. Own or rent is saved only when tapped, never implied by the type. SUPERSEDES House / Condo ("Owned unit") / Townhouse / Apartment ("Rented unit") and the type → own-or-rent default (seventeen fixes, 2026-11-25): a rented condo was saved as owned, and a TIC fit nothing. — Sonia 2026-12-14; Barb 2026-12-19/22, mock `home-type-question/`. A unit is stored as `condo`; Me or Shared → `building_handles_exterior: false`, the building → `true`, Not sure → the default. |
+| 2 | **What your area means for upkeep** | "What's your home like?" (one tap: A house / A townhouse or duplex / An apartment, condo or TIC). Then, optional: Own / Rent, and for a shared building or wall "Who looks after the roof and outside?" (Me / Shared with the other owners / The building, HOA or landlord / Not sure). Optionally "Not true here" on a fact. | Shows only the area facts that change this month's list. Own or rent is saved only when tapped, never implied by the type. SUPERSEDES House / Condo ("Owned unit") / Townhouse / Apartment ("Rented unit") and the type → own-or-rent default (seventeen fixes, 2026-11-25): a rented condo was saved as owned, and a TIC fit nothing. — Sonia 2026-12-14; Barb 2026-12-19/22, mock `home-type-question/`. A unit is stored as `condo`; Me or Shared → `building_handles_exterior: false`, the building → `true`, Not sure → the default. |
 | 3 | **Worth doing this month** | Answer at most two Yes/No questions, × anything unwanted, Add. Or Not now. | Two or three rows. Nothing is saved until Add. |
 | 4 | **Home** | | Her tasks under This week, then "Get the exact schedule · Snap a label". |
 
