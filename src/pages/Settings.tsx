@@ -32,13 +32,17 @@ import { SETTINGS_PANE_TITLE, SETTINGS_PATH, isSettingsPane, settingsHashRedirec
 
 export default function Settings() {
   const { pane } = useParams<{ pane?: string }>()
-  const { hash } = useLocation()
-  if (pane === undefined) {
-    const moved = settingsHashRedirect(hash)
-    return moved ? <Navigate to={moved} replace /> : <SettingsMenu />
-  }
+  if (pane === undefined) return <SettingsList />
   if (!isSettingsPane(pane)) return <Navigate to={SETTINGS_PATH} replace />
   return pane === "internal" ? <InternalPage /> : <PanePage pane={pane} />
+}
+
+/** The menu at `/settings`. On the open iPhone Duo it stays on the left beside
+ *  the page a row opens (src/duo/DuoPairLayout.tsx). */
+export function SettingsList() {
+  const { hash } = useLocation()
+  const moved = settingsHashRedirect(hash)
+  return moved ? <Navigate to={moved} replace /> : <SettingsMenu />
 }
 
 function PaneFrame({ pane, children }: { pane: SettingsPane; children: ReactNode }) {

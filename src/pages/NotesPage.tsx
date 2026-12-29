@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "lucide-react"
 import type { CareNote } from "@/integrations/types"
+import { useDuoHidesBack } from "@/duo/hidesBack"
 import { createCareNote, deleteCareNote, getHomeNotes, updateCareNote } from "@/modules/care"
 import { getRooms, useCurrentHome } from "@/modules/home"
 import { HOUSE_IDEAS, ideasFor, roomNoteCounts, type NoteIdea, type NoteScope } from "@/lib/notes"
@@ -52,6 +53,7 @@ export default function NotesPage() {
   const room = roomId && rooms ? rooms.find((r) => r.room_id === roomId) ?? null : null
   const roomGone = !!roomId && rooms !== null && room === null
 
+  const noBack = useDuoHidesBack("/inventory")
   const { notes, error, loading, reload } = useNotes(homeId ? `home-notes:${homeId}` : null, () => getHomeNotes(homeId!))
   const mine = (notes ?? []).filter((n) => (scope === "home" ? n.scope === "home" : n.scope === "room" && n.room_id === roomId))
   const ideas = ideasFor(scope, null, mine)
@@ -96,13 +98,13 @@ export default function NotesPage() {
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
       <div className="mx-auto w-full max-w-2xl">
-        <div data-duo-edge="" className="flex items-center px-3 pb-1.5 pt-1">
+        {!noBack && <div data-duo-edge="" className="flex items-center px-3 pb-1.5 pt-1">
           <button type="button" onClick={() => navigate("/inventory")} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
             <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} aria-hidden /> Items
           </button>
-        </div>
+        </div>}
 
-        <div className="flex flex-col gap-3.5 px-5 pb-10">
+        <div className={`flex flex-col gap-3.5 px-5 pb-10${noBack ? " pt-5" : ""}`}>
           <div>
             <h1 className="min-h-[34px] text-[1.625rem] font-extrabold tracking-[-0.5px]" style={{ color: INK }}>{title}</h1>
             <div className="mt-1"><SharedLine homeName={home?.name ?? null} /></div>

@@ -626,6 +626,25 @@ code {
   width: 25%;
   animation: hh-scan-sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
+/* Ask, before an answer's first word (components/chat/ThinkingAnswer.tsx). */
+@keyframes hh-thinking-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+@keyframes hh-thinking-sweep {
+  0%   { background-position: 150% 0; }
+  100% { background-position: -50% 0; }
+}
+.hh-thinking-dot { animation: hh-thinking-dot 1.2s ease-in-out infinite; }
+.hh-thinking-line {
+  display: block;
+  background: linear-gradient(90deg, var(--hh-line) 35%, var(--hh-surface) 50%, var(--hh-line) 65%) 0 0 / 200% 100%;
+  animation: hh-thinking-sweep 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hh-thinking-dot { animation: none; opacity: 1; }
+  .hh-thinking-line { animation: none; background: var(--hh-line); }
+}
 /* ── Motion tokens (Apple polish phase 2) ─────────────────────────────────────
    One short set, used everywhere; src/lib/motion.ts mirrors them for Motion
    (springs and JS-driven transitions). Apple gives no durations — these follow

@@ -8,13 +8,14 @@
  * No entry (a cold link, a reload) → the detail's owner section.
  */
 
-export type PairSection = "home" | "tasks" | "items"
+export type PairSection = "home" | "tasks" | "items" | "settings"
 
-/** The three list routes, by section. */
+/** The list routes, by section. */
 export const LIST_PATH: Record<PairSection, string> = {
   home: "/home",
   tasks: "/maintenance",
   items: "/inventory",
+  settings: "/settings",
 }
 
 /** The section whose list this pathname IS, or null. */
@@ -22,15 +23,24 @@ export function listSectionOf(pathname: string): PairSection | null {
   if (pathname === "/home") return "home"
   if (pathname === "/maintenance") return "tasks"
   if (pathname === "/inventory") return "items"
+  if (pathname === "/settings") return "settings"
   return null
 }
 
-/** What a paired detail route is (its owner section and the id), or null. */
-export function detailOf(pathname: string): { section: PairSection; kind: "item" | "task"; id: string } | null {
+/**
+ * What a paired page is: the section whose list it sits beside when nothing
+ * else was open, and what it shows. "page" is a page no list row stands for
+ * (Rooms, Notes, Add item). null = the pair layout does not own the route.
+ */
+export function detailOf(pathname: string): { section: PairSection; kind: "item" | "task" | "settings" | "page"; id: string } | null {
   const item = /^\/items\/([^/]+)\/?$/.exec(pathname)
   if (item) return { section: "items", kind: "item", id: decodeURIComponent(item[1]) }
   const task = /^\/tasks\/([^/]+)\/?$/.exec(pathname)
   if (task) return { section: "tasks", kind: "task", id: decodeURIComponent(task[1]) }
+  // Pages under a tab (owner, 2026-12-28: no page leaves the right side blank).
+  if (/^\/settings\/[^/]+\/?$/.test(pathname) || pathname === "/your-home" || pathname === "/providers") return { section: "settings", kind: "settings", id: pathname.replace(/\/$/, "") }
+  if (pathname.startsWith("/inventory/")) return { section: "items", kind: "page", id: pathname }
+  if (pathname === "/maintenance/custom" || pathname.startsWith("/clean/")) return { section: "tasks", kind: "page", id: pathname }
   return null
 }
 

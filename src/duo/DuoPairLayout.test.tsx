@@ -20,7 +20,7 @@ vi.mock("./useDuoPose", async () => {
 const setPose = (p: string | null) => act(() => { pose = p; for (const cb of subs) cb() })
 
 const { DuoPairLayout } = await import("./DuoPairLayout")
-const { DuoRightEmpty } = await import("./DuoRightEmpty")
+const { DuoOpenOnly, DuoRightEmpty } = await import("./DuoRightEmpty")
 const { resetPairSections } = await import("./pairSection")
 
 const mounts: Record<string, number> = {}
@@ -29,8 +29,8 @@ const List = (name: string) => function ListPage() {
   const [id] = useState(() => { mounts[name] = (mounts[name] ?? 0) + 1; return mounts[name] })
   return <div data-page={name} data-mount={id} />
 }
-const LISTS = { home: List("Home"), tasks: List("Tasks"), items: List("Items") }
-const IMPORTERS = { home: async () => ({}), tasks: async () => ({}), items: async () => ({}) }
+const LISTS = { home: List("Home"), tasks: List("Tasks"), items: List("Items"), settings: List("Settings") }
+const IMPORTERS = { home: async () => ({}), tasks: async () => ({}), items: async () => ({}), settings: async () => ({}) }
 let go: (to: string | number) => void = () => {}
 function Nav() {
   const n = useNavigate()
@@ -51,6 +51,12 @@ function renderAt(path: string) {
           <Route path="/inventory" element={<DuoRightEmpty section="items" />} />
           <Route path="/items/:id" element={<div data-page="Item" />} />
           <Route path="/tasks/:taskInstanceId" element={<div data-page="Task" />} />
+          <Route path="/settings" element={<DuoOpenOnly><div data-page="YourHome" /></DuoOpenOnly>} />
+          <Route path="/settings/:pane" element={<div data-page="Pane" />} />
+          <Route path="/your-home" element={<div data-page="YourHome" />} />
+          <Route path="/inventory/rooms" element={<div data-page="Rooms" />} />
+          <Route path="/inventory/add" element={<div data-page="Add" />} />
+          <Route path="/maintenance/custom" element={<div data-page="Own tasks" />} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -76,6 +82,11 @@ describe("off the open pose: main's pages, two boxless wrappers", () => {
     ["/inventory", ["Items"]],
     ["/items/furnace", ["Item"]],
     ["/tasks/t1", ["Task"]],
+    ["/settings", ["Settings"]],
+    ["/settings/members", ["Pane"]],
+    ["/your-home", ["YourHome"]],
+    ["/inventory/rooms", ["Rooms"]],
+    ["/inventory/add", ["Add"]],
   ])("%s renders %j and nothing else", (path, want) => {
     const { container } = renderAt(path)
     expect(pages(container)).toEqual(want)
@@ -123,6 +134,28 @@ describe("open: the list stays on the left (O5, O6)", () => {
     pose = "open"
     const { container } = renderAt(path)
     expect(left(container)).toBe(owner)
+  })
+})
+
+describe("open: no page leaves the right side blank (owner, 2026-12-28)", () => {
+  it.each([
+    ["/settings", ["Settings", "YourHome"]],
+    ["/settings/members", ["Settings", "Pane"]],
+    ["/your-home", ["Settings", "YourHome"]],
+    ["/inventory/rooms", ["Items", "Rooms"]],
+    ["/inventory/add", ["Items", "Add"]],
+    ["/maintenance/custom", ["Tasks", "Own tasks"]],
+  ])("%s shows %j", (path, want) => {
+    pose = "open"
+    const { container } = renderAt(path)
+    expect(pages(container)).toEqual(want)
+  })
+
+  it("another Settings row keeps the same menu mounted", () => {
+    pose = "open"
+    renderAt("/settings")
+    act(() => go("/settings/members"))
+    expect(mounts.Settings).toBe(1)
   })
 })
 

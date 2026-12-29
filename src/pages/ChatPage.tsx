@@ -70,6 +70,9 @@ function AskForHome() {
   const keyboardInset = useKeyboardInset()
   const navigate = useNavigate()
   const duoPose = useDuoPose()
+  // Open, Ask is two sides like every other page: what to ask on the left, the
+  // conversation on the right (duo.css sizes them; r2r3 spec 2.4).
+  const sides = duoPose === "open"
   const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
   // Back to the page the assistant button was tapped on; a cold link to /chat
   // has no such page (React Router's idx is 0), so it goes Home.
@@ -398,7 +401,7 @@ function AskForHome() {
       const assistantId = crypto.randomUUID()
       setMessages((prev) => [
         ...prev.slice(0, idx + 1),
-        { id: assistantId, role: "assistant" as const, content: "", isStreaming: true },
+        { id: assistantId, role: "assistant" as const, content: "", isStreaming: true, fromWeb: true },
       ])
       setIsStreaming(true)
 
@@ -452,7 +455,8 @@ function AskForHome() {
   return (
     <div
       ref={pageRef}
-      data-duo-fill
+      data-duo-fill=""
+      data-duo-sides={sides ? "" : undefined}
       className="flex flex-col h-[calc(100dvh-48px)] overflow-hidden pb-[calc(max(70px,var(--hh-tabbar-h)+7.5px)+env(safe-area-inset-bottom))] md:pb-0 bg-[var(--hh-bg)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-5"
       // With the keyboard up, the bottom padding puts the composer's bottom at
       // the keyboard's top edge (useKeyboardPadding measures where this box
@@ -464,13 +468,16 @@ function AskForHome() {
       style={keyboardInset > 0 ? { paddingBottom: `max(${keyboardPad}px, calc(var(--hh-tabbar-clear) + 10px))` } : undefined}
     >
       {/* ── Desktop conversation rail (lg+): New question + Recent only ── */}
-      <aside className="hidden border-r border-[var(--hh-line)] bg-[var(--hh-surface)] p-6 lg:flex lg:h-[calc(100vh-48px)] lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto">
+      <aside className={sides ? "flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[38px]" : "hidden border-r border-[var(--hh-line)] bg-[var(--hh-surface)] p-6 lg:flex lg:h-[calc(100vh-48px)] lg:min-h-0 lg:flex-col lg:gap-4 lg:overflow-y-auto"}>
+        {sides && <h1 className="text-[1.75rem] font-extrabold leading-[1.2] tracking-[-0.7px]" style={{ color: "var(--hh-ink)" }}>Ask</h1>}
         {/* New question */}
         <button
           type="button"
           onClick={startNewQuestion}
           disabled={isStreaming}
-          className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--hh-teal-fill)] px-4 py-2.5 text-[0.875rem] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+          className={sides
+            ? "flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-[var(--hh-teal)] px-4 text-[0.9375rem] font-bold text-[var(--hh-teal)] disabled:opacity-60"
+            : "flex items-center justify-center gap-2 rounded-2xl bg-[var(--hh-teal-fill)] px-4 py-2.5 text-[0.875rem] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"}
         >
           <PlusIcon className="size-[18px]" />
           New question
@@ -481,7 +488,7 @@ function AskForHome() {
             calm hint instead of a tall blank panel. */}
         {!hasHistory && (
           <div>
-            <div className="mb-2.5 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: "var(--hh-sub)" }}>Recent</div>
+            <div className={sides ? "mb-2 pl-0.5 text-[0.75rem] font-bold uppercase tracking-[0.6px]" : "mb-2.5 text-[0.6875rem] font-bold uppercase tracking-[0.5px]"} style={{ color: "var(--hh-sub)" }}>Recent</div>
             {/* A failed read is not "nothing saved yet". */}
             {recentError ?? (
               <p
@@ -495,7 +502,7 @@ function AskForHome() {
         )}
         {hasHistory && (
           <div>
-            <div className="mb-2.5 text-[0.6875rem] font-bold uppercase tracking-[0.5px]" style={{ color: "var(--hh-sub)" }}>Recent</div>
+            <div className={sides ? "mb-2 pl-0.5 text-[0.75rem] font-bold uppercase tracking-[0.6px]" : "mb-2.5 text-[0.6875rem] font-bold uppercase tracking-[0.5px]"} style={{ color: "var(--hh-sub)" }}>Recent</div>
             {recentError && <div className="mb-2.5">{recentError}</div>}
             <div className="overflow-hidden rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)]">
               {conversations!.map((c, i) => (
@@ -504,6 +511,7 @@ function AskForHome() {
                   type="button"
                   onClick={() => void handleSelectConversation(c.id)}
                   disabled={isStreaming}
+                  aria-current={c.id === activeConvoId ? "true" : undefined}
                   className="flex w-full items-center gap-2.5 px-3.5 py-3 text-left transition-colors hover:bg-[var(--hh-surface2)] disabled:opacity-60"
                   style={{
                     borderTop: i ? "1px solid var(--hh-line)" : "none",
@@ -520,10 +528,27 @@ function AskForHome() {
             </div>
           </div>
         )}
+        {sides && !filtersLoading && (
+          <div>
+            <div className="mb-2 pl-0.5 text-[0.75rem] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--hh-sub)" }} aria-hidden>Answer about</div>
+            <FilterBar
+              variant="rail"
+              rooms={rooms}
+              items={items}
+              selectedRoomIds={selectedRoomIds}
+              selectedItemId={selectedItemId}
+              onRoomToggle={handleRoomToggle}
+              onItemSelect={handleItemSelect}
+              itemsLoading={filtersLoading}
+              itemsError={filtersError}
+              onRetryItems={reloadFilters}
+            />
+          </div>
+        )}
       </aside>
 
       {/* ── Main conversation column ── */}
-      <div className="flex min-h-0 flex-1 flex-col lg:h-[calc(100vh-48px)] lg:flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:h-[calc(100vh-48px)] lg:flex-1">
       {hasMessages ? (
         /* ── CONVERSATION LAYOUT ── */
         <>
@@ -532,7 +557,7 @@ function AskForHome() {
               landing with no back control — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
               conversation itself is already persisted server-side. */}
-          <div data-duo-edge="" className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
+          {!sides && <div data-duo-edge="" className="flex shrink-0 items-center gap-1 px-2 pt-1 lg:hidden">
             <button
               type="button"
               onClick={handleExitThread}
@@ -541,8 +566,8 @@ function AskForHome() {
             >
               <ChevronLeftIcon className="size-5" strokeWidth={2.4} /> Ask
             </button>
-          </div>
-          {!filtersLoading && (
+          </div>}
+          {!filtersLoading && !sides && (
             <div className="lg:hidden">
               <FilterBar
                 variant="compact"
@@ -587,6 +612,7 @@ function AskForHome() {
             onWebSearch={handleWebSearch}
             onRetry={handleRetry}
             activeFilter={activeFilter}
+            wide={sides}
           />
           {threadNotSaved !== "none" && (
             <InlineError className="shrink-0 px-4 pt-2">
@@ -599,7 +625,7 @@ function AskForHome() {
           {/* pb-[7px] -mb-[7px]: room inside the scroller for the chips' 44pt
               taps (hit-44) without moving anything. A scroller clips — and
               scrolls — whatever sticks out of its padding box. */}
-          <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
+          {!sides && <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
             {suggestions.map((s) => (
               <button
                 key={s.question}
@@ -610,7 +636,7 @@ function AskForHome() {
                 {s.label}
               </button>
             ))}
-          </div>
+          </div>}
           {/* Input */}
           <ChatInput onSend={handleSend} disabled={isStreaming} />
         </>
@@ -637,9 +663,9 @@ function AskForHome() {
         )}
         {/* safe: content taller than the screen starts at the top instead of
             being cut off above it, where no scroll can reach. */}
-        <div className="flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-6 overflow-y-auto px-5 pb-16 lg:justify-start lg:px-8 lg:pt-12 lg:pb-10">
+        <div data-testid="ask-start" className={`flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-6 overflow-y-auto px-5 ${sides ? "pb-28" : "pb-16"} lg:justify-start lg:px-8 lg:pt-12 lg:pb-10`}>
           {/* Headline — mobile hero (desktop branding lives in the rail) */}
-          <div className="flex flex-col items-center text-center lg:hidden">
+          <div className={sides ? "hidden" : "flex flex-col items-center text-center lg:hidden"}>
             <span className="mb-3 flex size-12 items-center justify-center rounded-2xl" style={{ background: "var(--hh-teal-wash)" }}>
               <SparklesIcon className="size-6" style={{ color: "var(--hh-teal)" }} />
             </span>
@@ -650,17 +676,20 @@ function AskForHome() {
           </div>
 
           {/* Desktop welcome (concise — rail carries history) */}
-          <h2 className="hidden text-center text-[1.5rem] font-extrabold tracking-[-0.5px] lg:block" style={{ color: "var(--hh-ink)" }}>
+          <h2 className={`${sides ? "block" : "hidden"} text-center text-[1.5rem] font-extrabold tracking-[-0.5px] lg:block`} style={{ color: "var(--hh-ink)" }}>
             What can I help with?
           </h2>
 
           {/* Input */}
-          <div className="w-full max-w-[560px]">
-            <ChatInput onSend={handleSend} disabled={isStreaming} variant="centered" />
+          {/* Open, it stands at the foot of the right side, before and after the
+              first question. The same field either way, so text typed before the
+              phone is opened or folded stays in it (Duo spec R10). */}
+          <div className={sides ? "absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]" : "w-full max-w-[560px]"}>
+            <ChatInput onSend={handleSend} disabled={isStreaming} variant={sides ? "default" : "centered"} placeholder="Ask about your home…" />
           </div>
 
           {/* Scope control — below the input (both mobile and desktop) */}
-          {!filtersLoading && (
+          {!filtersLoading && !sides && (
             <div className="flex w-full max-w-[560px] justify-center">
               <FilterBar
                 variant="centered"
@@ -699,7 +728,7 @@ function AskForHome() {
           </div>
 
           {/* Recent questions (mobile — compact list above suggestion chips) */}
-          {(hasHistory || recentError) && (
+          {!sides && (hasHistory || recentError) && (
             <div className="w-full max-w-[560px] lg:hidden">
               <div className="mb-2 pl-0.5 text-[0.75rem] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--hh-sub)" }}>Recent</div>
               {recentError && <div className="mb-2 pl-0.5">{recentError}</div>}

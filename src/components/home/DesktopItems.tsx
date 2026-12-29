@@ -5,6 +5,7 @@ import { Link } from "react-router-dom"
 import {
   WindIcon, RefrigeratorIcon, FlameIcon, WashingMachineIcon, UtensilsIcon, PackageIcon, type LucideIcon,
 } from "lucide-react"
+import { ItemRowPhoto } from "./ItemRowPhoto"
 import type { ItemUnit } from "@/integrations/types"
 import { scanStatusByItem, useScanTray, type ItemScanStatus } from "@/components/manuals/scanStatus"
 import { requestReview } from "@/lib/reviewRequest"
@@ -132,8 +133,8 @@ export function DesktopItems({
                   <Link key={it.item_unit_id} to={`/items/${it.item_unit_id}`}
                     onClick={() => { const st = scanStatus.get(it.item_unit_id); if (st?.state === "ready") requestReview(st.manualId) }}
                     className="relative flex min-h-[168px] flex-col gap-3 rounded-[18px] bg-[var(--hh-surface)] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-                    <div className="flex size-12 items-center justify-center rounded-xl" style={{ background: "var(--hh-tile)", color: "var(--hh-tile-ink)" }}>
-                      <Glyph className="size-6" strokeWidth={1.8} />
+                    <div className="relative flex size-12 items-center justify-center overflow-hidden rounded-xl" style={{ background: "var(--hh-tile)", color: "var(--hh-tile-ink)" }}>
+                      <ItemRowPhoto item={it}><Glyph className="size-6" strokeWidth={1.8} /></ItemRowPhoto>
                     </div>
                     <div>
                       <div className="text-[0.90625rem] font-bold leading-tight tracking-[-0.2px]" style={{ color: INK }}>{it.display_name}</div>

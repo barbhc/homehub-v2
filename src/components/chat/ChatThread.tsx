@@ -15,6 +15,8 @@ type ChatThreadProps = {
    *  thread gets shorter or taller, and a reader at the latest message stays
    *  there rather than finding it behind the keyboard. */
   keyboardInset?: number
+  /** Answers use the whole width, with no bubble (the open iPhone Duo's right side). */
+  wide?: boolean
 }
 
 export function ChatThread({
@@ -24,6 +26,7 @@ export function ChatThread({
   onRetry,
   activeFilter,
   keyboardInset = 0,
+  wide = false,
 }: ChatThreadProps) {
   const threadRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -105,7 +108,7 @@ export function ChatThread({
   }
 
   return (
-    <div ref={threadRef} className="flex flex-col gap-4 overflow-y-auto flex-1 py-4 px-4">
+    <div ref={threadRef} className="flex flex-col gap-4 overflow-y-auto flex-1 py-4 px-4" data-testid="chat-thread">
       {messages.map((msg, i) => {
         const precedingQuestion =
           msg.role === "assistant" && messages[i - 1]?.role === "user"
@@ -115,6 +118,7 @@ export function ChatThread({
           <ChatMessageBubble
             key={msg.id}
             message={msg}
+            wide={wide}
             precedingQuestion={precedingQuestion}
             onSaveFaq={onSaveFaq}
             onWebSearch={onWebSearch}

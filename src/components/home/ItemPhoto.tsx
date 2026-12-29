@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react"
+import { useRef, useState, type ChangeEvent } from "react"
 import { mutate } from "swr"
 import { invalidateCachedStorageUrl } from "@/lib/storageUrlCache"
 import { CameraIcon, ChevronRightIcon, Loader2Icon, SearchIcon, type LucideIcon } from "lucide-react"
@@ -7,6 +7,8 @@ import { useAuth } from "@/modules/auth"
 import { uploadItemPhoto } from "@/modules/inventory/services/storageService"
 import { PhotoSearchSheet } from "@/components/inventory/PhotoSearchSheet"
 import { useStorageUrl } from "@/hooks/useStorageUrl"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 const INK = "var(--hh-ink)", TEAL = "var(--hh-teal)"
@@ -56,6 +58,8 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const replaceInput = useRef<HTMLInputElement>(null)
+  const [viewing, setViewing] = useState(false)
 
   const photoUrl = useStorageUrl(item.photo_storage_ref)
   // Both are facts about ONE url, so they are kept as the url they hold for:
@@ -99,6 +103,40 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
     />
   )
 
+  const onPhotoError = () => {
+    // A cached token can be revoked or the object moved. Drop the entry and
+    // resolve again rather than leaving a broken tile.
+    if (retried) return
+    invalidateCachedStorageUrl(item.photo_storage_ref)
+    setRetriedUrl(photoUrl)
+    void mutate(["storage-url", item.photo_storage_ref])
+  }
+
+  // Tapping the photo opens it larger; replacing it lives in there (owner,
+  // 2026-12-28: the photo was too small to make out, and a tap on it went
+  // straight to choosing another).
+  const viewer = photoUrl && (
+    <Dialog open={viewing} onOpenChange={setViewing}>
+      <DialogContent data-testid="item-photo-viewer" className="gap-3 rounded-2xl p-4 sm:max-w-xl">
+        <DialogTitle className="pr-11 text-left text-[1.0625rem] leading-snug">{item.display_name}</DialogTitle>
+        <DialogDescription className="sr-only">The photo of this item, larger.</DialogDescription>
+        <div
+          className="overflow-hidden rounded-xl"
+          // design-rules: allow white-surface, raw-color — product-photo matte, as on the tile this opens from.
+          style={{ background: "#fff" }}
+        >
+          <img src={photoUrl} alt={item.display_name} onError={onPhotoError} className="mx-auto max-h-[60dvh] w-full object-contain" />
+        </div>
+        {error && <p role="alert" className="text-[0.8125rem] font-medium" style={{ color: "var(--hh-clay)" }}>{error}</p>}
+        <input ref={replaceInput} type="file" accept="image/*" className="hidden" onChange={handlePhotoSelect} disabled={uploading} aria-label="New photo" />
+        <Button type="button" variant="outline" className="min-h-11 w-full rounded-full" disabled={uploading} onClick={() => replaceInput.current?.click()}>
+          {uploading ? <Loader2Icon className="size-4 animate-spin" aria-hidden /> : <CameraIcon className="size-4" aria-hidden />}
+          {uploading ? "Uploading…" : "Replace photo"}
+        </Button>
+      </DialogContent>
+    </Dialog>
+  )
+
   // HH-136: "having that open add item photo at the top even above the product
   // name is a bit of a distraction … can you think through a design that
   // minimizes adding a photo so that it is available, but it's not above the
@@ -111,44 +149,33 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
   // title instead — always there, never first.
   // Owner, 2026-09-06, QA'ing the care-library branch: "the camera icon is
   // sitting on top of a photo of the item." HH-136 (#179) redesigned only the
-  // EMPTY state of this 44px variant; with a photo present it fell through to
+  // EMPTY state of this variant; with a photo present it fell through to
   // the tile, whose two 32px corner controls were built for the 132px desktop
-  // tile and covered the picture. At this size the photo IS the control: the
-  // whole thumb replaces the photo, and nothing sits on top of it. Product-
+  // tile and covered the picture. The photo IS the control: nothing sits on top
+  // of it, and a tap opens it larger (the viewer above). Product-
   // photo search stays where it fits — the empty state and the desktop tile.
   if (photoUrl && emptyVariant === "icon") {
     return (
       <>
-        <label
-          className={cn("relative block size-11 shrink-0 cursor-pointer overflow-hidden rounded-xl", className)}
+        <button
+          type="button"
+          onClick={() => setViewing(true)}
+          className={cn("relative block shrink-0 overflow-hidden rounded-2xl", className)}
           // design-rules: allow white-surface, raw-color — product-photo matte. The img below is mix-blend-multiply, so on a dark matte every photo goes near-black; white is what makes a shot-on-white product read as the tile itself. Same in both themes on purpose.
           style={{ background: "#fff", border: "1px solid var(--hh-line)" }}
-          aria-label={uploading ? "Uploading photo" : "Replace photo"}
-          title="Replace photo"
+          aria-label={`Photo of ${item.display_name}. See it larger`}
           data-testid="item-photo-thumb"
         >
-          <input type="file" accept="image/*" className="hidden" onChange={handlePhotoSelect} disabled={uploading} />
           <img
             src={photoUrl}
             alt={item.display_name}
             decoding="async"
             onLoad={() => setLoadedUrl(photoUrl)}
-            onError={() => {
-              if (!retried) {
-                invalidateCachedStorageUrl(item.photo_storage_ref)
-                setRetriedUrl(photoUrl)
-                void mutate(["storage-url", item.photo_storage_ref])
-              }
-            }}
+            onError={onPhotoError}
             className={cn("h-full w-full object-contain mix-blend-multiply transition-opacity duration-300", loaded ? "opacity-100" : "opacity-0")}
           />
-          {uploading && (
-            <span className="absolute inset-0 grid place-items-center" style={{ background: FROST }} aria-hidden="true">
-              <Loader2Icon className="size-4 animate-spin" style={{ color: INK }} />
-            </span>
-          )}
-        </label>
-        {error && <p role="alert" className="text-[0.75rem] font-medium" style={{ color: "var(--hh-clay)" }}>{error}</p>}
+        </button>
+        {viewer}
       </>
     )
   }
@@ -184,8 +211,13 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
     return (
       <>
       <label
-        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-dashed transition-colors hover:bg-muted"
-        style={{ borderColor: "var(--hh-teal)", color: "var(--hh-teal)" }}
+        // A photo that is still loading, or can't be fetched, keeps its place
+        // at its own size, so the name beside it doesn't move or sit alone.
+        className={cn(
+          "flex shrink-0 cursor-pointer items-center justify-center",
+          item.photo_storage_ref ? cn("rounded-2xl", className) : "size-11 rounded-xl border-[1.5px] border-dashed transition-colors hover:bg-muted",
+        )}
+        style={{ borderColor: "var(--hh-teal)", color: "var(--hh-teal)", ...(item.photo_storage_ref ? { background: "var(--hh-tile)" } : null) }}
         aria-label={uploading ? "Uploading photo" : "Add a photo"}
         title="Add a photo"
       >
@@ -244,6 +276,7 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
       style={photoUrl ? { background: "#fff" } : { background: "var(--hh-tile)" }}
     >
       {photoUrl ? (
+        <button type="button" onClick={() => setViewing(true)} aria-label={`Photo of ${item.display_name}. See it larger`} className="block h-full w-full cursor-zoom-in">
         <img
           src={photoUrl}
           alt={item.display_name}
@@ -253,20 +286,13 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
           // visible at all.
           decoding="async"
           onLoad={() => setLoadedUrl(photoUrl)}
-          onError={() => {
-            // A cached token can be revoked or the object moved. Drop the entry
-            // and resolve again rather than leaving a broken tile.
-            if (!retried) {
-              invalidateCachedStorageUrl(item.photo_storage_ref)
-              setRetriedUrl(photoUrl)
-              void mutate(["storage-url", item.photo_storage_ref])
-            }
-          }}
+          onError={onPhotoError}
           className={cn(
             "h-full w-full object-contain mix-blend-multiply transition-opacity duration-300",
             loaded ? "opacity-100" : "opacity-0",
           )}
         />
+        </button>
       ) : (
         // Empty state: the whole tile is the "add photo" target (touch-friendly).
         // Bottom padding keeps the centered glyph + caption clear of the corner
@@ -315,6 +341,7 @@ export function ItemPhoto({ item, homeId, Glyph, onItemUpdate, className, glyphC
       )}
 
       {photoSearch}
+      {viewer}
     </div>
   )
 }

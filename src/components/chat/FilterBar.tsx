@@ -12,7 +12,7 @@ type FilterBarProps = {
   selectedItemId: string | null
   onRoomToggle: (roomId: string) => void
   onItemSelect: (id: string | null) => void
-  variant?: "full" | "centered" | "compact"
+  variant?: "full" | "centered" | "compact" | "rail"
   /** True while the item list is still on its way — see itemsEmptyNote. */
   itemsLoading?: boolean
   /** Set when the item list FAILED to load; renders with a retry. */
@@ -68,6 +68,8 @@ export function FilterBar({
 }: FilterBarProps) {
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
+  /** The rail's "An item…" chip: its search box is showing. */
+  const [picking, setPicking] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -117,6 +119,56 @@ export function FilterBar({
     onItemSelect(null)
     setQuery("")
     inputRef.current?.focus()
+  }
+
+  // The open iPhone Duo's left side (docs/duo/iphone-duo-spec-r2r3.md 2.4): the
+  // whole scope as one group of chips, the item search behind "An item…".
+  if (variant === "rail") {
+    const chip = (active: boolean) => cn(
+      "inline-flex min-h-11 max-w-full items-center rounded-full border px-3.5 text-left text-[0.875rem] font-semibold transition-colors",
+      active ? "border-[var(--hh-teal)] bg-[var(--hh-teal-wash)] text-[var(--hh-teal)]" : "border-[var(--hh-line2)] bg-[var(--hh-surface)] text-[var(--hh-ink)]",
+    )
+    const pickItem = (item: ItemOption) => { handleSelectItem(item); setPicking(false) }
+    const leavePicking = () => { setPicking(false); setQuery(""); setOpen(false) }
+    return (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Answer about">
+          <button type="button" aria-pressed={!selectedItemId && selectedRoomIds.length === 0} onClick={() => { leavePicking(); onItemSelect(null) }} className={chip(!selectedItemId && selectedRoomIds.length === 0)}>
+            All home
+          </button>
+          {rooms.map((room) => {
+            const active = selectedRoomIds.includes(room.room_id)
+            return (
+              <button key={room.room_id} type="button" aria-pressed={active} onClick={() => { leavePicking(); onRoomToggle(room.room_id) }} className={chip(active)}>
+                {room.name}
+              </button>
+            )
+          })}
+          <button type="button" aria-pressed={!!selectedItemId} aria-expanded={picking} onClick={() => setPicking((p) => !p)} className={chip(!!selectedItemId)}>
+            <span className="truncate">{selectedItem?.display_name ?? "An item…"}</span>
+          </button>
+        </div>
+        {picking && (
+          <div className="flex flex-col gap-1.5">
+            <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--hh-line2)] bg-[var(--hh-surface)] px-3 focus-within:border-[var(--hh-teal)]">
+              <SearchIcon className="size-4 shrink-0" style={{ color: "var(--hh-sub)" }} aria-hidden />
+              <input ref={inputRef} type="text" autoFocus aria-label="Search items" placeholder="Search items…" value={query} onChange={handleInputChange} className="min-w-0 flex-1 bg-transparent text-base outline-none" />
+            </label>
+            {itemsLoading || itemsError || (query.trim().length >= 2 && filtered.length === 0) ? (
+              <ItemsEmptyNote loading={itemsLoading} error={itemsError} onRetry={onRetryItems} query={query} className="px-1 py-2 text-[0.8125rem] text-[var(--hh-sub)]" />
+            ) : (
+              <ul className="overflow-hidden rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)]">
+                {(query.trim().length >= 2 ? filtered : items).map((item, i) => (
+                  <li key={item.item_unit_id} style={{ borderTop: i ? "1px solid var(--hh-line)" : "none" }}>
+                    <button type="button" onClick={() => pickItem(item)} className="min-h-11 w-full px-3.5 py-2.5 text-left text-[0.875rem] font-semibold" style={{ color: "var(--hh-ink)" }}>{itemLabel(item)}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    )
   }
 
   if (variant === "centered") {

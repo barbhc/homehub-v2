@@ -58,7 +58,7 @@ export default function Inventory() {
   const fade = useFadeAfterSkeleton(view === "loading") ? "hh-fade-in" : undefined
   if (view === "loading") {
     return (
-      <PageContainer>
+      <PageContainer data-duo-list="">
         {/* Keyed by home: a switch mid-load restarts the "Still loading…" wait. */}
         <ItemsSkeleton key={homeId ?? "no-home"} onRetry={retry} />
       </PageContainer>
@@ -66,14 +66,14 @@ export default function Inventory() {
   }
   if (view === "error") {
     return (
-      <PageContainer className={fade}>
+      <PageContainer data-duo-list="" className={fade}>
         <ItemsLoadError message={error?.message ?? "Something went wrong."} onRetry={retry} />
       </PageContainer>
     )
   }
 
   return (
-    <PageContainer className={fade}>
+    <PageContainer data-duo-list="" className={fade}>
       {/* A refresh failed behind a list we still hold: show the list, say so quietly.
           Aligned with the phone list's own gutter, and with the page at lg+. */}
       {error && (

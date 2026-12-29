@@ -26,12 +26,17 @@ html[data-duo="compactL"] {
    shows over the task; following the opener is L4). */
 html[data-duo="open"] {
   --duo-col-l: 0px; /* the left page starts at the window's edge */
-  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
-  --duo-layer-top: 58px; /* the header row: under it, clear of the inner camera */
+  --duo-col-r: calc(100vw - 433px); /* everything right of the left half (spec section 1) */
+  --duo-layer-top: 12px; /* a sheet as tall as its half still leaves its top edge showing */
+}
+/* No frame (sign-in, a guide, the legal pages): one page across both halves. */
+html[data-duo="open"]:not(:has([data-duo-main])) {
+  --duo-col-r: 84px; /* the column strip (spec section 1) */
 }
 html[data-duo="open"]:has([data-duo-page="right"] > :not([data-duo-empty])),
+html[data-duo="open"]:has([data-duo-sides]),
 html[data-duo="open"] [data-duo-page="right"] {
-  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-l: 433px; /* the right half (spec section 1) */
   --duo-col-r: 84px; /* the column strip */
 }
 /* In the tree, the left page's layers keep the left page's values whatever
@@ -39,10 +44,10 @@ html[data-duo="open"] [data-duo-page="right"] {
 html[data-duo="open"] [data-duo-main],
 html[data-duo="open"] [data-duo-page="left"] {
   --duo-col-l: 0px;
-  --duo-col-r: calc(100vw - 443.5px); /* everything right of the left page (spec section 1) */
+  --duo-col-r: calc(100vw - 433px); /* everything right of the left half (spec section 1) */
 }
 html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
-  --duo-col-l: 507.5px; /* the right page starts past the gutter (spec section 1) */
+  --duo-col-l: 433px; /* the right half (spec section 1) */
   --duo-col-r: 84px; /* the column strip */
 }
 
@@ -301,53 +306,41 @@ html[data-duo="open"] [data-duo-capsule][data-duo-settling] [data-duo-highlight]
 }
 
 
-/* ── The open phone: two phone pages (docs/duo/iphone-duo-spec-r2r3.md 2.4) ──
-   Device constants from that spec's section 1: the header is 58 tall (the
-   inner camera's bottom edge, 21 + 37); the left page is 443.5 wide, the
-   gutter 64 (the fold band 455.5–495.5 plus 12 each side), the right page
-   359.5; the column strip 84. The page-width rules (sm:, md:) are switched
-   off in this pose by src/duo/pageMedia.ts, so each page lays itself out as
-   a phone. */
+/* ── The open phone: two equal halves (docs/duo/iphone-duo-spec-r2r3.md 2.4) ──
+   Owner decision, 2026-12-28 ("Build it with equal halves"): what is left of
+   the 84 column strip is split in two, 433 and 434, with a hairline between
+   and no empty gutter, and there is no "Homehub" row above them. Scrolling
+   content may cross the fold (Apple, tech talk 111466). The page-width rules
+   (sm:, md:) are switched off in this pose by src/duo/pageMedia.ts, so each
+   half lays itself out as a phone. */
 html[data-duo="open"] {
   /* The bottom tab bar is not rendered here either (the column replaces it). */
   --hh-tabbar-h: 0px;
   -webkit-tap-highlight-color: transparent;
 }
-/* Routes outside AppLayout (sign-in, First Minute, /home/zip, 404) have no
-   frame: their flow keeps to the left page. The fixed frame below is not
-   affected by its parent's padding. */
+/* Routes outside AppLayout (sign-in, the first run, a guide, 404) have no
+   frame: they run across both halves, centred by their own widths. The fixed
+   frame below is not affected by its parent's padding. */
 html[data-duo="open"] #root {
-  padding-right: calc(100% - 443.5px); /* the left page (spec section 1) */
+  padding-right: 84px; /* the column strip (spec section 1) */
 }
-/* The frame: AppLayout's root, fixed to the window. Row 1 the header, row 2
-   <main>; the column is fixed on its own. */
+/* The frame: AppLayout's root, fixed to the window; the column is fixed on
+   its own. */
 html[data-duo="open"] div:has(> [data-duo-main]) {
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-rows: 58px minmax(0, 1fr); /* the header: the inner camera's bottom edge */
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 867px; /* the window less the 84 column strip */
   min-height: 0;
 }
-html[data-duo="open"] [data-duo-header] {
-  grid-row: 1;
-  display: flex;
-  align-items: center;
-  width: 443.5px; /* the left half: nothing reaches the inner camera (O3) */
-  padding-left: 20px;
-  background: var(--hh-bg);
-}
-/* <main>. On a screen with no pair (Ask, Settings, Add item, every route
-   outside the five), <main> itself is the LEFT page (owner ruling, question
-   2): 443.5 wide, scrolling on its own, the right page blank. With the pair
-   layout's two boxes it is a grid of three columns: the left page, the
-   empty gutter, the right page. The header gives the top clearance and each
-   page pads its own foot, so main's tab-bar padding and .pt-safe-top are
-   replaced here. [data-native] outranks index.css's
+/* <main>: both halves. A page that draws its own two sides (Ask, SplitPage)
+   fills it; with the pair layout's two boxes it is a grid of the two. Each
+   half scrolls on its own and pads its own foot, so main's tab-bar padding
+   and .pt-safe-top are replaced here. [data-native] outranks index.css's
    `:root[data-native="true"] .pt-safe-top`. */
 html[data-duo="open"][data-native="true"] [data-duo-main] {
-  grid-row: 2;
-  width: 443.5px; /* the left page (spec section 1) */
+  width: 867px; /* both halves */
   min-height: 0;
   padding: 0 0 env(safe-area-inset-bottom);
   overflow-x: clip;
@@ -355,9 +348,8 @@ html[data-duo="open"][data-native="true"] [data-duo-main] {
   overscroll-behavior: contain;
 }
 html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-page]) {
-  width: auto;
   display: grid;
-  grid-template-columns: 443.5px 64px 359.5px; /* left page, gutter, right page */
+  grid-template-columns: 433px 434px; /* the two halves (spec section 1) */
   grid-template-rows: minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
@@ -370,22 +362,62 @@ html[data-duo="open"] [data-duo-main] > [data-duo-page] {
   overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-top: 14px; /* what the clock's own row leaves above a title */
   padding-bottom: env(safe-area-inset-bottom);
 }
 html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
-  grid-column: 3;
+  grid-column: 2;
+  border-left: 1px solid var(--hh-line);
 }
-/* Ask fills its page instead of the window (ChatPage's 100dvh − 48). */
-html[data-duo="open"] [data-duo-fill] {
+/* A page inside the pair that draws two sides of its own (the manual review
+   while adding an item) takes both halves; the list waits behind it. */
+html[data-duo="open"] [data-duo-main]:has([data-duo-page="right"] [data-duo-split]) > [data-duo-page="left"] {
+  display: none;
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page="right"]:has([data-duo-split]) {
+  grid-column: 1 / -1;
+  border-left: 0;
+}
+/* A half pads its own top, so a page's status-bar padding is not added to it:
+   every title starts on the same line. */
+html[data-duo="open"][data-native="true"] [data-duo-main] > [data-duo-page] .pt-safe-top {
+  padding-top: 0;
+}
+/* The Tasks and Items lists carry a page padding and a title padding; one of
+   them is enough beside the page on the right. */
+html[data-duo="open"] [data-duo-list] {
+  padding-top: 10px;
+}
+/* A page's own bar is part of its half: no white band across the page. */
+html[data-duo="open"] [data-duo-page="right"] [data-duo-bar].hh-frost {
+  background: var(--hh-bg) !important; /* over the bar's own surface; the Done bar keeps its wash */
+  border-top-color: transparent !important;
+  border-left: 1px solid var(--hh-line); /* the line between the halves runs on beside it */
+}
+html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-sides]) {
+  padding-bottom: 0; /* each side pads its own foot */
+}
+/* Ask draws both sides itself: the conversation belongs to one page's state.
+   Its question box sits at the foot of the right half. */
+html[data-duo="open"] [data-duo-sides] {
+  display: grid;
+  grid-template-columns: 433px 434px; /* the two halves (spec section 1) */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
+  padding-bottom: 0;
+}
+html[data-duo="open"] [data-duo-sides] > aside + div {
+  border-left: 1px solid var(--hh-line);
+  padding-top: 14px;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 
 /* ── The open phone: layers stay on one page (r2r3 spec 2.6) ────────────────
    The release 1 rules above, widened to `open`, move every spanning and
-   centred layer onto its page. What only the open phone needs: nothing
-   reaches into the 58 header row (the inner camera hangs over the right
-   page's top), and a side sheet is no wider than its page. */
+   centred layer onto its page. What only the open phone needs: a tall
+   layer keeps a little of the page showing above it, and a side sheet is no
+   wider than its page. */
 html[data-duo="open"] [data-duo-span],
 html[data-duo="open"] [data-slot="sheet-content"][data-duo-sheet="bottom"],
 html[data-duo="open"] [data-slot="dialog-content"] {
@@ -429,11 +461,12 @@ html[data-duo] body[style*="pointer-events: none"] [data-duo-column] > * {
 }
 
 /* ── The open phone: the pair (r2r3 spec 2.5) ───────────────────────────────
-   The row whose page is open on the right is marked on the left (O7). Tokens
-   only; the text pairs on the wash are in src/test/themeContrast.test.ts. */
-html[data-duo="open"] [data-duo-page="left"] [data-duo-row][aria-current="true"] {
-  background: var(--hh-teal-wash);
-  border-radius: 12px;
+   The row whose page is open on the right is marked on the left, edge to edge
+   (O7): a row whose link is only part of it puts data-duo-rowbox on the box
+   that is all of it. Tokens only; the text pairs on the wash are in src/test/themeContrast.test.ts. */
+html[data-duo="open"] [data-duo-page="left"] [data-duo-row][aria-current="true"]:not([data-duo-rowbox] *),
+html[data-duo="open"] [data-duo-page="left"] [data-duo-rowbox]:has([data-duo-row][aria-current="true"]) {
+  background: var(--hh-teal-wash) !important; /* over the row's own inline surface */
 }
 
 /* ── Upright (r2r3 spec 2.8) ────────────────────────────────────────────────
@@ -506,18 +539,11 @@ html[data-duo="upright"] [data-preview-scenario] {
 /* ── The open phone: one page in two sides (first run, "one item at a time",
    the manual review; mock ad54504b) ─────────────────────────────────────────
    SplitPage and the review's panels are two sides from `lg` up. Open, the
-   phone's two pages are those sides: 20 in from the left page's edges, then
-   past the gutter. Both start under the inner camera. */
-html[data-duo="open"] #root:has([data-duo-front] [data-duo-split]) {
-  padding-right: 84px; /* the column strip (spec section 1) */
-}
-html[data-duo="open"][data-native="true"] [data-duo-main]:has([data-duo-split]) {
-  width: 867px; /* both pages */
-}
+   phone's two halves are those sides, 20 in from every edge. */
 html[data-duo="open"] [data-duo-split] {
   display: grid;
-  grid-template-columns: 403.5px 339.5px; /* each page less its 20 margins */
-  column-gap: 84px; /* the left page's margin and the gutter */
+  grid-template-columns: 393px 394px; /* each half less its 20 margins */
+  column-gap: 40px; /* the two margins that meet */
   align-items: start;
   width: 827px;
   max-width: none;
@@ -527,11 +553,11 @@ html[data-duo="open"] [data-duo-split] [data-duo-picture] {
   display: block;
 }
 html[data-duo="open"] [data-duo-front] > :first-child {
-  padding-top: 72px; /* clear of the inner camera's bottom edge, 58 */
+  padding-top: 28px;
 }
-/* The review as a page: under the header row, both pages wide. */
+/* The review as a page, both halves wide. */
 html[data-duo="open"] [data-slot="sheet-content"][data-duo-review="panels"] {
-  top: 58px !important; /* the header row; PageContent sets its own inline */
+  top: 0 !important; /* a page, both halves tall; PageContent sets its own inline */
   left: 0;
   right: 84px; /* the column strip (spec section 1) */
   max-height: none;

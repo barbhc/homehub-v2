@@ -24,6 +24,7 @@ import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { suggestionsForHome, type CareFacts, type Suggestion } from "../../shared/care/library"
 import type { TaskTemplate } from "@/integrations/types"
 import { CATEGORIES, categoryStatus, type Category, type FactKey } from "./homeSetupCategories"
+import { useDuoHidesBack } from "@/duo/hidesBack"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
 import { useIsCurrent } from "@/hooks/useIsCurrent"
 
@@ -38,6 +39,7 @@ export default function YourHome() {
   // closes it and Settings or Home can link straight to one.
   const [params, setParams] = useSearchParams()
   const open = params.get("part")
+  const noBack = useDuoHidesBack("/settings")
   const location = useLocation()
   const navigate = useNavigate()
   const setOpen = (part: string) => setParams((p) => {
@@ -184,7 +186,7 @@ export default function YourHome() {
   return (
     <PageContainer className="px-5 sm:px-6">
       <div className="mx-auto w-full max-w-[640px] pb-10" data-testid="your-home">
-        <div className="mb-2 flex items-center gap-2">
+        {(editing || !noBack) && <div className="mb-2 flex items-center gap-2">
           {editing ? (
             <button type="button" onClick={closePart} className="flex min-h-11 items-center gap-1 text-[0.9375rem] font-semibold" style={{ color: TEAL }}>
               <ChevronLeftIcon className="size-4" aria-hidden /> Your home
@@ -194,7 +196,7 @@ export default function YourHome() {
               <ChevronLeftIcon className="size-4" aria-hidden /> Settings
             </Link>
           )}
-        </div>
+        </div>}
 
         <h1 className="text-[1.75rem] font-extrabold leading-[1.2] tracking-[-0.5px]" style={{ color: INK }}>{heading}</h1>
         <p className="mt-1 text-[0.9375rem] leading-[1.4]" style={{ color: SUB }}>{sub}</p>

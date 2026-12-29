@@ -69,7 +69,7 @@ export default function Maintenance() {
   const refresh = () => (homeId ? mutate(weekAgendaKey(homeId)) : Promise.resolve())
 
   return (
-    <PageContainer className="pb-28">
+    <PageContainer data-duo-list="" className="pb-28">
       <PullToRefresh onRefresh={refresh} enabled={!isDesktop} className="lg:hidden -mx-6">
         <div className="mx-auto w-full max-w-[460px]">
           <RefinedWeek homeId={homeId} idBase={phoneIds} inCleaningSession={inSession} />

@@ -31,6 +31,8 @@ export type ChatMessage = {
   sources?: ChatSource[]
   inferredItem?: InferredItem
   isStreaming?: boolean
+  /** This answer is being looked up on the web, not in the home's manuals. */
+  fromWeb?: boolean
   isError?: boolean
 }
 

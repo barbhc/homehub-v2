@@ -84,7 +84,9 @@ export function useAppearance(): {
   useEffect(() => {
     if (appearance !== "system" || typeof window === "undefined" || !window.matchMedia) return
     const mql = window.matchMedia(MEDIA)
-    const onChange = () => applyAppearance("system")
+    // The stored choice, not this hook's copy: on the open iPhone Duo two of
+    // them are mounted, and only the one that was tapped knows the new choice.
+    const onChange = () => applyAppearance(getStoredAppearance())
     mql.addEventListener("change", onChange)
     return () => mql.removeEventListener("change", onChange)
   }, [appearance])

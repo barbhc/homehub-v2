@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { ChevronLeftIcon } from "lucide-react"
+import { useDuoHidesBack } from "@/duo/hidesBack"
 import { PageContainer } from "./PageContainer"
 
 /**
@@ -19,15 +20,16 @@ export function SubPage({ backTo, backLabel, title, testId, children }: {
   testId?: string
   children: ReactNode
 }) {
+  const noBack = useDuoHidesBack(backTo)
   return (
     // 20px gutters on a phone, like Home, Tasks and Items (and the mock).
     <PageContainer className="px-5 sm:px-6">
       <div className="mx-auto w-full max-w-[640px] pb-10" data-testid={testId}>
-        <div className="mb-2 flex items-center">
+        {!noBack && <div className="mb-2 flex items-center">
           <Link to={backTo} className="flex min-h-11 items-center gap-1 text-[0.9375rem] font-semibold leading-[1.33]" style={{ color: "var(--hh-teal)" }}>
             <ChevronLeftIcon className="size-4" aria-hidden /> {backLabel}
           </Link>
-        </div>
+        </div>}
         <h1 className="text-[1.75rem] font-extrabold leading-[1.2] tracking-[-0.5px]" style={{ color: "var(--hh-ink)" }}>{title}</h1>
         <div className="mt-5">{children}</div>
       </div>

@@ -18,10 +18,13 @@ import { useDepsChanged } from "./useDepsChanged"
  * So this also seeds the profile: when the auth provider gave us a name and the
  * profile has none, store it once. Settings can still override it.
  *
+ * `readAgainAt`: a change reads the stored name again (the open iPhone Duo's
+ * Settings menu stays mounted beside Account, where the name is edited).
+ *
  * Returns null when we genuinely don't know — callers must greet without a name
  * rather than invent one.
  */
-export function useDisplayName(): { firstName: string | null; fullName: string | null } {
+export function useDisplayName(readAgainAt?: string): { firstName: string | null; fullName: string | null } {
   const { user } = useAuth()
   const [fullName, setFullName] = useState<string | null>(null)
 
@@ -54,7 +57,7 @@ export function useDisplayName(): { firstName: string | null; fullName: string |
     })()
 
     return () => { cancelled = true }
-  }, [user?.id, user?.user_metadata?.full_name])
+  }, [user?.id, user?.user_metadata?.full_name, readAgainAt])
 
   const firstName = fullName ? fullName.trim().split(/\s+/)[0] : null
   return { firstName, fullName }

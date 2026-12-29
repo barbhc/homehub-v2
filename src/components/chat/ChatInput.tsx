@@ -9,9 +9,11 @@ type ChatInputProps = {
   onSend: (text: string) => void
   disabled?: boolean
   variant?: "default" | "centered"
+  /** The default variant's placeholder. */
+  placeholder?: string
 }
 
-export function ChatInput({ onSend, disabled, variant = "default" }: ChatInputProps) {
+export function ChatInput({ onSend, disabled, variant = "default", placeholder = "Ask a follow-up…" }: ChatInputProps) {
   const [value, setValue] = useState("")
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -102,7 +104,7 @@ export function ChatInput({ onSend, disabled, variant = "default" }: ChatInputPr
           value={value}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
-          placeholder="Ask a follow-up…"
+          placeholder={placeholder}
           disabled={disabled}
           rows={1}
           className="flex-1 bg-transparent outline-none resize-none text-base md:text-sm placeholder:text-muted-foreground/50 py-1 min-h-[1.5rem] max-h-[6rem] overflow-y-auto leading-relaxed"
