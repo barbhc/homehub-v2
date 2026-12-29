@@ -12,6 +12,7 @@ import { useAuth } from "./AuthProvider"
 import { AppleButton } from "./AppleLogo"
 import { takeAppleRedirectError } from "../appleRedirectError"
 import { authErrorMessage } from "../authErrors"
+import { reportAuthFailure } from "@/modules/home/services/firstMinuteTelemetry"
 import { cn } from "@/lib/utils"
 
 type Mode = "signin" | "signup" | "reset"
@@ -146,18 +147,18 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
     try {
       if (mode === "reset") {
         const { error: err } = await resetPassword(email)
-        if (err) { setError(authErrorMessage(err)); return }
+        if (err) { reportAuthFailure("reset", err, "sign-in"); setError(authErrorMessage(err)); return }
         setMessage("Check your email for a password reset link.")
         return
       }
       if (mode === "signin") {
         const { error: err } = await signIn(email, password)
-        if (err) { setError(authErrorMessage(err)); return }
+        if (err) { reportAuthFailure("signin", err, "sign-in"); setError(authErrorMessage(err)); return }
         onSuccess?.()
         return
       }
       const { error: err } = await signUp(email, password)
-      if (err) { setError(authErrorMessage(err)); return }
+      if (err) { reportAuthFailure("signup", err, "sign-in"); setError(authErrorMessage(err)); return }
       setMessage("Check your email to confirm your account.")
     } catch {
       setError("Something went wrong. Please try again.")
@@ -172,7 +173,7 @@ export function SignInForm({ className, showMark, initialMode = "signin", prefil
     setLoading(true)
     try {
       const { error: err } = await signInWithApple()
-      if (err) { setError(authErrorMessage(err)); setLoading(false) }
+      if (err) { reportAuthFailure("apple", err, "sign-in"); setError(authErrorMessage(err)); setLoading(false) }
       // On success the browser redirects to Apple; no further UI needed.
     } catch {
       setError("Couldn't start Apple sign-in. Please try again.")

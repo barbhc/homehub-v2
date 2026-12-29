@@ -106,7 +106,7 @@ function Ask({ title, description, initialError }: { title: string; description:
     // and comes back on a reload; the draft carries the save across it.
     setBusy(false)
     if (err) {
-      reportAuthFailure("apple", err)
+      reportAuthFailure("apple", err, "first-minute")
       setError(authErrorMessage(err))
     }
   }
@@ -119,7 +119,7 @@ function Ask({ title, description, initialError }: { title: string; description:
     const { error: err } = mode === "signin" ? await signIn(email.trim(), password) : await signUp(email.trim(), password)
     setBusy(false)
     if (err) {
-      reportAuthFailure(mode === "signin" ? "signin" : "signup", err)
+      reportAuthFailure(mode === "signin" ? "signin" : "signup", err, "first-minute")
       setError(authErrorMessage(err))
     }
   }

@@ -24,7 +24,7 @@ vi.mock("@/modules/care/services/careSuggestionService", () => ({ addLibraryTask
 vi.mock("@/modules/care/services/careNoteService", () => ({ createCareNote: (...a: unknown[]) => svc.note(...a) }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 const report = vi.hoisted(() => vi.fn())
-vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report }))
+vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: report, markSaveStep: vi.fn() }))
 
 const { commitFirstMinute, addToExistingHome, FIRST_HOME_NAME } = await import("./firstMinuteCommit")
 

@@ -27,7 +27,7 @@ import { addLibraryTask } from "@/modules/care/services/careSuggestionService"
 import { entryByKey, type ExistingTask } from "../../../../shared/care/library"
 import { assertServed } from "@/lib/assertServed"
 import { track } from "@/lib/analytics"
-import { reportFirstMinute } from "./firstMinuteTelemetry"
+import { markSaveStep, reportFirstMinute } from "./firstMinuteTelemetry"
 import { addItems, type PendingItem } from "./firstMinuteItems"
 
 /** D1a: the home is named for her; she renames it from the switcher. */
@@ -56,6 +56,7 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
   const fail = (message: string, createdHomeId = input.createdHomeId, addedKeys = input.addedKeys): CommitResult =>
     ({ kind: "failed", message, createdHomeId, addedKeys })
 
+  markSaveStep("lookup")
   const existing = await getPrimaryHome()
   if (existing.error) {
     console.error("[first minute] membership lookup failed before saving:", existing.error.message)
@@ -73,6 +74,7 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
 
   let homeId = existing.data?.home_id ?? null
   if (!homeId) {
+    markSaveStep("create_home")
     const created = await createHome({ name: FIRST_HOME_NAME, userId: input.userId })
     if (created.error || !created.data) {
       const msg = created.error?.message ?? ""
@@ -85,6 +87,7 @@ export async function commitFirstMinute(input: CommitInput): Promise<CommitResul
   }
 
   // Own or rent goes in only when she tapped it on step 2; nothing implies it.
+  markSaveStep("profile")
   const profile = await upsertHomeProfile(homeId, input.patch)
   if (profile.error) {
     console.warn(`[first minute] could not save the profile (home ${homeId}):`, profile.error.message)
@@ -103,6 +106,7 @@ const NOTE_KEY = "answer_note"
 async function withNote(r: CommitResult, createdHomeId: string | null, note: string | undefined, items: PendingItem[] = []): Promise<CommitResult> {
   if (r.kind !== "saved" || !note || r.addedKeys.includes(NOTE_KEY)) return r
   const itemId = items[0] ? r.createdItems?.[items[0].id] ?? null : null
+  markSaveStep("note")
   const saved = await createCareNote({ home_id: r.homeId, scope: itemId ? "item_unit" : "home", item_unit_id: itemId, room_id: null, content: note, source: "user" })
   if (!saved.error) return { ...r, addedKeys: [...r.addedKeys, NOTE_KEY] }
   console.warn(`[first minute] could not save the kept answer (home ${r.homeId}):`, saved.error.message)
@@ -153,6 +157,7 @@ async function addTasks(homeId: string, tasks: PendingTask[], already: string[])
       console.warn(`[first minute] no library entry for ${t.key}; skipped`)
       continue
     }
+    markSaveStep("tasks")
     const res = await addLibraryTask(homeId, null, entry, { firstDue: t.due })
     if (res.error) {
       console.warn(`[first minute] could not add ${t.key} (home ${homeId}):`, res.error.message)

@@ -21,6 +21,7 @@ import {
 } from "firebase/auth"
 import { auth } from "@/integrations/firebase"
 import { clearDraft } from "@/modules/home/services/firstMinuteDraft"
+import { reportAuthFailure } from "@/modules/home/services/firstMinuteTelemetry"
 import { isNativePlatform } from "@/lib/native"
 import { clearPersistedSwrCache } from "@/lib/swrPersist"
 import { parkDoneQueue, writeAllDonesNow } from "@/components/home/tasks/doneQueue"
@@ -87,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cred) trackSignUpIfNew(cred, "apple")
       })
       .catch((err) => {
+        reportAuthFailure("apple", toError(err), "sign-in")
         window.sessionStorage.setItem(APPLE_REDIRECT_ERROR_KEY, toError(err).message)
         window.dispatchEvent(new Event(APPLE_REDIRECT_ERROR_EVENT))
       })

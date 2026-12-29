@@ -13,7 +13,7 @@ import { entryByKey, kindOf, type CareEntry, type CareKind } from "../../../../s
 import { commonTasks, KIND_SUBTYPE, TICK_LIST, type Appliance, type HomeContext } from "../../../../shared/care/dayOne"
 import { firstDueDates } from "../../../../shared/care/firstList"
 import { getRooms } from "./homeService"
-import { reportFirstMinute } from "./firstMinuteTelemetry"
+import { markSaveStep, reportFirstMinute } from "./firstMinuteTelemetry"
 
 /** What was picked, in the order it was picked. `typed:` ids carry her own words. */
 export type DraftItems = {
@@ -110,11 +110,13 @@ export async function addItems(homeId: string, items: PendingItem[], already: { 
   const created = { ...already.created }
   const addedKeys = [...already.addedKeys]
   const failed: string[] = []
+  markSaveStep("items")
   const rooms = items.some((i) => !created[i.id]) ? await getRooms(homeId) : null
   // A room is a convenience: without the list the item is saved with none.
   if (rooms?.error) console.warn(`[first minute] could not read the rooms of home ${homeId}:`, rooms.error.message)
   for (const item of items) {
     if (!created[item.id]) {
+      markSaveStep("items")
       const made = await createThing(homeId, item, rooms?.data ?? [])
       if (made.error || !made.data) {
         const why = made.error?.message ?? "no item came back"
@@ -132,6 +134,7 @@ export async function addItems(homeId: string, items: PendingItem[], already: { 
       console.warn(`[first minute] no library entry for ${item.task.key}; skipped`)
       continue
     }
+    markSaveStep("tasks")
     const res = await addLibraryTask(homeId, created[item.id], entry, { firstDue: item.task.due })
     if (res.error) {
       console.warn(`[first minute] could not add ${item.task.key} (home ${homeId}):`, res.error.message)

@@ -32,6 +32,7 @@ import App from "./App.tsx"
 import { markNativePlatform } from "@/lib/native"
 import { markBoot } from "@/lib/bootTiming"
 import { registerDeepLinkListener } from "@/lib/nativePush"
+import { loadSentry } from "@/lib/sentry"
 import { installDuoPose } from "@/duo/duoPose"
 
 // Stays synchronous: stamps data-native/data-platform on <html> so CSS can apply
@@ -88,21 +89,8 @@ function bootTelemetry(): void {
     }
     return
   }
-  void import("@sentry/react").then((Sentry) => {
-    Sentry.init({
-      dsn,
-      environment: import.meta.env.MODE,
-      // Must equal the release the source maps were uploaded under (set in
-      // vite.config.ts from the git SHA). If these drift, the maps are in
-      // Sentry but never applied: traces stay minified and nothing reports an
-      // error, because as far as Sentry is concerned no maps exist for THIS
-      // release. Empty string means an untagged build — send undefined rather
-      // than "", which would be a release literally named empty.
-      release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
-      integrations: [Sentry.browserTracingIntegration()],
-      tracesSampleRate: 0.2,
-      enabled: import.meta.env.PROD,
-    })
+  loadSentry().catch((err: unknown) => {
+    console.warn("[telemetry] could not load Sentry:", err instanceof Error ? err.message : err)
   })
 }
 
