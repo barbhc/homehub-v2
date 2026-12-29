@@ -1403,7 +1403,6 @@ for (const setup of SETUPS) {
       /** Opens TASK_TITLE from the Tasks list on the left. */
       const openFromTasks = async (p: Page) => {
         await leftPage(p).getByText(TASK_TITLE).filter(visible).first().click()
-        await leftPage(p).getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
         await p.waitForURL(/\/tasks\/[^/?]+$/, { timeout: 15_000 })
         await expect(taskReady(p)).toBeVisible({ timeout: 20_000 })
       }
@@ -1572,6 +1571,7 @@ for (const setup of SETUPS) {
     // Owner, 2026-12-29: closed, Ask left a quarter of the screen empty under
     // the question box, a strip empty beside the answer, and two rows of chips.
     if (isCompact(setup)) test(`${setup.name}: an Ask conversation uses the page`, async ({ page }) => {
+      const box = async (l: Locator) => (await l.boundingBox())!
       await markNative(page)
       await presentAs(page, setup.insets)
       await PAGES.find((s) => s.name === "ask")!.open(page)

@@ -83,7 +83,10 @@ export const PAGES: Setup[] = [
     open: async (page) => {
       await gotoStable(page, "/maintenance")
       await page.getByText(TASK_TITLE).filter(visible).first().click()
-      await page.getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
+      // On the open Duo that tap already shows the task on the right.
+      if ((await page.locator("html").getAttribute("data-duo")) !== "open") {
+        await page.getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
+      }
       await page.waitForURL(/\/tasks\//, { timeout: 15_000 })
       await page.getByRole("button", { name: /Tune this task/ }).waitFor({ state: "visible", timeout: 20_000 })
     },
@@ -123,7 +126,8 @@ export const PAGES: Setup[] = [
       // The room filter loads on its own; judge the page with it in. (From lg:
       // the answered page shows a "Topic" chip instead of the room filter.)
       if ((page.viewportSize()?.width ?? 0) < 1024) {
-        await page.getByRole("button", { name: "Kitchen" }).filter(visible).first().waitFor({ timeout: 20_000 })
+        // The closed Duo keeps the rooms behind the header's scope button.
+        await page.getByRole("button", { name: /^Kitchen$|^Answer about: / }).filter(visible).first().waitFor({ timeout: 20_000 })
       } else {
         await page.getByText("Topic", { exact: true }).filter(visible).first().waitFor({ timeout: 20_000 })
       }
