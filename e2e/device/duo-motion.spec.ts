@@ -236,3 +236,59 @@ test.describe("Duo side column — the highlight", () => {
     expect(frames[firstLeft].glide, "the first frame on the new side has no transitions").toBe(false)
   })
 })
+
+/**
+ * Half open (docs/duo/iphone-duo-spec-r2r3.md 0c; owner, 2026-12-29: "with
+ * animation"): the halves slide to the fold's edges and back, and jump when
+ * Reduce Motion is on. The iPhone app sends the message; here the test does.
+ */
+test.describe("half open: the halves slide clear of the fold", () => {
+  test.use({ viewport: { width: 951, height: 669 } })
+
+  async function openAtTasks(page: Page) {
+    await page.addInitScript(() => {
+      const stamp = () => document.documentElement?.setAttribute("data-native", "true")
+      stamp()
+      new MutationObserver(stamp).observe(document, { childList: true })
+    })
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, right: 84, bottom: 34, left: 0 } })
+    await page.goto("/settings")
+    await expect(page.locator("html")).toHaveAttribute("data-duo", "open", { timeout: 15_000 })
+    await expect(page.locator('[data-duo-page="right"]')).toBeVisible({ timeout: 20_000 })
+  }
+  /** Where the right half starts on every frame after the message. */
+  const slideTo = (page: Page, detail: object) =>
+    page.evaluate(async (detail) => {
+      const el = document.querySelector('[data-duo-page="right"]')!
+      window.dispatchEvent(new CustomEvent("hh:fold", { detail }))
+      const xs: number[] = []
+      const t0 = performance.now()
+      while (performance.now() - t0 < 500) {
+        await new Promise(requestAnimationFrame)
+        xs.push(el.getBoundingClientRect().x)
+      }
+      return xs
+    }, detail)
+  const HALF = { half: true, left: 455.5, right: 495.5 }
+  const between = (xs: number[]) => xs.filter((x) => x > 434 && x < 494.5).length
+
+  test("slides out, and back when flat", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" })
+    await openAtTasks(page)
+    const out = await slideTo(page, HALF)
+    expect(between(out), out.join(" ")).toBeGreaterThan(2)
+    expect(out.at(-1)).toBeCloseTo(495.5, 0)
+    const back = await slideTo(page, { half: false, left: 0, right: 0 })
+    expect(between(back), back.join(" ")).toBeGreaterThan(2)
+    expect(back.at(-1)).toBeCloseTo(433, 0)
+  })
+
+  test("Reduce Motion: no frame in between", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await openAtTasks(page)
+    const out = await slideTo(page, HALF)
+    expect(between(out), out.join(" ")).toBe(0)
+    expect(out.at(-1)).toBeCloseTo(495.5, 0)
+  })
+})

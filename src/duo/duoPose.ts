@@ -16,6 +16,7 @@
  * React; `installDuoPose` wires it to the page.
  */
 
+import { installDuoFold } from "./duoFold"
 import { setPageMedia } from "./pageMedia"
 
 export type DuoPose = "compactR" | "compactL" | "open" | "upright"
@@ -221,6 +222,8 @@ export function installDuoPose(): () => void {
     },
   })
 
+  const removeFold = installDuoFold()
+
   const timers = new Set<ReturnType<typeof setTimeout>>()
   let frame = 0
   // Read now, again on the next frame, and again at 250 ms: the insets and the
@@ -257,6 +260,7 @@ export function installDuoPose(): () => void {
     for (const t of timers) clearTimeout(t)
     tracker.dispose()
     container.remove()
+    removeFold()
     root.removeAttribute("data-duo")
     setPageMedia(false)
     installedPose = null

@@ -30,12 +30,12 @@ describe("ChatThread — Reduce Motion", () => {
   it("scrolls smoothly by default", () => {
     reduceMotion(false)
     render(view([q1]))
-    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth" })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "smooth" })
   })
 
   it("jumps under Reduce Motion", () => {
     reduceMotion(true)
     render(view([q1]))
-    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "auto" })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" })
   })
 })

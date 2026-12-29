@@ -1474,27 +1474,57 @@ for (const setup of SETUPS) {
         await page.waitForURL(/\/tasks\//, { timeout: 10_000 })
         await expect(taskReady(page)).toBeVisible({ timeout: 20_000 })
         await expect(marked(page)).toHaveCount(1)
-        // Snooze is only in the opened row, so the same tap opens it too.
-        await expect(rows.first().getByRole("button", { name: "Snooze" })).toBeVisible()
-        await expect(rows.first().getByRole("button", { name: /^Open / }), "no arrow to a page already shown").toHaveCount(0)
+        // The row does not open in place: what it held is on the page beside it.
+        await expect(rows.first().getByTestId("task-actions"), "the row did not unfold").toHaveCount(0)
+        const bar = rightPage(page).getByTestId("task-action-bar")
+        await expect(bar.getByRole("button", { name: "Mark done" })).toBeVisible()
+        await expect(bar.getByRole("button", { name: "Snooze", exact: true })).toBeVisible()
         // Another row: one tap again.
         const first = page.url()
         await rows.nth(1).locator("[data-duo-row]").tap()
         await expect(page).not.toHaveURL(first)
         await expect(rows.nth(1).locator('[aria-current="true"]')).toHaveCount(1)
-        // Its page closed on the right, its row still open: a tap shows it again.
-        const second = page.url()
-        await page.goBack()
-        await expect(page).toHaveURL(first)
-        await rows.nth(1).locator("[data-duo-row]").tap()
-        await expect(page).toHaveURL(second)
-
         await gotoStable(page, "/inventory")
         const item = leftPage(page).locator("a[data-duo-row]").filter(visible).first()
         await expect(item).toBeVisible({ timeout: 20_000 })
         await item.tap()
         await page.waitForURL(/\/items\//, { timeout: 10_000 })
         await expect(rightPage(page).getByRole("heading").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+      })
+
+      // Owner, 2026-12-29: Snooze moved to the task's page, with its receipt.
+      test(`${setup.name}: Snooze beside Mark done takes the task off the list, and Undo brings it back`, async ({ page }) => {
+        await snapshotTaskInstances()
+        try {
+          await start(page, "/maintenance")
+          await openFromTasks(page)
+          const row = leftPage(page).getByTestId("phone-task-row").filter({ hasText: TASK_TITLE }).filter(visible)
+          await rightPage(page).getByTestId("task-action-bar").getByRole("button", { name: "Snooze", exact: true }).tap()
+          await expect(rightPage(page).getByText(/^Snoozed until /).filter(visible).first()).toBeVisible({ timeout: 15_000 })
+          await expect(row).toHaveCount(0, { timeout: 15_000 })
+          await page.getByRole("button", { name: "Undo", exact: true }).filter(visible).first().tap()
+          await expect(row).toHaveCount(1, { timeout: 15_000 })
+        } finally {
+          await restoreTaskInstances()
+        }
+      })
+
+      // Owner, 2026-12-29: "Can this adjustment only be made when somebody has
+      // the Duo half open? It then adjusts both sides to accommodate for the fold".
+      test(`${setup.name}: half open, both halves stop at the fold; flat again, they are equal`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await openFromTasks(page)
+        const say = (m: unknown) => page.evaluate((d) => window.dispatchEvent(new CustomEvent("hh:fold", { detail: d })), m)
+        const edges = async () => {
+          const l = await box(leftPage(page)), r = await box(rightPage(page)), bar = await box(rightPage(page).getByTestId("task-action-bar"))
+          return [l.x, l.x + l.width, r.x, r.x + r.width, bar.x].map(Math.round)
+        }
+        const flat = [0, 433, 433, 867, 433]
+        expect(await edges()).toEqual(flat)
+        await say({ half: true, left: 455.5, right: 495.5 })
+        await expect.poll(edges).toEqual([0, 456, 496, 867, 496])
+        await say({ half: false, left: 0, right: 0 })
+        expect(await edges()).toEqual(flat)
       })
 
       test(`${setup.name}: Tasks pair — Undo bar after Mark done; Cleaning view with a task open`, async ({ page }) => {

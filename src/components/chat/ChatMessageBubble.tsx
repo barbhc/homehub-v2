@@ -2,6 +2,7 @@ import { BookmarkIcon, GlobeIcon, RotateCcwIcon, ScanSearchIcon } from "lucide-r
 import { cn } from "@/lib/utils"
 import { ThinkingAnswer } from "./ThinkingAnswer"
 import { AnswerSources } from "./AnswerSources"
+import { GENERAL_NOTE, shownAnswer } from "./answerSources"
 import type { ChatMessage } from "@/modules/knowledge/services/chatService"
 import ReactMarkdown, { type Components } from "react-markdown"
 
@@ -29,6 +30,9 @@ const ANSWER_MARKDOWN: Components = {
  * app breaking rather than as "nothing matched". One calm line instead.
  */
 export const EMPTY_ANSWER = "I couldn't find anything in your manuals for that."
+
+/** What to do with an answer: one row of plain links, each a full 44pt tap. */
+const ACTION = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-semibold"
 
 function shouldOfferWebSearch(message: ChatMessage): boolean {
   if (message.role !== "assistant" || message.isStreaming || message.isError) return false
@@ -72,10 +76,17 @@ export function ChatMessageBubble({
   /** Whitespace is not an answer — a finished bubble of blanks is an empty one. */
   const hasText = !!message.content?.trim()
   const offerWeb = !isUser && !message.isStreaming && !message.isError && hasText && !!onWebSearch && shouldOfferWebSearch(message)
+  /** The answer without its own "not from your manuals" lines: said once, above it. */
+  const answer = shownAnswer(isUser ? "" : message.content ?? "")
+  /** Nothing in this home to read yet (design/day-one-home.md, release B): the
+   *  server's one source is its own general know-how. */
+  const noManualsYet = !isUser && !answer.general && !message.isStreaming && !!message.sources?.some((s) => s.source_type === "ai") && message.sources.every((s) => s.source_type === "ai" || s.source_type === "web")
   /** The item a save goes to: the one the answer was about, else the scope
    *  filter's item. The page falls back the same way. */
   const saveItemId =
     message.inferredItem?.item_unit_id ?? (activeFilterType === "item" ? activeFilterValue ?? null : null)
+
+  const canSave = !isUser && !message.isStreaming && !message.isError && hasText && !!onSaveFaq && precedingQuestion !== undefined
 
   // Sent, and not a word back yet.
   if (!isUser && message.isStreaming && !hasText) return <ThinkingAnswer web={message.fromWeb} />
@@ -97,6 +108,9 @@ export function ChatMessageBubble({
             message.isError && "text-destructive"
           )}
         >
+          {!isUser && answer.general && (
+            <p className="mb-1.5 text-[0.8125rem] font-medium" style={{ color: "var(--hh-sub)" }} data-testid="general-answer-note">{GENERAL_NOTE}</p>
+          )}
           {hasText ? (
             <div className={cn(
               "break-words",
@@ -104,7 +118,7 @@ export function ChatMessageBubble({
               !isUser && "prose prose-sm max-w-none prose-p:my-1 prose-headings:my-2 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-blockquote:border-l-2 prose-blockquote:pl-3 prose-blockquote:text-muted-foreground dark:prose-invert",
               !isUser && wide === "roomy" && "prose-base prose-p:my-2 prose-li:my-1"
             )}>
-              {isUser ? message.content : <ReactMarkdown components={ANSWER_MARKDOWN}>{message.content}</ReactMarkdown>}
+              {isUser ? message.content : <ReactMarkdown components={ANSWER_MARKDOWN}>{answer.text}</ReactMarkdown>}
               {message.isStreaming && (
                 <span className="inline-block w-2 h-4 ml-0.5 bg-current animate-pulse align-middle" />
               )}
@@ -132,46 +146,31 @@ export function ChatMessageBubble({
           </div>
         )}
         {!isUser && message.sources && <AnswerSources content={message.content} sources={message.sources} />}
-        {/* A general answer (the home had nothing Ask could read — design/
-            day-one-home.md, release B): say so in plain words, and how to get
+        {/* The home had nothing Ask could read: say so once, and how to get
             answers about their own equipment. */}
-        {!isUser && !message.isStreaming && message.sources && message.sources.length > 0 && message.sources.every((s) => s.source_type === "ai" || s.source_type === "web") && message.sources.some((s) => s.source_type === "ai") && (
-          <p className="mt-1.5 text-xs text-muted-foreground" data-testid="general-answer-note">
-            Not from a manual. Snap a label to get answers about your own equipment.
+        {noManualsYet && (
+          <p className="mt-1.5 text-[0.8125rem]" style={{ color: "var(--hh-sub)" }} data-testid="no-manuals-note">
+            General advice, not from a manual. Snap a label to get answers about your own equipment.
           </p>
         )}
-        {offerWeb && onWebSearch && (
-            <button
-              type="button"
-              onClick={() => onWebSearch(message.id)}
-              // Grows UP (into the answer above). "Save" sits right under it,
-              // 8px away (the column's gap-1 plus Save's mt-1); each takes 2px
-              // of that gap, so the two never meet whatever the spacing.
-              className="hit-44-up [--hit-out:2px] flex items-center gap-1.5 text-xs font-medium text-[var(--hh-web-ink)] border border-[var(--hh-web-line)] rounded-md px-2.5 py-1 hover:bg-[var(--hh-web-soft)] transition-colors mt-1"
-            >
-              <GlobeIcon className="size-3" aria-hidden />
-              Search the web for more
-            </button>
-          )}
-        {!isUser &&
-          !message.isStreaming &&
-          !message.isError &&
-          hasText &&
-          onSaveFaq &&
-          precedingQuestion !== undefined && (
-            <button
-              type="button"
-              onClick={() => onSaveFaq(precedingQuestion, message.content, saveItemId)}
-              // Grows DOWN into the 16px before the next message, and up only
-              // 2px into the gap to "Search the web" when that shows.
-              className="hit-44-down [--hit-out:2px] flex items-center gap-1.5 text-xs font-medium text-muted-foreground border border-border rounded-md px-2.5 py-1 hover:border-primary hover:text-primary hover:bg-primary/5 transition-colors mt-1"
-            >
-              <BookmarkIcon className="size-3" aria-hidden />
-              {/* Plain words over our noun (audit 2026-10-15): where it goes
-                  when we know; just "Save" when the dialog will ask. */}
-              {saveItemId ? "Save to this item" : "Save"}
-            </button>
-          )}
+        {(offerWeb || canSave) && (
+          <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+            {offerWeb && onWebSearch && (
+              <button type="button" onClick={() => onWebSearch(message.id)} className={ACTION} style={{ color: "var(--hh-teal)" }}>
+                <GlobeIcon className="size-4" aria-hidden />
+                Search the web
+              </button>
+            )}
+            {canSave && (
+              <button type="button" onClick={() => onSaveFaq(precedingQuestion, message.content, saveItemId)} className={ACTION} style={{ color: "var(--hh-teal)" }}>
+                <BookmarkIcon className="size-4" aria-hidden />
+                {/* Plain words over our noun (audit 2026-10-15): where it goes
+                    when we know; just "Save" when the dialog will ask. */}
+                {saveItemId ? "Save to this item" : "Save"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </>
   )

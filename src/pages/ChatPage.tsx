@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useDuoPose } from "@/duo/useDuoPose"
+import { useIsDesktop } from "@/hooks/useIsDesktop"
 import { ChevronDownIcon, ChevronLeftIcon, SparklesIcon, WrenchIcon, BookOpenIcon, PlusIcon, ClockIcon } from "lucide-react"
 import { FilterBar } from "@/components/chat/FilterBar"
 import { ChatThread } from "@/components/chat/ChatThread"
@@ -74,9 +75,10 @@ function AskForHome() {
   // conversation on the right (duo.css sizes them; r2r3 spec 2.4).
   const sides = duoPose === "open"
   const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
-  // Closed and in Split View the page is 382 wide beside the side column: the
-  // thread keeps one header row, and answers use the full width (owner, 2026-12-29).
-  const snug = sideColumn && !sides
+  // On a phone the thread keeps one header row, and answers use the full width
+  // (owner, 2026-12-29). Desktop has its own topic header and keeps the bubble.
+  const isDesktop = useIsDesktop()
+  const snug = !sides && !isDesktop
   const [scopeOpen, setScopeOpen] = useState(false)
   // Back to the page the assistant button was tapped on; a cold link to /chat
   // has no such page (React Router's idx is 0), so it goes Home.
@@ -558,7 +560,6 @@ function AskForHome() {
       {hasMessages ? (
         /* ── CONVERSATION LAYOUT ── */
         <>
-          {/* Compact filter strip (mobile — desktop uses the topic header below) */}
           {/* Mobile thread header: a way OUT. The thread replaced the Ask
               landing with no back control — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
@@ -589,25 +590,9 @@ function AskForHome() {
             )}
           </div>}
           {snug && scopeOpen && !filtersLoading && (
-            <div id="ask-scope" className="max-h-[60%] shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--hh-line)] px-4 pb-3 pt-1">
+            <div id="ask-scope" className="lg:hidden max-h-[60%] shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--hh-line)] px-4 pb-3 pt-1">
               <FilterBar
                 variant="rail"
-                rooms={rooms}
-                items={items}
-                selectedRoomIds={selectedRoomIds}
-                selectedItemId={selectedItemId}
-                onRoomToggle={handleRoomToggle}
-                onItemSelect={handleItemSelect}
-                itemsLoading={filtersLoading}
-                itemsError={filtersError}
-                onRetryItems={reloadFilters}
-              />
-            </div>
-          )}
-          {!filtersLoading && !sides && !snug && (
-            <div className="lg:hidden">
-              <FilterBar
-                variant="compact"
                 rooms={rooms}
                 items={items}
                 selectedRoomIds={selectedRoomIds}
@@ -658,23 +643,6 @@ function AskForHome() {
                 : "Part of this conversation didn't save to Recent. It stays here until you leave."}
             </InlineError>
           )}
-          {/* Suggestion chips above input (mobile — desktop uses the rail) */}
-          {/* pb-[7px] -mb-[7px]: room inside the scroller for the chips' 44pt
-              taps (hit-44) without moving anything. A scroller clips — and
-              scrolls — whatever sticks out of its padding box. */}
-          {/* Not on the closed Duo: the same starters are on Ask, one tap back. */}
-          {!sides && !snug && <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
-            {suggestions.map((s) => (
-              <button
-                key={s.question}
-                type="button"
-                onClick={() => handleSend(s.question)}
-                className="hit-44 shrink-0 text-xs text-primary bg-primary/8 border border-primary/20 rounded-full px-3 py-1.5 hover:bg-primary/14 transition-colors whitespace-nowrap"
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>}
           {/* Input */}
           <ChatInput onSend={handleSend} disabled={isStreaming} />
         </>
@@ -752,7 +720,7 @@ function AskForHome() {
                 type="button"
                 onClick={() => handleSend(c.q)}
                 disabled={isStreaming}
-                className="flex items-center gap-3 rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)] p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-[rgba(27,107,90,0.3)] disabled:opacity-60"
+                className={`flex items-center rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)] text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-[rgba(27,107,90,0.3)] disabled:opacity-60 ${sides ? "gap-2 p-2.5" : "gap-3 p-3.5"}`}
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--hh-teal-wash)" }}>
                   <c.icon className="size-[18px]" style={{ color: "var(--hh-teal)" }} />

@@ -68,7 +68,7 @@ function ExpandedDetail({
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, onRight = false, duoRow,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, opensBeside = false, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -81,8 +81,9 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
-  /** The task's page is already beside the list: no arrow to it. */
-  onRight?: boolean
+  /** Open iPhone Duo: a tap shows the task beside the list, so the row never
+   *  opens in place and draws no caret. */
+  opensBeside?: boolean
   /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
   duoRow?: ReturnType<typeof duoRowMark>
 }) {
@@ -188,7 +189,7 @@ function TaskRow({
             tap and a swipe behave exactly as before. */}
         <button
           type="button"
-          aria-expanded={expanded}
+          aria-expanded={opensBeside ? undefined : expanded}
           onClick={activate}
           {...duoRow}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
@@ -199,12 +200,12 @@ function TaskRow({
             {itemMeta(t, groupLabel) && <span className="mt-0.5 block text-[0.8125rem] leading-[1.125rem]" style={{ color: SUB }}>{itemMeta(t, groupLabel)}</span>}
           </span>
           {/* Closed: the caret says the row opens here. */}
-          {!expanded && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
+          {!expanded && !opensBeside && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
         </button>
 
         {/* Open: the arrow opens the task's page (owner, 2026-11-21: the
             arrow instead of a link). */}
-        {expanded && !onRight && (
+        {expanded && (
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
@@ -396,16 +397,10 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
 
   const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
-  // Open iPhone Duo: the tap that opens a row also shows the task on the right.
-  // Its page took a second tap, on the row's arrow (owner, 2026-12-29). The row
-  // still opens in place: Snooze is only there. A row whose task is already on
-  // the right just opens and closes; one that is not is shown, never closed.
+  // Open iPhone Duo: a tap shows the task on the right and marks its row (owner,
+  // 2026-12-29: "I have to click on the task twice"). The row does not open in
+  // place there: Mark done and Snooze are on the page beside it.
   const besideList = useDuoPose() === "open"
-  const tapRow = (id: string) => {
-    if (!besideList || (duoOpen?.kind === "task" && duoOpen.id === id)) { toggle(id); return }
-    if (openId !== id) toggle(id)
-    navigate(`/tasks/${id}`)
-  }
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
     <TaskRow
@@ -413,13 +408,13 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
       homeId={homeId}
       t={t}
       groupLabel={groupLabel}
-      expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
+      expanded={!besideList && openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
       error={failedId === t.taskInstanceId ? actionError : null}
-      onToggle={() => tapRow(t.taskInstanceId)}
+      onToggle={() => { if (besideList) openGuide(t); else toggle(t.taskInstanceId) }}
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
-      onRight={besideList && duoOpen?.kind === "task" && duoOpen.id === t.taskInstanceId}
+      opensBeside={besideList}
       duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )

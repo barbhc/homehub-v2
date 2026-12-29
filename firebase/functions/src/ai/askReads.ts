@@ -114,7 +114,7 @@ export function planChunkReads(
 }
 
 /** One chunk candidate, as the ranking sees it. */
-export type ChunkCandidate = { id: string; title: string | null; content: string; displayName: string; strong: string; body: string }
+export type ChunkCandidate = { id: string; title: string | null; content: string; displayName: string; itemUnitId: string; page: number | null; strong: string; body: string }
 
 /**
  * Chunk candidates from the in-scope manuals, read per planChunkReads, in
@@ -151,7 +151,9 @@ export async function readChunkCandidates(
         const strong = [displayName, title ?? "", sectionCategory, ...tags, ...scenarios, ...appliesTo]
           .join(" ")
           .toLowerCase()
-        return { id: c.id, title, content, displayName, strong, body: content.toLowerCase() }
+        const pages = c.get("sourcePages") as unknown
+        const page = Array.isArray(pages) ? pages.find((p): p is number => Number.isInteger(p) && p > 0) ?? null : null
+        return { id: c.id, title, content, displayName, itemUnitId: m.itemUnitId, page, strong, body: content.toLowerCase() }
       })
     })
   )

@@ -91,7 +91,9 @@ export function ChatThread({
     // An explicit "smooth" overrides the CSS that turns smooth scrolling into a
     // jump under Reduce Motion, so the preference is read here, at the moment
     // of the scroll.
-    if (followingRef.current) bottomRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth" })
+    // "nearest": move the thread only. The default also scrolled the page under
+    // it, which took the header row (Back, and what Ask answers about) away.
+    if (followingRef.current) bottomRef.current?.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" })
   }, [messages])
 
   // The keyboard opened or closed: the thread just changed height under the
