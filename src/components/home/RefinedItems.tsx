@@ -19,6 +19,7 @@ import { segmentPanelId, segmentPanelProps } from "@/components/ui/segmentIds"
 import { ITEMS_VIEWS, useItemsView } from "@/hooks/usePageView"
 import { QuietLink } from "@/components/layout/QuietLink"
 import { ROOMS_PATH } from "@/lib/settingsPaths"
+import { ItemRowPhoto } from "./ItemRowPhoto"
 import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", BG = "var(--hh-bg)"
@@ -55,9 +56,11 @@ function ItemThumb({ item, size }: { item: ItemUnit; size: number }) {
   return (
     <div
       style={{ width: size, height: size, background: "var(--hh-tile)", color: "var(--hh-tile-ink)" }}
-      className="flex shrink-0 items-center justify-center rounded-xl"
+      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl"
     >
-      <Icon style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={1.8} />
+      <ItemRowPhoto item={item}>
+        <Icon style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={1.8} />
+      </ItemRowPhoto>
     </div>
   )
 }

@@ -68,7 +68,7 @@ const EXTRA_STATES = [
 
 /** The open phone's paired screens, judged in the `open` setup only
  *  (docs/duo/iphone-duo-spec-r2r3.md 2.9). */
-const OPEN_STATES = ["home → task", "items: search then open", "tasks: cleaning view + task"]
+const OPEN_STATES = ["home → task", "items: search then open", "tasks: cleaning view + task", "settings → members", "ask: thinking"]
 
 describe("Duo fence — the gate's state list", () => {
   const gate = existsSync(GATE) ? read(GATE) : ""

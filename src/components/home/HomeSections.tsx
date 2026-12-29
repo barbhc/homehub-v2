@@ -182,7 +182,7 @@ function NextUpCard({ row, homeId, completing, error, onComplete, onSnooze }: {
   const place = prepPlace(detail)
   const meta = itemMinutesLine(row.itemName ?? "Whole home", detail?.estimatedMinutes)
   return (
-    <div className={`${CARD} flex flex-col gap-3 p-4`} style={{ background: SURFACE, borderColor: LINE }} data-testid="next-up-card">
+    <div className={`${CARD} flex flex-col gap-3 p-4`} style={{ background: SURFACE, borderColor: LINE }} data-testid="next-up-card" data-duo-rowbox="">
       <Link to={`/tasks/${row.id}`} aria-label={`Open ${row.title}`} {...duoRowMark(duoOpen, "task", row.id)} className="flex items-start gap-3">
         <span className="min-w-0 flex-1">
           <TaskStatusLine tier={row.tier} when={when} tone={tone} />

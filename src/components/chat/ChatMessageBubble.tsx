@@ -1,5 +1,6 @@
 import { BookmarkIcon, BookOpenIcon, BrainIcon, GlobeIcon, RotateCcwIcon, ScanSearchIcon, StickyNoteIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { ThinkingAnswer } from "./ThinkingAnswer"
 import type { ChatMessage, ChatSource } from "@/modules/knowledge/services/chatService"
 import ReactMarkdown, { type Components } from "react-markdown"
 
@@ -91,6 +92,8 @@ type ChatMessageBubbleProps = {
   onRetry?: (messageId: string) => void
   activeFilterType?: "all" | "item" | "room" | "category"
   activeFilterValue?: string
+  /** No bubble, the full width, a size up (the open iPhone Duo's right side). */
+  wide?: boolean
 }
 
 export function ChatMessageBubble({
@@ -101,6 +104,7 @@ export function ChatMessageBubble({
   onRetry,
   activeFilterType,
   activeFilterValue,
+  wide = false,
 }: ChatMessageBubbleProps) {
   const isUser = message.role === "user"
   /** Whitespace is not an answer — a finished bubble of blanks is an empty one. */
@@ -111,12 +115,15 @@ export function ChatMessageBubble({
   const saveItemId =
     message.inferredItem?.item_unit_id ?? (activeFilterType === "item" ? activeFilterValue ?? null : null)
 
+  // Sent, and not a word back yet.
+  if (!isUser && message.isStreaming && !hasText) return <ThinkingAnswer web={message.fromWeb} />
+
   return (
     <>
       <div
         className={cn(
           "flex flex-col gap-1",
-          isUser ? "items-end ml-auto max-w-[80%]" : "items-start max-w-[85%]"
+          isUser ? "items-end ml-auto max-w-[80%]" : wide ? "items-start w-full px-1" : "items-start max-w-[85%]"
         )}
       >
         <div
@@ -124,22 +131,22 @@ export function ChatMessageBubble({
             "rounded-2xl px-4 py-2.5",
             isUser
               ? "bg-foreground text-background rounded-2xl rounded-br-sm px-4 py-2.5"
-              : "bg-card border border-border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm",
+              : wide ? "w-full rounded-none p-0" : "bg-card border border-border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm",
             message.isError && "text-destructive"
           )}
         >
-          {hasText || (message.isStreaming && message.content) ? (
+          {hasText ? (
             <div className={cn(
-              "text-sm break-words",
-              !isUser && "prose prose-sm max-w-none prose-p:my-1 prose-headings:my-2 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-blockquote:border-l-2 prose-blockquote:pl-3 prose-blockquote:text-muted-foreground dark:prose-invert"
+              "break-words",
+              wide && !isUser ? "text-base" : "text-sm",
+              !isUser && "prose prose-sm max-w-none prose-p:my-1 prose-headings:my-2 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-blockquote:border-l-2 prose-blockquote:pl-3 prose-blockquote:text-muted-foreground dark:prose-invert",
+              !isUser && wide && "prose-base prose-p:my-2 prose-li:my-1"
             )}>
               {isUser ? message.content : <ReactMarkdown components={ANSWER_MARKDOWN}>{message.content}</ReactMarkdown>}
               {message.isStreaming && (
                 <span className="inline-block w-2 h-4 ml-0.5 bg-current animate-pulse align-middle" />
               )}
             </div>
-          ) : message.isStreaming ? (
-            <span className="inline-block w-2 h-4 bg-current animate-pulse" />
           ) : !isUser && !message.isError ? (
             <p className="text-sm text-muted-foreground">{EMPTY_ANSWER}</p>
           ) : null}

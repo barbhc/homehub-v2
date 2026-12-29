@@ -40,9 +40,11 @@ https://claude.ai/code/artifact/9da89320-5023-48d8-838d-4e357ba3fd3b
   `/inventory/add` is now a sibling route with its full path instead of a
   child of a `/inventory` parent, so `/inventory` itself can sit in the open
   Duo's pair layout. Same path, same `AddItem` → `SmartAddItem`, same query
-  (`?lane=`), same screens. On the open Duo it is a single page on the left
-  with the right page blank (owner ruling, spec 2.6); every other device is
-  unchanged. No rule in this file is superseded.
+  (`?lane=`), same screens. Every other device is unchanged. No rule in this
+  file is superseded. **Since 2026-12-28** the open Duo shows Add item on the
+  right with the Items list beside it (owner: no page leaves the right side
+  blank; spec section 0b). **Supersedes** "a single page on the left with the
+  right page blank".
 - **An unfinished session resumes into the wizard only if the wizard still has
   that screen.** The prompt ("Pick up where you left off") appears for any
   saved session of this home, and Continue goes to one of two places, decided
@@ -510,8 +512,16 @@ desktop (`DesktopItemDetail`) is unchanged.
   in Upkeep's place (HH-159's "one door" holds).
 - **The photo:** with none, no camera tile beside the name (Sonia: "I almost
   don't recognize seeing the camera button"); the checklist row is the door. A
-  photo that exists stays beside the name, as HH-136 drew it. **Supersedes**
+  photo that exists stays beside the name. **Supersedes**
   HH-136's empty 44px camera tile on the phone.
+- **The photo's size and its tap (owner, 2026-12-28:** the photo is "super
+  tiny … something that a user has to squint at"**):** 88px to the right of the
+  name on a phone, 128px to its left on the open Duo. A tap opens it larger;
+  **Replace photo** is a button inside that view, on the phone and the desktop
+  tile, so a tap on the photo never goes straight to choosing another. The
+  Items lists show the photo where the icon was; no photo keeps the icon.
+  **Supersedes** HH-136's 44px thumb whose tap replaced the photo. The desktop
+  tile keeps its own corner controls.
 - **When you need it:** **Ask about your {kind}** (Ask about this item when the
   kind is unknown) opens `/chat?item=`; under it, `askHint` only once a manual
   is on the page (reading, waiting for review, or read), never the no-manual

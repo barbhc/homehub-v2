@@ -354,7 +354,10 @@ describe("Settings is a menu, and what left it has one address (design/settings-
   const app = sources.find((s) => s.path === "src/App.tsx")!.text
 
   it("App routes the menu and its pages, Rooms under Items and own tasks under Tasks", () => {
-    expect(app).toContain('<Route path="/settings" element={<Settings />} />')
+    // The menu itself is the pair layout's list, like Home, Tasks and Items
+    // (iPhone Duo, owner 2026-12-28); the open Duo shows Your home beside it.
+    expect(app).toMatch(/<Route path="\/settings" element=\{<DuoOpenOnly><YourHome \/><\/DuoOpenOnly>\} \/>/)
+    expect(app).toMatch(/settings: SettingsList/)
     expect(app).toContain('<Route path="/settings/:pane" element={<Settings />} />')
     expect(app).toContain('<Route path="/maintenance/custom" element={<OwnTasksPage />} />')
     // `rooms` is named before `:id`, or /inventory/rooms would open as an item.

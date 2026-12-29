@@ -50,6 +50,8 @@ type Hazard = Box & {
    *  counts — its box is the same at two scroll positions of the document, or
    *  the document cannot scroll. Scrolling content may pass through (U5). */
   stayPutOnly?: boolean
+  /** Only where AppLayout's frame draws two halves (r2r3 spec section 0b). */
+  framedOnly?: boolean
   /** Upright's camera block: the top inset is painted over (duo.css), so
    *  only a control drawn ON TOP in the overlap is in the hazard; the part of
    *  a scrolled control behind the band is neither seen nor tappable. */
@@ -67,10 +69,8 @@ type DuoSetup = {
   /** Named ceiling for controls skipped (behind a modal layer, never on screen). */
   skipCeiling: number
   /** Open (r2r3 spec section 1): the zones a fixed, sticky or portalled
-   *  surface may lie in (O8), and the inner camera keep-out where nothing
-   *  with text or an icon may be drawn (O3). */
-  zones?: { left: Box; right: Box; header: Box; strip: Box }
-  keepOut?: Box
+   *  surface may lie in (O8). */
+  zones?: { left: Box; right: Box; strip: Box }
   /** Upright: the fold guard band (U5's count) and the lower half (U4). */
   band?: Box
   lowerTop?: number
@@ -120,14 +120,15 @@ const SETUPS: DuoSetup[] = [
   },
   {
     // The open phone (docs/duo/iphone-duo-spec-r2r3.md section 1 and 2.9):
-    // two pages either side of the fold, the camera block and its strip at
-    // the right, the inner camera over the right page's top.
+    // two equal halves with a thin line between them (owner, 2026-12-28), the
+    // camera block and its strip at the right. The inner camera is hidden
+    // until it is in use (Apple HIG), so its row is not kept empty, and
+    // content may cross the fold; no control may straddle the line.
     name: "open", width: 951, height: 669, insets: { top: 0, right: 84, bottom: 34, left: 0 }, pose: "open",
     hazards: [
       { name: "camera block", x: 867, y: 0, w: 84, h: 124 },
       { name: "strip below the camera", x: 867, y: 124, w: 84, h: 545, columnMayUse: true },
-      { name: "inner camera", x: 677.3, y: 21, w: 58, h: 37 },
-      { name: "page gutter", x: 443.5, y: 0, w: 64, h: 669 },
+      { name: "line between the halves", x: 429, y: 0, w: 8, h: 669, framedOnly: true },
     ],
     column: { x: 867, w: 84 },
     // Measured on R3-9 (was 41 on R3-4): the pair layout keeps the list mounted on the left page, so
@@ -137,14 +138,13 @@ const SETUPS: DuoSetup[] = [
     // too sits behind the edit and feedback sheets.
     // +2 (2026-12-09): the Tasks list's search magnifier (on the left page) sits
     // behind the same two sheets.
-    skipCeiling: 136,
+    // 128 (2026-12-28, equal halves): re-measured with the settings and Ask-thinking states added.
+    skipCeiling: 128,
     zones: {
-      left: { x: 0, y: 58, w: 443.5, h: 611 },
-      right: { x: 507.5, y: 58, w: 359.5, h: 611 },
-      header: { x: 0, y: 0, w: 867, h: 58 },
+      left: { x: 0, y: 0, w: 433, h: 669 },
+      right: { x: 433, y: 0, w: 434, h: 669 },
       strip: { x: 867, y: 124, w: 84, h: 545 },
     },
-    keepOut: { x: 665.3, y: 0, w: 82, h: 58 },
   },
   {
     // Propped upright: one full page, the camera block at the top right, the
@@ -488,6 +488,28 @@ const OPEN_STATES: GateState[] = [
     },
     mustShow: (p) => p.getByRole("button", { name: /Tune this task/ }).filter(visible).first(),
   },
+  // Owner, 2026-12-28: Settings opens each page beside its menu, and Ask is two sides.
+  {
+    name: "settings → members",
+    open: async (p) => {
+      await page("settings").open(p)
+      await p.getByTestId("settings-row-members").filter(visible).first().click()
+      await p.waitForURL(/\/settings\/members/, { timeout: 15_000 })
+    },
+    mustShow: (p) => p.locator('[data-duo-page="right"]').getByRole("button", { name: /Invite/ }).filter(visible).first(),
+  },
+  {
+    name: "ask: thinking",
+    open: async (p) => {
+      await p.context().route("**/chatQuery", (r) => (r.request().method() === "POST" ? new Promise<void>(() => {}) : r.continue()))
+      await gotoStable(p, "/chat")
+      const box = p.getByRole("textbox", { name: "Message" }).filter(visible).first()
+      await box.fill("How often do I change the filter?")
+      await box.press("Enter")
+    },
+    mustShow: (p) => p.getByTestId("ask-thinking").filter(visible),
+    cleanup: async (p) => { await p.context().unroute("**/chatQuery") },
+  },
 ]
 
 /** Every state, in order. duoFence.test.ts holds this list's names. */
@@ -503,8 +525,6 @@ type Audit = {
   fixedOverlaps: string[]
   scrollWidth: number
   clientWidth: number
-  /** Open, O3: text or an icon drawn in the inner camera keep-out. */
-  inKeepOut: string[]
   /** Open, O8: fixed / sticky surfaces not wholly inside one zone. */
   outsideZones: string[]
   /** Upright, U4: sheets, dialogs and the dock not wholly in the lower half. */
@@ -515,7 +535,12 @@ type Audit = {
 
 async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
   return page.evaluate(
-    async ({ hazards, column, zones, keepOut, band, lowerTop }) => {
+    async ({ hazards: allHazards, column, zones: halves, band, lowerTop }) => {
+      // A route with no frame (sign-in, first run, 404) is one page across both
+      // halves (spec section 0b): it has no line and no zones to keep to.
+      const framed = !!document.querySelector("[data-duo-main]")
+      const hazards = allHazards.filter((h) => framed || !h.framedOnly)
+      const zones = framed ? halves : null
       const SEL =
         'a[href], button, [role=button], [role=tab], [role=link], [role=option], [role=menuitem], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
       const MODAL =
@@ -597,7 +622,6 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
       // Stay-put hazards (U3): a candidate is confirmed after the walk.
       const candidates = new Map<Element, { hazards: Set<string>; box: number[]; docY: number }>()
       const fixedOverlaps = new Set<string>()
-      const inKeepOut = new Set<string>()
       const outsideZones = new Set<string>()
       const notLower = new Set<string>()
       const doc = document.scrollingElement ?? document.documentElement
@@ -605,23 +629,6 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         a[0] < b.x + b.w - EPS && a[2] > b.x + EPS && a[1] < b.y + b.h - EPS && a[3] > b.y + EPS
       const inside = (r: DOMRect, b: { x: number; y: number; w: number; h: number }) =>
         r.left >= b.x - 0.5 && r.top >= b.y - 0.5 && r.right <= b.x + b.w + 0.5 && r.bottom <= b.y + b.h + 0.5
-      /** The part of `rect` the overflow clips of `el`'s ancestors leave drawn. */
-      const clipTo = (el: Element, r: { left: number; top: number; right: number; bottom: number }) => {
-        let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom
-        let fixed = getComputedStyle(el).position === "fixed"
-        for (let a = el.parentElement; a && a !== document.documentElement && !fixed; a = a.parentElement) {
-          const s = getComputedStyle(a)
-          if (s.overflowX !== "visible" || s.overflowY !== "visible") {
-            const ar = a.getBoundingClientRect()
-            if (s.overflowX !== "visible") { x1 = Math.max(x1, ar.left + a.clientLeft); x2 = Math.min(x2, ar.left + a.clientLeft + a.clientWidth, ar.right) }
-            if (s.overflowY !== "visible") { y1 = Math.max(y1, ar.top + a.clientTop); y2 = Math.min(y2, ar.top + a.clientTop + a.clientHeight, ar.bottom) }
-          }
-          if (s.position === "fixed") fixed = true
-        }
-        x1 = Math.max(x1, 0); y1 = Math.max(y1, 0); x2 = Math.min(x2, W); y2 = Math.min(y2, H)
-        return x2 - x1 < 1 || y2 - y1 < 1 ? null : [x1, y1, x2, y2]
-      }
-
       const coverH = hazards.find((h) => h.coverOk)?.h ?? 0
       const judgeOne = (el: Element) => {
         if (hidden(el)) return
@@ -670,26 +677,6 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         for (const el of controls()) judgeOne(el)
         for (const el of Array.from(document.body.querySelectorAll("*"))) {
           const cs = getComputedStyle(el)
-          // O3: nothing with text or an icon is drawn in the keep-out (the
-          // inner camera is a hole in the screen).
-          if (keepOut && !hidden(el)) {
-            let r: { left: number; top: number; right: number; bottom: number } | null = null
-            if (el.tagName.toLowerCase() === "svg") r = el.getBoundingClientRect()
-            else {
-              for (const n of Array.from(el.childNodes)) {
-                if (n.nodeType !== Node.TEXT_NODE || !n.textContent?.trim()) continue
-                const range = document.createRange()
-                range.selectNodeContents(n)
-                const t = range.getBoundingClientRect()
-                r = r ? { left: Math.min(r.left, t.left), top: Math.min(r.top, t.top), right: Math.max(r.right, t.right), bottom: Math.max(r.bottom, t.bottom) } : t
-              }
-            }
-            const c = r && clipTo(el, r)
-            if (c && overlaps(c, keepOut)) {
-              const top = document.elementFromPoint((Math.max(c[0], keepOut.x) + Math.min(c[2], keepOut.x + keepOut.w)) / 2, (Math.max(c[1], keepOut.y) + Math.min(c[3], keepOut.y + keepOut.h)) / 2)
-              if (top && (top === el || el.contains(top) || top.contains(el))) inKeepOut.add(`${describe(el)} [${c.map(Math.round).join(", ")}]`)
-            }
-          }
           if (cs.position !== "fixed" && cs.position !== "sticky") continue
           if (el.closest("[data-duo-column]") || hidden(el) || scrimOf(el) === el) continue
           if (el.matches(".driver-overlay") || el.closest('[data-slot$="-overlay"]')) continue
@@ -701,8 +688,8 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
           if (column && cs.position === "fixed" && r.left < column.x + column.w - EPS && r.right > column.x + EPS && r.bottom > EPS && r.top < H - EPS) {
             fixedOverlaps.add(`${describe(el)} ${rectStr(r)}`)
           }
-          // O8: every fixed or sticky surface lies wholly inside one page,
-          // the header or the column strip. The frame itself (the open
+          // O8: every fixed or sticky surface lies wholly inside one half
+          // or the column strip. The frame itself (the open
           // phone's fixed AppLayout root, which holds them all) is the one
           // container that may span them.
           // The manual review (mock ad54504b) is that kind of container too:
@@ -845,13 +832,12 @@ async function audit(page: Page, setup: DuoSetup): Promise<Audit> {
         fixedOverlaps: [...fixedOverlaps],
         scrollWidth: doc.scrollWidth,
         clientWidth: doc.clientWidth,
-        inKeepOut: [...inKeepOut],
         outsideZones: [...outsideZones],
         notLower: [...notLower],
         rest,
       }
     },
-    { hazards: setup.hazards, column: setup.column ?? null, zones: setup.zones ?? null, keepOut: setup.keepOut ?? null, band: setup.band ?? null, lowerTop: setup.lowerTop },
+    { hazards: setup.hazards, column: setup.column ?? null, zones: setup.zones ?? null, band: setup.band ?? null, lowerTop: setup.lowerTop },
   )
 }
 
@@ -937,7 +923,7 @@ async function judgeState(
   await expect(ready, `INVALID run: ${key} left the screen while it was judged`).toBeVisible({ timeout: 1000 })
   expect(errors, `INVALID run: ${key} threw`).toEqual([])
   if (a.controls === 0) throw new Error(`INVALID run: ${key} has no visible tappable control`)
-  const other = a.inKeepOut.length + a.outsideZones.length + a.notLower.length
+  const other = a.outsideZones.length + a.notLower.length
   if (opts.record !== false) record(key, { setup: setup.name, hits: a.hits.length, skipped: a.skipped.length, other, rest: a.rest })
   console.log(
     `[duo:${key}] controls ${a.controls}, hit ${a.hits.length}, obscured ${a.obscured.length}, skipped ${a.skipped.length}, fixed-over-column ${a.fixedOverlaps.length}` +
@@ -946,7 +932,6 @@ async function judgeState(
       (a.skipped.length ? `\n  skipped: ${a.skipped.join(" · ")}` : "") +
       (a.fixedOverlaps.length ? `\n  fixed layers over the column: ${a.fixedOverlaps.join(" · ")}` : "") +
       (setup.band ? `\n  UPRIGHT REST ${a.rest} controls in the band at page open` : "") +
-      (a.inKeepOut.length ? `\n  in the inner camera keep-out (O3): ${a.inKeepOut.join(" · ")}` : "") +
       (a.outsideZones.length ? `\n  outside every zone (O8): ${a.outsideZones.join(" · ")}` : "") +
       (a.notLower.length ? `\n  not in the lower half (U4): ${a.notLower.join(" · ")}` : ""),
   )
@@ -967,7 +952,6 @@ async function judgeState(
   expect.soft(a.fixedOverlaps, `${key}: fixed layers over the column's strip (R4, 2.3 rule 2)`).toEqual([])
   expect.soft(a.obscured, `${key}: controls obscured by something that is not a modal layer`).toEqual([])
   expect.soft(a.scrollWidth, `${key}: the page is wider than its window (R7)`).toBeLessThanOrEqual(a.clientWidth)
-  expect.soft(a.inKeepOut, `${key}: text or an icon under the inner camera (O3)`).toEqual([])
   expect.soft(a.outsideZones, `${key}: a fixed or sticky surface spans the zones (O8)`).toEqual([])
   expect.soft(a.notLower, `${key}: a sheet, dialog or the dock reaches above the lower half (U4)`).toEqual([])
 }
@@ -1121,7 +1105,7 @@ for (const setup of SETUPS) {
       const zones = setup.zones!
       await markNative(page)
       await presentAs(page, setup.insets)
-      for (const [path, ready] of [["/home", PAGE_READY.home], ["/inventory", PAGE_READY.items], ["/items/furnace", PAGE_READY["item page"]], ["/chat", (p: Page) => p.getByRole("textbox", { name: "Message" }).filter(visible).first()]] as const) {
+      for (const [path, ready] of [["/home", PAGE_READY.home], ["/inventory", PAGE_READY.items], ["/items/furnace", PAGE_READY["item page"]], ["/settings", PAGE_READY.settings], ["/settings/members", PAGE_READY.members], ["/inventory/rooms", PAGE_READY.rooms], ["/inventory/add", (p: Page) => p.getByRole("heading", { name: "What are you adding?" }).filter(visible).first()], ["/chat", (p: Page) => p.getByRole("textbox", { name: "Message" }).filter(visible).first()]] as const) {
         await gotoStable(page, path)
         await expect(ready(page)).toBeVisible({ timeout: 20_000 })
         await expectPose(page, setup.pose, `${setup.name} O4 ${path}`)
@@ -1132,11 +1116,9 @@ for (const setup of SETUPS) {
             return { x: r.left, y: r.top, w: r.width, h: r.height }
           }
           const shown = (el: Element | null) => !!el && getComputedStyle(el).display !== "contents" ? el : null
-          const main = document.querySelector("[data-duo-main]")
-          // The left page: the pair layout's left box, or <main> itself on a
-          // screen with no pair (spec 2.4).
-          const left = shown(document.querySelector('[data-duo-page="left"]')) ?? main
-          const right = shown(document.querySelector('[data-duo-page="right"]'))
+          // The pair layout's two boxes, or the two sides Ask draws itself (spec 2.4).
+          const left = shown(document.querySelector('[data-duo-page="left"]')) ?? document.querySelector("[data-duo-sides] > aside")
+          const right = shown(document.querySelector('[data-duo-page="right"]')) ?? document.querySelector("[data-duo-sides] > aside + div")
           const de = document.documentElement
           return {
             left: box(left),
@@ -1149,12 +1131,12 @@ for (const setup of SETUPS) {
         const near = (a: { x: number; y: number; w: number; h: number } | null, b: Box) =>
           !!a && Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5 && Math.abs(a.w - b.w) <= 0.5 && Math.abs(a.h - b.h) <= 0.5
         expect.soft(near(m.left, zones.left), `${path}: the left page's box is ${JSON.stringify(zones.left)} (got ${JSON.stringify(m.left)})`).toBe(true)
-        if (m.right) expect.soft(near(m.right, zones.right), `${path}: the right page's box is ${JSON.stringify(zones.right)} (got ${JSON.stringify(m.right)})`).toBe(true)
+        expect.soft(near(m.right, zones.right), `${path}: the right page's box is ${JSON.stringify(zones.right)} (got ${JSON.stringify(m.right)})`).toBe(true)
         expect.soft(m.docScrolls, `${path}: the document itself does not scroll`).toBe(false)
         expect.soft(m.leftSideways, `${path}: the left page does not scroll sideways`).toBe(false)
-        if (m.right) expect.soft(m.rightSideways, `${path}: the right page does not scroll sideways`).toBe(false)
+        expect.soft(m.rightSideways, `${path}: the right page does not scroll sideways`).toBe(false)
         // Scrolling one page never moves the other.
-        if (m.right) {
+        if (path !== "/chat") {
           const moved = await page.evaluate(() => {
             const left = document.querySelector('[data-duo-page="left"]') as HTMLElement
             const right = document.querySelector('[data-duo-page="right"]') as HTMLElement
@@ -1264,6 +1246,55 @@ for (const setup of SETUPS) {
         await expectPose(p, setup.pose, `${setup.name} ${path}`)
       }
       const itemReady = (p: Page) => rightPage(p).getByRole("button", { name: /^Rename Carrier Infinity Furnace/ }).filter(visible).first()
+
+      // Barb's five reports from her own open Duo (2026-12-28) and the mock she
+      // approved, 6GFJZF5f9KmQJqjkxNSdxV, with equal halves (spec section 0b).
+      test(`${setup.name}: Settings opens beside its menu, and no page leaves the right blank`, async ({ page }) => {
+        await start(page, "/settings")
+        // Your home on arrival, its row marked, no way back to the menu that is right there.
+        await expect(rightPage(page).getByRole("heading", { name: "Your home" })).toBeVisible({ timeout: 20_000 })
+        await expect(marked(page)).toHaveCount(1)
+        await expect(marked(page)).toHaveAttribute("data-testid", "settings-row-your-home")
+        await expect(rightPage(page).getByRole("button", { name: "Settings", exact: true }).or(rightPage(page).getByRole("link", { name: "Settings", exact: true }))).toHaveCount(0)
+        await leftPage(page).getByTestId("settings-row-members").click()
+        await expect(rightPage(page).getByRole("heading", { name: "Members" })).toBeVisible({ timeout: 20_000 })
+        await expect(marked(page)).toHaveAttribute("data-testid", "settings-row-members")
+        await expect(leftPage(page).getByTestId("settings-row-your-home")).toBeVisible()
+        await expect(lit(page)).toHaveAccessibleName("Settings")
+        for (const [path, tab] of [["/providers", "Settings"], ["/your-home", "Settings"], ["/inventory/rooms", "Items"], ["/inventory/notes", "Items"], ["/inventory/add", "Items"], ["/maintenance/custom", "Tasks"], ["/clean/dishwasher", "Tasks"]]) {
+          await gotoStable(page, path)
+          await expect(rightPage(page).getByRole("heading").filter(visible).first(), `${path}: its page is on the right`).toBeVisible({ timeout: 20_000 })
+          await expect(leftPage(page).getByRole("heading", { level: 1, name: tab }).filter(visible).first(), `${path}: ${tab} on the left`).toBeVisible({ timeout: 20_000 })
+          await expect(lit(page)).toHaveAccessibleName(tab)
+        }
+      })
+
+      test(`${setup.name}: Ask is two sides, the answer the full width of its own`, async ({ page }) => {
+        await markNative(page)
+        await presentAs(page, setup.insets)
+        await PAGES.find((p) => p.name === "ask")!.open(page)
+        await expect(page.getByText(ANSWER).filter(visible).first()).toBeVisible({ timeout: 20_000 })
+        const rail = page.locator("[data-duo-sides] > aside"), side = page.locator("[data-duo-sides] > aside + div")
+        await expect(rail.getByRole("heading", { name: "Ask" })).toBeVisible()
+        await expect(rail.getByRole("button", { name: /New question/ })).toBeVisible()
+        await expect(rail.getByRole("button", { name: "All home" })).toBeVisible()
+        await expect(rail.locator('[aria-current="true"]')).toHaveCount(1)
+        const answer = side.getByText(ANSWER).filter(visible).first()
+        await expect(answer).toBeVisible()
+        await expect(answer).toHaveCSS("font-size", "16px")
+        expect((await answer.boundingBox())!.width, "the answer uses its side").toBeGreaterThan(370)
+        // No bubble: nothing between the answer and its side paints a background.
+        expect(await answer.evaluate((el) => {
+          for (let n: Element | null = el; n && !n.matches('[data-testid="chat-thread"]'); n = n.parentElement) {
+            const c = getComputedStyle(n)
+            if (c.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(c.borderTopWidth) > 0) return `${n.tagName}.${n.className}`
+          }
+          return null
+        })).toBeNull()
+        // The question box is at the foot: the home-bar inset and a margin under it.
+        const box = (await side.getByRole("textbox", { name: "Message" }).filter(visible).boundingBox())!
+        expect(setup.height - (box.y + box.height), "no empty space under the question box").toBeLessThanOrEqual(34 + 32)
+      })
 
       test(`${setup.name}: Items pair (O5, O6, O7, O9; search and sort survive)`, async ({ page }) => {
         await start(page, "/inventory")
@@ -1376,6 +1407,36 @@ for (const setup of SETUPS) {
         await p.waitForURL(/\/tasks\/[^/?]+$/, { timeout: 15_000 })
         await expect(taskReady(p)).toBeVisible({ timeout: 20_000 })
       }
+
+      test(`${setup.name}: no gap, no Homehub row, the whole open row marked`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
+        await openFromTasks(page)
+        const l = (await leftPage(page).boundingBox())!, r = (await rightPage(page).boundingBox())!
+        expect(r.x - (l.x + l.width), "no empty gap between the halves").toBeLessThanOrEqual(1)
+        expect(Math.abs(r.width - l.width), "equal halves").toBeLessThanOrEqual(1)
+        // Not rendered at all, and no wordmark anywhere on screen.
+        await expect(page.locator("[data-duo-header]")).toHaveCount(0)
+        await expect(page.getByText("Homehub", { exact: true }).filter(visible)).toHaveCount(0)
+        // The mark covers the row's whole box, not only its link.
+        const box = marked(page).locator("xpath=ancestor-or-self::*[@data-duo-rowbox][1]")
+        const wash = await page.evaluate(() => { const d = document.createElement("i"); d.style.background = "var(--hh-teal-wash)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
+        await expect(box).toHaveCSS("background-color", wash)
+        expect((await box.boundingBox())!.width, "edge to edge of its card").toBeGreaterThan(380)
+        // All four tabs, search and the filter fit on one line of the left half.
+        const tops: number[] = []
+        for (const name of ["Urgency", "Room", "Item", "Calendar"]) {
+          const b = (await leftPage(page).getByRole("tab", { name, exact: true }).or(leftPage(page).getByRole("button", { name, exact: true })).filter(visible).first().boundingBox())!
+          expect(b.x + b.width).toBeLessThanOrEqual(413)
+          tops.push(b.y)
+        }
+        expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1)
+        // Mark done never covers text: at the end of the page the last control clears the bar.
+        await rightPage(page).evaluate((el) => { el.scrollTop = el.scrollHeight })
+        const bar = (await page.getByTestId("task-action-bar").filter(visible).boundingBox())!
+        const last = await rightPage(page).evaluate((el) => Math.max(...[...el.querySelectorAll("button, a, p, h2, h3, span")].filter((n) => !n.closest("[data-duo-bar]") && n.getClientRects().length && n.textContent?.trim()).map((n) => n.getBoundingClientRect().bottom)))
+        expect(last, "nothing is left under Mark done").toBeLessThanOrEqual(bar.y + 0.5)
+      })
 
       test(`${setup.name}: Tasks pair (O5, O6, O7, O9; the action bar at the right page's foot)`, async ({ page }) => {
         await start(page, "/maintenance")

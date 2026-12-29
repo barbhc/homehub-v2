@@ -54,3 +54,23 @@ describe("the picker's empty state tells the truth about WHY", () => {
     expect(screen.getAllByText(/Dishwasher/).length).toBeGreaterThan(0)
   })
 })
+
+describe("the open Duo's rail: Answer about (owner, 2026-12-28)", () => {
+  const rail = { ...base, variant: "rail" as const, items: [{ item_unit_id: "i1", display_name: "Dishwasher", brand: "Bosch", model: "SHPM65Z55N" }], itemsLoading: false, itemsError: null }
+
+  it("offers All home, each room and An item…, with All home on", () => {
+    render(<FilterBar {...rail} />)
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["All home", "Kitchen", "An item…"])
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("a room narrows the question, and An item… opens the same search", () => {
+    const onRoomToggle = vi.fn(), onItemSelect = vi.fn()
+    render(<FilterBar {...rail} onRoomToggle={onRoomToggle} onItemSelect={onItemSelect} />)
+    fireEvent.click(screen.getByRole("button", { name: "Kitchen" }))
+    expect(onRoomToggle).toHaveBeenCalledWith("r1")
+    fireEvent.click(screen.getByRole("button", { name: "An item…" }))
+    type("dishw")
+    expect(screen.getAllByText(/Dishwasher/).length).toBeGreaterThan(0)
+  })
+})

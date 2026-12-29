@@ -24,8 +24,8 @@ export function duoCollisionPadding(pose: DuoPose | null): CollisionPadding | un
   // half, under the fold guard band (443.5 + 64, section 1), never resting in it.
   if (pose === "upright") return { top: 507.5 + M, right: M, bottom: M, left: M }
   const rightOpen =
-    typeof document !== "undefined" && !!document.querySelector('[data-duo-page="right"] > :not([data-duo-empty])')
+    typeof document !== "undefined" && !!document.querySelector('[data-duo-page="right"] > :not([data-duo-empty]), [data-duo-sides]')
   return rightOpen
-    ? { top: 58 + M, right: 84 + M, bottom: M, left: 507.5 + M } // the right page (section 1)
-    : { top: 58 + M, right: window.innerWidth - 443.5 + M, bottom: M, left: M } // the left page
+    ? { top: M, right: 84 + M, bottom: M, left: 433 + M } // the right half (section 1)
+    : { top: M, right: window.innerWidth - 433 + M, bottom: M, left: M } // the left half
 }

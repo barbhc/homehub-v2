@@ -156,6 +156,7 @@ function TaskRow({
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={up}
+        data-duo-rowbox=""
         className="relative flex items-center gap-2.5"
         style={{
           padding: `13px ${PAD - 3}px`,

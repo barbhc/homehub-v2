@@ -7,8 +7,8 @@ import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection 
 /**
  * The open iPhone Duo's two pages (docs/duo/iphone-duo-spec-r2r3.md 2.5).
  *
- * One pathless layout route owns Home, Tasks, Items and their two detail
- * pages. It renders, on EVERY device, in this fixed order:
+ * One pathless layout route owns Home, Tasks, Items, Settings and the pages
+ * opened from them. It renders, on EVERY device, in this fixed order:
  *
  *   <div class="contents" data-duo-page="left">{showList && <List />}</div>
  *   <div class="contents" data-duo-page="right"><Outlet /></div>
@@ -43,7 +43,7 @@ export function DuoPairLayout({ lists, importers }: {
   }, [showList, section, view])
   useEffect(() => () => setLastShown(null), [])
 
-  // On the Duo (any pose), fetch the three list chunks ahead of need, so an
+  // On the Duo (any pose), fetch the list chunks ahead of need, so an
   // unfold at a detail URL does not wait on the left list (spec 2.5).
   useEffect(() => {
     if (pose) for (const p of Object.values(importers)) void p().catch((e: unknown) => console.warn("duo: a list chunk did not preload; it loads when shown", e))

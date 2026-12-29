@@ -255,20 +255,6 @@ function AppShell({ homeId }: { homeId: string | null }) {
           indicator, so on every notched iPhone the last element of every page sat
           under it — reported as "Back and Add item are still partially cut off".
           It never reproduced in a browser, where env() resolves to 0. */}
-      {/* iPhone Duo, open: the frame's header row (r2r3 spec 2.4) — the
-          wordmark on the left half, nothing under the inner camera. Rendered
-          before <main> so <main> and <Outlet /> keep their place in the tree
-          (a pose change never remounts the page). */}
-      {duoPose === "open" && (
-        <header data-duo-header>
-          <Link to="/home" className="hit-44 flex items-center gap-2.5">
-            <span className="flex size-8 items-center justify-center rounded-[10px]" style={{ background: "var(--hh-teal-fill)" }}>
-              <HomeIcon className="size-[18px] text-white" strokeWidth={2.4} />
-            </span>
-            <span className="text-[length:min(1.125rem,27px)] font-extrabold tracking-[-0.5px]" style={{ color: "var(--hh-ink)" }}>Homehub</span>
-          </Link>
-        </header>
-      )}
       <main ref={mainRef} data-duo-main className={cn("flex-1 md:pb-0 pt-safe-top", hasAssistant
         // Room for the last row to scroll clear of the assistant button (56px,
         // 16px above the tab bar).

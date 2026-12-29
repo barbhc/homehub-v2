@@ -19,6 +19,8 @@ import { composeItemName } from "@/lib/itemName"
 import { fmtMoney } from "@/lib/itemMoney"
 import { WarrantyPanel } from "@/components/item-care/WarrantyPanel"
 import { ItemPhoto } from "./ItemPhoto"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { cn } from "@/lib/utils"
 import { ItemSetupChecklist } from "./ItemSetupChecklist"
 
 const INK = "var(--hh-ink)", SUB = "var(--hh-sub)", TEAL = "var(--hh-teal)", BG = "var(--hh-bg)"
@@ -170,6 +172,7 @@ export function RefinedItemDetail({
   onEditDetails?: () => void
 }) {
   const d = dens(density)
+  const openDuo = useDuoPose() === "open"
   const Glyph = glyphFor(item)
   const roomName = useMemo(() => rooms.find((r) => r.room_id === item.room_id)?.name ?? null, [rooms, item.room_id])
   const fields: [string, string | null, boolean?][] = [
@@ -273,8 +276,11 @@ export function RefinedItemDetail({
       </div>
 
       <div className="flex-1 px-5 pb-10" style={{ paddingInline: d.pad, display: "flex", flexDirection: "column", gap: d.stack }}>
-        {/* Photo + identity */}
-        <div>
+        {/* Photo + identity. One grid, so a fold or unfold moves the photo
+            without mounting it again: right of the name on a phone, on the left
+            with the name and facts beside it on the open iPhone Duo (owner,
+            2026-12-28: the photo "is super tiny"). */}
+        <div className={cn("grid items-start gap-x-4", item.photo_storage_ref && (openDuo ? "grid-cols-[128px_minmax(0,1fr)] grid-rows-[auto_1fr]" : "grid-cols-[minmax(0,1fr)_88px]"))}>
           {/* HH-125: "This is a rice cooker as a user I should be able to edit
               this name." Renaming has existed since #168, behind Edit in
               Details & records — which is not where the thought happens. The
@@ -284,8 +290,7 @@ export function RefinedItemDetail({
               control sits beside it — available, not announcing itself. When a
               photo EXISTS it still renders as a tile, because then it is
               content rather than an invitation. */}
-          <div className="mt-1 flex items-start gap-3">
-            <div className="min-w-0 flex-1">
+            <div className={cn("mt-1 min-w-0", item.photo_storage_ref && openDuo && "col-start-2 row-start-1")}>
               {onEditDetails ? (
                 <button
                   type="button"
@@ -310,11 +315,10 @@ export function RefinedItemDetail({
                 Glyph={Glyph}
                 onItemUpdate={onItemUpdate}
                 emptyVariant="icon"
-                className="size-11 shrink-0 rounded-xl"
-                glyphClassName="size-5"
+                className={cn("mt-1", openDuo ? "col-start-1 row-span-2 row-start-1 size-32 rounded-[20px]" : "size-[88px]")}
               />
             )}
-          </div>
+          <div className={cn("min-w-0", item.photo_storage_ref && (openDuo ? "col-start-2 row-start-2" : "col-span-2"))}>
           {/* HH-86: only when it adds something — since #139 composes blank
               names as "Brand Model", the old unconditional line was the same
               words twice for every newly added item. */}
@@ -404,6 +408,7 @@ export function RefinedItemDetail({
               ))}
             </div>
           )}
+          </div>
         </div>
 
         {/* Recall — calm safety notice */}

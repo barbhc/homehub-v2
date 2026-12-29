@@ -35,7 +35,48 @@ Row R3-3 therefore starts with a static mock at 951 × 669 with the hazards draw
 checked against it, and nothing merges until she has seen the screenshots. A hosting preview
 cannot show her the real thing (Safari takes no pose; release 1 spec 2.9).
 
+## 0b. The open phone, amended 2026-12-28 (this section wins where the rest differs)
+
+Barb used release 3 on her own open Duo and reported: a wide empty gap down the middle of Tasks and
+Items, a tiny item photo, Ask's gray thinking block and its answer squeezed into the left side, and
+Settings pages that open on the left and leave the right blank. Mockups:
+https://claude.ai/artifact/6GFJZF5f9KmQJqjkxNSdxV. She chose **equal halves** over the mockup's
+slimmer list. Upright, closed and Split View are unchanged.
+
+| Zone | x | y | Note |
+|---|---|---|---|
+| Left half | 0-433 | 0-669 | 20 margins, 393 of content |
+| Right half | 433-867 | 0-669 | a 1px `--hh-line` at its left edge, 20 margins |
+| Side column | 867-951 | 124-669 | as before |
+
+- **No gutter and no header row.** SUPERSEDES the 58 header, the 64 gutter and the inner camera
+  keep-out (O2, O3, 2.4). Apple's HIG page for the iPhone Duo says the inner camera is hidden until
+  it is active, and its fold talk says scrolling content need not avoid the fold.
+  **Known cost:** the fold band (455.5-495.5) now lies in the right half, 22 past its left edge.
+  Back links there sit on or beside it, and a tap in the fold is harder when the phone is bent.
+  Whether that is noticeable is owed on the real phone (section 4).
+- **Equal halves** also suits the phone partly folded, where Apple uses equal widths; the page
+  cannot tell flat from bent.
+- **No Homehub page leaves the right half blank.** SUPERSEDES the 2.4 ruling and question 2. The
+  pair layout also owns `/settings` (Your home is open on arrival), `/settings/:pane`,
+  `/your-home`, `/providers`, `/maintenance/custom`, `/clean/:itemUnitId`, `/inventory/add`,
+  `/inventory/notes`, `/inventory/rooms`, `/inventory/rooms/:roomId/notes` and `/inventory/:id`.
+  The list each sits beside is in `src/duo/pairSection.ts`. A page whose Back would only return to
+  the list beside it does not draw that link (`src/duo/hidesBack.ts`).
+- **Ask draws its own two sides** (`data-duo-sides`): the title, New question, Recent and Answer
+  about on the left, the conversation on the right, the question box at the foot of the right half.
+- **The open row is marked across its whole box** (O7): a row whose link is only part of it puts
+  `data-duo-rowbox` on the box.
+- **Titles start on one line** in both halves (`data-duo-list`, and `.pt-safe-top` is 0 in a half).
+- **Routes with no frame** (sign-in, first run, 404) span both halves.
+- Layers: `--duo-col-r: calc(100vw - 433px)` for the left half, `--duo-col-l: 433px` for the right,
+  and `--duo-layer-top: 12px` in place of 58.
+- The gate (2.9): the zones above, and no control may straddle the line (x 429-437) in place of the
+  gutter and camera hazards. New states: `settings → members`, `ask: thinking`.
+
 ## 1. Layout numbers
+
+Open-phone rows here are release 3's; section 0b replaces the header, page and gutter rows.
 
 Device numbers are the release 1 spec's section 1 and are not repeated. Derived from them:
 
@@ -210,6 +251,8 @@ not fix that; it is on the real-phone list (section 4).
 
 ### 2.4 The frame — `AppLayout` and `duo.css`
 
+Amended by section 0b (no header, no gutter, equal halves).
+
 `AppLayout` changes in two places only:
 
 1. `AppLayout.tsx:48`: the column replaces the bottom bar when the pose is `compactR`, `compactL`
@@ -265,6 +308,8 @@ The header and bottom-bar JSX are not edited; the snapshot test that pins them a
   Ask's follow-the-thread logic is owned by the "Ask" gate state plus one new check (2.9).
 
 ### 2.5 What is on each page — `src/duo/DuoPairLayout.tsx` (new) and `src/App.tsx`
+
+Amended by section 0b (more routes are paired; none leaves the right blank).
 
 One pathless layout route wraps five existing routes. Paths do not change.
 
@@ -356,6 +401,8 @@ The table (O5), open pose:
   Test: unfold at `/items/furnace` never shows the fallback.
 
 ### 2.6 Layers stay on one page
+
+Amended by section 0b (433 in place of 443.5 and 507.5, 12 in place of 58).
 
 Release 1 moved every spanning layer with `--duo-col-l` / `--duo-col-r` and a hook
 (`duo.css:42-76, 116-125`). Release 3 gives those two properties a value per page and widens the
@@ -756,8 +803,8 @@ Only choices that change what she gets. The build follows the recommendation unt
    separately, which is a different design from "one full page". *Recommended: yes. Bars, sheets,
    pop-ups and anything else that stays put keep out of the fold; lists scroll through it, as on
    any page.* If no: upright becomes two halves for every screen, a release of its own.
-2. **Open phone, screens with no second page yet (Ask, Settings, Add item): left page, with the
-   right one blank?** *Recommended: yes, left.* The earlier outline said right. Left is the wider
+2. **ANSWERED 2026-12-28: no page leaves the right blank (section 0b).** Open phone, screens with no second page yet (Ask, Settings, Add item): left page, with the
+   right one blank? *Recommended: yes, left.* The earlier outline said right. Left is the wider
    page and keeps "your phone page is on the left, what you open is on the right" true everywhere.
 3. **Open a task from Home: should Home stay on the left?** *Recommended: yes.* The task opens
    beside the screen she tapped it on, and the Home tab stays lit. The alternative swaps the left
