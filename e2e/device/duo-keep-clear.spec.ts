@@ -1466,6 +1466,38 @@ for (const setup of SETUPS) {
         await expect(marked(page)).toHaveCount(0)
       })
 
+      // Owner, 2026-12-29: "I have to click on the task twice … Same with items."
+      test(`${setup.name}: one tap on a task or an item shows it on the right`, async ({ page }) => {
+        await start(page, "/maintenance")
+        const rows = leftPage(page).getByTestId("phone-task-row").filter(visible)
+        await expect(rows.first()).toBeVisible({ timeout: 20_000 })
+        await rows.first().locator("[data-duo-row]").tap()
+        await page.waitForURL(/\/tasks\//, { timeout: 10_000 })
+        await expect(taskReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(marked(page)).toHaveCount(1)
+        // Snooze is only in the opened row, so the same tap opens it too.
+        await expect(rows.first().getByRole("button", { name: "Snooze" })).toBeVisible()
+        await expect(rows.first().getByRole("button", { name: /^Open / }), "no arrow to a page already shown").toHaveCount(0)
+        // Another row: one tap again.
+        const first = page.url()
+        await rows.nth(1).locator("[data-duo-row]").tap()
+        await expect(page).not.toHaveURL(first)
+        await expect(rows.nth(1).locator('[aria-current="true"]')).toHaveCount(1)
+        // Its page closed on the right, its row still open: a tap shows it again.
+        const second = page.url()
+        await page.goBack()
+        await expect(page).toHaveURL(first)
+        await rows.nth(1).locator("[data-duo-row]").tap()
+        await expect(page).toHaveURL(second)
+
+        await gotoStable(page, "/inventory")
+        const item = leftPage(page).locator("a[data-duo-row]").filter(visible).first()
+        await expect(item).toBeVisible({ timeout: 20_000 })
+        await item.tap()
+        await page.waitForURL(/\/items\//, { timeout: 10_000 })
+        await expect(rightPage(page).getByRole("heading").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+      })
+
       test(`${setup.name}: Tasks pair — Undo bar after Mark done; Cleaning view with a task open`, async ({ page }) => {
         await start(page, "/maintenance")
         await expect(PAGE_READY.tasks(page)).toBeVisible({ timeout: 20_000 })
@@ -1535,6 +1567,27 @@ for (const setup of SETUPS) {
         )
         expect(pageScrollers, `U1 ${path}: the document is the only page scroller`).toBe(0)
       }
+    })
+
+    // Owner, 2026-12-29: closed, Ask left a quarter of the screen empty under
+    // the question box, a strip empty beside the answer, and two rows of chips.
+    if (isCompact(setup)) test(`${setup.name}: an Ask conversation uses the page`, async ({ page }) => {
+      await markNative(page)
+      await presentAs(page, setup.insets)
+      await PAGES.find((s) => s.name === "ask")!.open(page)
+      await expectPose(page, setup.pose, `${setup.name} ask conversation`)
+      const answer = page.getByText(ANSWER).filter(visible).first()
+      await expect(answer).toBeVisible({ timeout: 20_000 })
+      const composer = await box(page.getByRole("textbox", { name: "Message" }).filter(visible).first())
+      expect(setup.height - (composer.y + composer.height), "no empty space under the question box").toBeLessThanOrEqual(34 + 24)
+      expect((await box(page.getByTestId("chat-thread"))).height, "the conversation's share of the screen").toBeGreaterThan(setup.height * 0.7)
+      expect((await box(answer)).width, "the answer uses the page's width").toBeGreaterThan(330)
+      // Not rendered: the room strip and the starter chips. The rooms are behind the header's scope button.
+      await expect(page.locator("[data-duo-hscroll]")).toHaveCount(0)
+      const scope = page.getByRole("button", { name: "Answer about: All home" })
+      await expect(page.getByRole("group", { name: "Answer about" })).toHaveCount(0)
+      await scope.click()
+      await expect(page.getByRole("group", { name: "Answer about" }).getByRole("button", { name: "Kitchen" })).toBeVisible()
     })
 
     // Both new poses: with a message typed in Ask, the composer is visible

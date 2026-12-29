@@ -6,7 +6,7 @@
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { queryTerms, scoreChunk, rankChunks } from "../lib/firebase/functions/src/ai/chunkRanking.js"
+import { isCitable, queryTerms, scoreChunk, rankChunks } from "../lib/firebase/functions/src/ai/chunkRanking.js"
 
 test("queryTerms drops stopwords + short tokens and dedupes", () => {
   assert.deepEqual(queryTerms("How do I safely light my furnace?"), ["safely", "light", "furnace"])
@@ -47,4 +47,20 @@ test("ties break on original order (stable)", () => {
     { id: "b", strong: "furnace", body: "" },
   ]
   assert.deepEqual(rankChunks("furnace", cands, 2).map((c) => c.id), ["a", "b"])
+})
+
+test("isCitable: ants in the kitchen do not cite the KitchenAid manual", () => {
+  const blender = { strong: "kitchenaid mini blender food chopper troubleshooting", body: "use liquids and coolants with care; hybrid drive" }
+  assert.equal(isCitable("How do I get rid of ants in the kitchen?", blender), false)
+  // Part of a word still ranks it, so the excerpts Claude reads are unchanged.
+  assert.ok(scoreChunk(queryTerms("ants in the kitchen"), blender) > 0)
+})
+
+test("isCitable: whole words match across plural and verb endings", () => {
+  const furnace = { strong: "furnace replacing the filter", body: "turn the power off" }
+  assert.ok(isCitable("Which filters does it take?", furnace))
+  assert.ok(isCitable("When should I replace it?", furnace))
+  assert.equal(isCitable("Is the power on?", furnace), false, "one word in the text alone is not enough")
+  assert.ok(isCitable("How do I turn the power off?", furnace), "two are")
+  assert.equal(isCitable("what about the it", furnace), false)
 })

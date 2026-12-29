@@ -1,7 +1,8 @@
-import { BookmarkIcon, BookOpenIcon, BrainIcon, GlobeIcon, RotateCcwIcon, ScanSearchIcon, StickyNoteIcon } from "lucide-react"
+import { BookmarkIcon, GlobeIcon, RotateCcwIcon, ScanSearchIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ThinkingAnswer } from "./ThinkingAnswer"
-import type { ChatMessage, ChatSource } from "@/modules/knowledge/services/chatService"
+import { AnswerSources } from "./AnswerSources"
+import type { ChatMessage } from "@/modules/knowledge/services/chatService"
 import ReactMarkdown, { type Components } from "react-markdown"
 
 /**
@@ -29,47 +30,6 @@ const ANSWER_MARKDOWN: Components = {
  */
 export const EMPTY_ANSWER = "I couldn't find anything in your manuals for that."
 
-function SourceChip({ source: s }: { source: ChatSource }) {
-  const isWeb = s.source_type === "web"
-  const isAi = s.source_type === "ai"
-  // The household's own note (design/spares-and-notes.md): "Your note · House".
-  const isNote = s.source_type === "note"
-
-  const label = isAi
-    ? "General knowledge"
-    : isNote
-      ? `Your note · ${s.item_name}`
-      : isWeb
-      ? (s.url ? new URL(s.url).hostname.replace(/^www\./, "") : s.item_name)
-      : `${s.item_name}${s.title && s.title !== "Manual excerpt" ? ` — ${s.title}` : ""}`
-
-  const chip = (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 text-[0.75rem] rounded px-1.5 py-0.5 font-medium",
-        isAi && "bg-[var(--hh-ai-soft)] text-[var(--hh-ai-ink)]",
-        isWeb && "bg-[var(--hh-web-soft)] text-[var(--hh-web-ink)]",
-        !isAi && !isWeb && "bg-primary/8 text-primary"
-      )}
-    >
-      {isAi && <BrainIcon className="size-2.5 shrink-0" aria-hidden />}
-      {isWeb && <GlobeIcon className="size-2.5 shrink-0" aria-hidden />}
-      {isNote && <StickyNoteIcon className="size-2.5 shrink-0" aria-hidden />}
-      {!isAi && !isWeb && !isNote && <BookOpenIcon className="size-2.5 shrink-0" aria-hidden />}
-      {label}
-    </span>
-  )
-
-  if (isWeb && s.url) {
-    return (
-      <a href={s.url} target="_blank" rel="noopener noreferrer" className="hit-44 hover:opacity-80 transition-opacity">
-        {chip}
-      </a>
-    )
-  }
-  return chip
-}
-
 function shouldOfferWebSearch(message: ChatMessage): boolean {
   if (message.role !== "assistant" || message.isStreaming || message.isError) return false
   if (!message.content?.trim()) return false
@@ -92,8 +52,10 @@ type ChatMessageBubbleProps = {
   onRetry?: (messageId: string) => void
   activeFilterType?: "all" | "item" | "room" | "category"
   activeFilterValue?: string
-  /** No bubble, the full width, a size up (the open iPhone Duo's right side). */
-  wide?: boolean
+  /** No bubble and the full width: the iPhone Duo's narrow column has no room
+   *  to give to a frame. "roomy" (open) is a text size up; "snug" (closed,
+   *  Split View) keeps the phone's size. */
+  wide?: "roomy" | "snug"
 }
 
 export function ChatMessageBubble({
@@ -104,7 +66,7 @@ export function ChatMessageBubble({
   onRetry,
   activeFilterType,
   activeFilterValue,
-  wide = false,
+  wide,
 }: ChatMessageBubbleProps) {
   const isUser = message.role === "user"
   /** Whitespace is not an answer — a finished bubble of blanks is an empty one. */
@@ -138,9 +100,9 @@ export function ChatMessageBubble({
           {hasText ? (
             <div className={cn(
               "break-words",
-              wide && !isUser ? "text-base" : "text-sm",
+              wide === "roomy" && !isUser ? "text-base" : "text-sm",
               !isUser && "prose prose-sm max-w-none prose-p:my-1 prose-headings:my-2 prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-blockquote:my-1 prose-blockquote:border-l-2 prose-blockquote:pl-3 prose-blockquote:text-muted-foreground dark:prose-invert",
-              !isUser && wide && "prose-base prose-p:my-2 prose-li:my-1"
+              !isUser && wide === "roomy" && "prose-base prose-p:my-2 prose-li:my-1"
             )}>
               {isUser ? message.content : <ReactMarkdown components={ANSWER_MARKDOWN}>{message.content}</ReactMarkdown>}
               {message.isStreaming && (
@@ -169,12 +131,7 @@ export function ChatMessageBubble({
             <span>About: <span className="font-medium">{message.inferredItem.display_name}</span></span>
           </div>
         )}
-        {!isUser && message.sources && message.sources.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 items-center text-xs text-muted-foreground mt-2 pt-2 border-t border-border">
-            <span className="text-muted-foreground">Sources:</span>
-            {message.sources.map((s, i) => <SourceChip key={i} source={s} />)}
-          </div>
-        )}
+        {!isUser && message.sources && <AnswerSources content={message.content} sources={message.sources} />}
         {/* A general answer (the home had nothing Ask could read — design/
             day-one-home.md, release B): say so in plain words, and how to get
             answers about their own equipment. */}

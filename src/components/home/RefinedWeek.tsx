@@ -13,6 +13,7 @@ import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
 import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
+import { useDuoPose } from "@/duo/useDuoPose"
 import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
 import { itemMinutesLine, whenTone } from "@/lib/taskCard"
 import { prepLine, prepPlace } from "@/lib/homeWeek"
@@ -67,7 +68,7 @@ function ExpandedDetail({
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, duoRow,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, onRight = false, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -80,6 +81,8 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
+  /** The task's page is already beside the list: no arrow to it. */
+  onRight?: boolean
   /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
   duoRow?: ReturnType<typeof duoRowMark>
 }) {
@@ -201,7 +204,7 @@ function TaskRow({
 
         {/* Open: the arrow opens the task's page (owner, 2026-11-21: the
             arrow instead of a link). */}
-        {expanded && (
+        {expanded && !onRight && (
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
@@ -393,6 +396,16 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
 
   const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
+  // Open iPhone Duo: the tap that opens a row also shows the task on the right.
+  // Its page took a second tap, on the row's arrow (owner, 2026-12-29). The row
+  // still opens in place: Snooze is only there. A row whose task is already on
+  // the right just opens and closes; one that is not is shown, never closed.
+  const besideList = useDuoPose() === "open"
+  const tapRow = (id: string) => {
+    if (!besideList || (duoOpen?.kind === "task" && duoOpen.id === id)) { toggle(id); return }
+    if (openId !== id) toggle(id)
+    navigate(`/tasks/${id}`)
+  }
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
     <TaskRow
@@ -402,10 +415,11 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
       groupLabel={groupLabel}
       expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
       error={failedId === t.taskInstanceId ? actionError : null}
-      onToggle={() => toggle(t.taskInstanceId)}
+      onToggle={() => tapRow(t.taskInstanceId)}
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
+      onRight={besideList && duoOpen?.kind === "task" && duoOpen.id === t.taskInstanceId}
       duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )

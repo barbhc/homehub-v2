@@ -35,6 +35,19 @@ Row R3-3 therefore starts with a static mock at 951 × 669 with the hazards draw
 checked against it, and nothing merges until she has seen the screenshots. A hosting preview
 cannot show her the real thing (Safari takes no pose; release 1 spec 2.9).
 
+## 0a. Ask closed and in Split View, amended 2026-12-29
+
+Barb, on her closed Duo: "the space is not being used effectively". In a conversation:
+
+- The question box stands at the foot of the screen, over the home-bar inset (`data-duo-fill` in
+  `duo.css`). A band of 167 was empty under it.
+- Answers have no bubble and use the full width, at the phone's text size.
+- One header row: Ask (back) and the scope ("All home"), whose choices open under it. SUPERSEDES the
+  room strip in these poses. The starter chips are not drawn in a conversation; they are on Ask.
+
+On every device, an answer's sources are one line when there are more than two, and an answer from
+general knowledge names no manual (`components/chat/answerSources.ts`).
+
 ## 0b. The open phone, amended 2026-12-28 (this section wins where the rest differs)
 
 Barb used release 3 on her own open Duo and reported: a wide empty gap down the middle of Tasks and
@@ -65,6 +78,10 @@ slimmer list. Upright, closed and Split View are unchanged.
   the list beside it does not draw that link (`src/duo/hidesBack.ts`).
 - **Ask draws its own two sides** (`data-duo-sides`): the title, New question, Recent and Answer
   about on the left, the conversation on the right, the question box at the foot of the right half.
+- **One tap shows a task or an item on the right** (Barb, 2026-12-29: "I have to click on the task
+  twice"). A task's row used to open in place, and its arrow opened the page. Now the same tap does
+  both; the row still opens because Snooze is only there. Its arrow is not drawn while its page is
+  on the right. The task and item pages' code is fetched ahead, so the first tap does not wait.
 - **The open row is marked across its whole box** (O7): a row whose link is only part of it puts
   `data-duo-rowbox` on the box.
 - **Titles start on one line** in both halves (`data-duo-list`, and `.pt-safe-top` is 0 in a half).

@@ -30,7 +30,8 @@ const List = (name: string) => function ListPage() {
   return <div data-page={name} data-mount={id} />
 }
 const LISTS = { home: List("Home"), tasks: List("Tasks"), items: List("Items"), settings: List("Settings") }
-const IMPORTERS = { home: async () => ({}), tasks: async () => ({}), items: async () => ({}), settings: async () => ({}) }
+const preloaded = vi.fn(async () => ({}))
+const PRELOAD = [preloaded]
 let go: (to: string | number) => void = () => {}
 function Nav() {
   const n = useNavigate()
@@ -45,7 +46,7 @@ function renderAt(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Nav />
       <Routes>
-        <Route element={<DuoPairLayout lists={LISTS} importers={IMPORTERS} />}>
+        <Route element={<DuoPairLayout lists={LISTS} preload={PRELOAD} />}>
           <Route path="/home" element={<DuoRightEmpty section="home" />} />
           <Route path="/maintenance" element={<DuoRightEmpty section="tasks" />} />
           <Route path="/inventory" element={<DuoRightEmpty section="items" />} />
@@ -202,5 +203,17 @@ describe("the left list's view is carried onto a detail entry (pairSection)", ()
     expect(leftViewFor(c)).toBeNull()
     // A list route is the URL alone.
     expect(leftViewFor({ pathname: "/maintenance", key: "d", search: "" })).toBeNull()
+  })
+})
+
+describe("the pages a tap opens are fetched ahead", () => {
+  it("on the Duo, and on no other device", () => {
+    preloaded.mockClear()
+    const { unmount } = renderAt("/inventory")
+    expect(preloaded).not.toHaveBeenCalled()
+    unmount()
+    pose = "open"
+    renderAt("/inventory")
+    expect(preloaded).toHaveBeenCalled()
   })
 })

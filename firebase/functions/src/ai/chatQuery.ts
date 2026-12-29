@@ -35,7 +35,7 @@ import { z } from "zod"
 import { isDocIdSegment, parseHttpInput, storedText } from "../lib/validate.js"
 import { braveWebResults } from "../lib/externalResponses.js"
 import { askFailureMessage } from "./askFailure.js"
-import { queryTerms, rankChunks } from "./chunkRanking.js"
+import { isCitable, queryTerms, rankChunks } from "./chunkRanking.js"
 import {
   ReadTally,
   askReadsLogFields,
@@ -513,7 +513,9 @@ export const chatQuery = onRequest(
       )
       for (const c of rankChunks(question, candidates, MAX_CHUNKS)) {
         chunks.push({ title: c.title, content: c.content, displayName: c.displayName })
-        chunkSourceKeys.set(c.id, { title: c.title ?? "Manual excerpt", item_name: c.displayName, source_type: "manual" })
+        // Claude reads every excerpt; only the ones about the question are named.
+        // Asked about one item, its manual is the source whatever the wording.
+        if (filter?.type === "item" || isCitable(question, c)) chunkSourceKeys.set(c.id, { title: c.title ?? "Manual excerpt", item_name: c.displayName, source_type: "manual" })
       }
     }
     const chunkSources = [...chunkSourceKeys.values()]

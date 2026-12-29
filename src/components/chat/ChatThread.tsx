@@ -15,8 +15,8 @@ type ChatThreadProps = {
    *  thread gets shorter or taller, and a reader at the latest message stays
    *  there rather than finding it behind the keyboard. */
   keyboardInset?: number
-  /** Answers use the whole width, with no bubble (the open iPhone Duo's right side). */
-  wide?: boolean
+  /** See ChatMessageBubble. */
+  wide?: "roomy" | "snug"
 }
 
 export function ChatThread({
@@ -26,7 +26,7 @@ export function ChatThread({
   onRetry,
   activeFilter,
   keyboardInset = 0,
-  wide = false,
+  wide,
 }: ChatThreadProps) {
   const threadRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)

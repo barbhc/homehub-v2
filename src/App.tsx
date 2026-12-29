@@ -104,7 +104,8 @@ const ItemModelPage = lazyWithRetry(() => import("@/pages/ItemModelPage"))
 const ItemModelsPage = lazyWithRetry(() => import("@/pages/ItemModelsPage"))
 const OnboardingModelsPage = lazyWithRetry(() => import("@/pages/OnboardingModelsPage"))
 const MoreItemsPage = lazyWithRetry(() => import("@/pages/MoreItemsPage"))
-const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
+const importTaskDetail = () => import("@/pages/TaskDetail")
+const TaskDetail = lazyWithRetry(importTaskDetail)
 const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
 const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
 const Maintenance = lazyWithRetry(importMaintenance)
@@ -117,7 +118,11 @@ const PAIR_IMPORTERS = { home: importHome, tasks: importMaintenance, items: impo
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
 const CleanGuide = lazyWithRetry(() => import("@/pages/CleanGuide"))
-const ItemDetailPage = lazyWithRetry(() => import("@/pages/ItemDetailPage"))
+const importItemDetail = () => import("@/pages/ItemDetailPage")
+const ItemDetailPage = lazyWithRetry(importItemDetail)
+// Fetched ahead on the Duo. A page whose code is still loading shows nothing at
+// a tap, which reads as a tap that did not work.
+const PAIR_PRELOADS = [...Object.values(PAIR_IMPORTERS), importTaskDetail, importItemDetail]
 const ProvidersPage = lazyWithRetry(() => import("@/pages/ProvidersPage"))
 const ResetPassword = lazyWithRetry(() => import("@/pages/ResetPassword"))
 const AuthPage = lazyWithRetry(() => import("@/pages/AuthPage"))
@@ -214,7 +219,7 @@ function App() {
                     while the opened page is on the right. Off the open phone
                     it renders what each route rendered before, inside two
                     boxless (display: contents) wrappers. No path changes. */}
-                <Route element={<DuoPairLayout lists={PAIR_LISTS} importers={PAIR_IMPORTERS} />}>
+                <Route element={<DuoPairLayout lists={PAIR_LISTS} preload={PAIR_PRELOADS} />}>
                   <Route path="/home" element={<DuoRightEmpty section="home" />} />
                   <Route path="/maintenance" element={<DuoRightEmpty section="tasks" />} />
                   <Route path="/inventory" element={<DuoRightEmpty section="items" />} />

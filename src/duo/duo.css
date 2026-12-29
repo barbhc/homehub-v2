@@ -136,6 +136,19 @@ html[data-duo^="compact"] [data-duo-hscroll] {
   padding-inline: 2.5px;
 }
 
+/* Ask fills the window itself. Its phone height and foot leave room for a
+   header and a tab bar the Duo does not draw, so a quarter of the closed phone
+   stood empty under the question box (owner, 2026-12-29). The box's own 16
+   below it comes off the home-bar inset by half. With the keyboard up the
+   page's inline padding wins, as on every phone. */
+html[data-duo^="compact"][data-native="true"] [data-duo-main]:has(> [data-duo-fill]) {
+  padding-bottom: 0;
+}
+html[data-duo^="compact"] [data-duo-fill] {
+  height: calc(100dvh - max(env(safe-area-inset-top), 12px)); /* .pt-safe-top, below */
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 8px));
+}
+
 /* Page-top back rows sit 8-12px from the edge; the fold sliver is 13.5px wide
    on the side away from the column. */
 html[data-duo="compactR"] [data-duo-edge] {
