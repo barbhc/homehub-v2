@@ -10,6 +10,10 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 
 const signIn = vi.fn()
+const reportAuthFailure = vi.hoisted(() => vi.fn())
+vi.mock("@/modules/home/services/firstMinuteTelemetry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/home/services/firstMinuteTelemetry")>()), reportAuthFailure,
+}))
 vi.mock("./AuthProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./AuthProvider")>()),
   useAuth: () => ({ signIn, signUp: vi.fn(), resetPassword: vi.fn(), signInWithApple: vi.fn() }),
@@ -29,5 +33,6 @@ describe("SignInForm errors", () => {
     fireEvent.submit(container.querySelector("form")!)
     await waitFor(() => expect(screen.getByText(plain)).toBeInTheDocument())
     expect(screen.queryByText(raw)).not.toBeInTheDocument()
+    expect(reportAuthFailure).toHaveBeenLastCalledWith("signin", expect.objectContaining({ message: raw }), "sign-in")
   })
 })

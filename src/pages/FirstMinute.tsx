@@ -62,7 +62,7 @@ import {
   type Answer, type Door, type DraftList, type DraftProfile, type FirstMinuteDraft, type Pending, type Start, type Step, type WhyNot,
 } from "@/modules/home/services/firstMinuteDraft"
 import { addToExistingHome, commitFirstMinute, readHomeForZip, saveZipToHome, type HomeForZip } from "@/modules/home/services/firstMinuteCommit"
-import { reportFirstMinute } from "@/modules/home/services/firstMinuteTelemetry"
+import { markSaveStep, reportFirstMinute, startSaveSteps } from "@/modules/home/services/firstMinuteTelemetry"
 import { OnboardingSteps, OptionRow } from "@/modules/home/components/onboardingParts"
 import {
   CLIMATE_OPTIONS, EXTERIOR_OPTIONS, HOME_TYPE_OPTIONS, OWNERSHIP_OPTIONS, asksAboutExterior, buildingHandlesByDefault, exteriorFact, freezeRiskFor,
@@ -163,7 +163,11 @@ export default function FirstMinute() {
     // check B3). `running` holds until Home, so nothing here can save twice.
     running.current = true
     setSheet({ kind: "saving", title })
-    const slow = window.setTimeout(() => setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v)), SLOW_MS)
+    markSaveStep("open_home")
+    const slow = window.setTimeout(() => {
+      setSheet((v) => (v?.kind === "saving" ? { ...v, slow: true } : v))
+      reportFirstMinute("slow", `still opening the home after ${SLOW_MS / 1000}s`, { level: "warning" })
+    }, SLOW_MS)
     await refresh(homeId ?? undefined)
     window.clearTimeout(slow)
     navigate(to, { replace: true })
@@ -182,6 +186,7 @@ export default function FirstMinute() {
     }
     running.current = true
     setSheet({ kind: "saving", title: savingTitle(pending) })
+    startSaveSteps()
     const d = draftRef.current
     const tasks = pending.kind === "add" ? pending.tasks : []
     const items = pending.kind === "items" ? pending.items : []

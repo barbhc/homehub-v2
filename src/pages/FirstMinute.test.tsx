@@ -50,7 +50,7 @@ vi.mock("@/modules/home/services/firstMinuteCommit", () => ({
 }))
 vi.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => svc.track(...a) }))
 const report = vi.hoisted(() => vi.fn())
-vi.mock("@/modules/home/services/firstMinuteTelemetry", () => ({ reportFirstMinute: report, reportAuthFailure: vi.fn() }))
+vi.mock("@/modules/home/services/firstMinuteTelemetry", () => ({ reportFirstMinute: report, reportAuthFailure: vi.fn(), markSaveStep: vi.fn(), startSaveSteps: vi.fn() }))
 
 const { default: FirstMinute } = await import("./FirstMinute")
 const { DRAFT_KEY, SAVE_MARK_KEY, loadDraft } = await import("@/modules/home/services/firstMinuteDraft")

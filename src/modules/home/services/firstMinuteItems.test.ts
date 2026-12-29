@@ -4,7 +4,7 @@ const svc = vi.hoisted(() => ({ create: vi.fn(), addTask: vi.fn(), rooms: vi.fn(
 vi.mock("@/modules/items", () => ({ createItemUnit: (...a: unknown[]) => svc.create(...a) }))
 vi.mock("@/modules/care/services/careSuggestionService", () => ({ addLibraryTask: (...a: unknown[]) => svc.addTask(...a) }))
 vi.mock("./homeService", () => ({ getRooms: (...a: unknown[]) => svc.rooms(...a) }))
-vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: vi.fn() }))
+vi.mock("./firstMinuteTelemetry", () => ({ reportFirstMinute: vi.fn(), markSaveStep: vi.fn() }))
 const { addItems, countWords, jobRows, pendingItems, thingFor, typedId } = await import("./firstMinuteItems")
 
 const CTX = { existingTitles: [], area: [] }
