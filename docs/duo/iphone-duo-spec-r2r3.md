@@ -95,7 +95,9 @@ slimmer list. Upright, closed and Split View are unchanged.
   `/your-home`, `/providers`, `/maintenance/custom`, `/clean/:itemUnitId`, `/inventory/add`,
   `/inventory/notes`, `/inventory/rooms`, `/inventory/rooms/:roomId/notes` and `/inventory/:id`.
   The list each sits beside is in `src/duo/pairSection.ts`. A page whose Back would only return to
-  the list beside it does not draw that link (`src/duo/hidesBack.ts`).
+  the list beside it does not draw that link (`src/duo/hidesBack.ts`). Since 2026-12-29 (the approved
+  mock-ups) that includes the item page beside Items and the task page beside Tasks; opened from
+  another list, or one page after another, both keep it.
 - **Ask draws its own two sides** (`data-duo-sides`): the title, New question, Recent and Answer
   about on the left, the conversation on the right, the question box at the foot of the right half.
 - **One tap shows a task or an item on the right** (Barb, 2026-12-29: "I have to click on the task
@@ -415,7 +417,7 @@ The table (O5), open pose:
   that key. No entry (cold link, reload) → the owner section. Nothing is written to the URL or to
   `history.state`, so links, shares and reloads are unaffected. No link passes state: the 15
   `/items/…` and `/tasks/…` call sites in `src` (grep) are untouched (X3).
-- **Back.** Unchanged code. The task page's Back is `navigate(-1)` (`TaskDetail.tsx:31`): it
+- **Back.** Unchanged code where it is drawn (0b: not beside its own list). The task page's Back is `navigate(-1)` (`TaskDetail.tsx:31`): it
   returns to the previous entry, and the right page shows what that entry shows. The item page's
   Back is `navigate("/inventory")` (`ItemDetailPage.tsx:579,601`): the right page empties and the
   left becomes Items, even if the item was opened from Home. That is today's phone behaviour made

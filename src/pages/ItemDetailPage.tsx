@@ -14,6 +14,7 @@ import { getChunksByItem, updateChunkSourcePages } from "@/modules/knowledge"
 import { useManualManagement, useManualUrls } from "@/hooks/useManualManagement"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
 import { useDuoPose } from "@/duo/useDuoPose"
+import { useDuoHidesBack } from "@/duo/hidesBack"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { collection, getDocs, query, where } from "firebase/firestore"
@@ -56,6 +57,7 @@ const itemKey = (homeId: string, itemId: string) => `${homeId}/${itemId}`
 export default function ItemDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const hideBack = useDuoHidesBack("/inventory")
   const [searchParams, setSearchParams] = useSearchParams()
   // A buy-ahead push (or any link) can name the task: /items/{id}?task={templateId}.
   const focusTaskId = searchParams.get("task")
@@ -654,6 +656,7 @@ export default function ItemDetailPage() {
             item={item}
             rooms={rooms}
             homeId={home!.home_id}
+            hideBack={hideBack}
             tasks={tasks}
             chunks={chunks}
             manualState={manualState}

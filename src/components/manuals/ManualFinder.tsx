@@ -62,7 +62,7 @@ export function ManualFinder({ brand, model, eyebrow, onBack, onUse, onFile, onP
       </Button>
     </PageFoot>
   )
-  const cover = picked && <PdfPages url={picked.url} name={resultTitle(picked)} openHref={picked.url} />
+  const cover = picked && <PdfPages url={picked.url} name={resultTitle(picked)} openHref={picked.url} beside={wide} />
 
   if (picked && !wide) {
     return (

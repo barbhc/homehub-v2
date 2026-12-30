@@ -90,11 +90,13 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 export function RefinedTaskDetail({
-  taskInstanceId, homeId, onBack, onUnscheduled, density = "cozy",
+  taskInstanceId, homeId, onBack, hideBack = false, onUnscheduled, density = "cozy",
 }: {
   taskInstanceId: string
   homeId: string | null
   onBack: () => void
+  /** The list Back would return to is already beside this page. */
+  hideBack?: boolean
   /** Edit task saved "When needed": the task page has no occurrence left to
    *  show, so the page goes to `to` (the item, or Your own tasks) carrying
    *  `state` for its "Taken off your schedule · Undo". Without it, Back. */
@@ -605,12 +607,12 @@ export function RefinedTaskDetail({
         paddingBottom: dockOpen && !isDesktop ? `${dockSize}vh` : undefined,
       }}
     >
-      {/* Nav */}
-      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
+      {/* Nav. Beside its own list on the open iPhone Duo, no link back to it. */}
+      {hideBack ? <div className="h-5" aria-hidden="true" /> : <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
-      </div>
+      </div>}
 
       <div
         // Two columns at lg: the task, and a rail with Mark done and the

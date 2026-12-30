@@ -130,7 +130,7 @@ function SuggestionKV({ k, v, onAdd, last }: { k: string; v: string; onAdd?: () 
 
 export function RefinedItemDetail({
   item, rooms, homeId, tasks, chunks, manualState, notificationsBlocked, onBack, onOpenManualPage, canOpenManual, onItemUpdate, onAddManual, onEditCategory, onTaskAdded, onEditTask, density = "cozy",
-  reviewAction, recordsSlot, handoffSlot, reviewing = false, onEditRoom, onEditDetails, focusTaskId = null,
+  reviewAction, recordsSlot, handoffSlot, reviewing = false, onEditRoom, onEditDetails, focusTaskId = null, hideBack = false,
 }: {
   focusTaskId?: string | null
   item: ItemUnit
@@ -153,6 +153,8 @@ export function RefinedItemDetail({
    *  under Back, with the item's own name at its head and nothing after it. */
   reviewing?: boolean
   onBack: () => void
+  /** The Items list is already beside this page. */
+  hideBack?: boolean
   onOpenManualPage?: (page: number) => void
   canOpenManual?: boolean
   /** Opens the add-manual dialog from the empty Upkeep state. */
@@ -271,12 +273,12 @@ export function RefinedItemDetail({
 
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
-      {/* Nav */}
-      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-1.5">
+      {/* Nav. Beside its own list on the open iPhone Duo, no link back to it. */}
+      {hideBack ? <div className="h-5" aria-hidden="true" /> : <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-1.5">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Items
         </button>
-      </div>
+      </div>}
 
       <div className="flex-1 px-5 pb-10" style={{ paddingInline: d.pad, display: "flex", flexDirection: "column", gap: d.stack }}>
         {/* Photo + identity. One grid, so a fold or unfold moves the photo

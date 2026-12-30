@@ -11,12 +11,15 @@ const ROUND = "flex size-11 items-center justify-center rounded-full border bord
  * "There used to be a preview of the file that doesn't appear anymore. I'm
  * flying blind that that is the correct manual."). Mock He4SiM83.
  */
-export function PdfPages({ url, name, openHref }: {
+export function PdfPages({ url, name, openHref, beside = false }: {
   url: string
   /** What the document is called, for screen readers. */
   name: string
   /** Where it can be opened instead when it can't be drawn here. */
   openHref?: string
+  /** On the right of two sides (a desktop, the open Duo): no title over it, so
+   *  it takes the height the page has. */
+  beside?: boolean
 }) {
   const [page, setPage] = useState(1)
   if (useDepsChanged([url])) setPage(1)
@@ -40,9 +43,11 @@ export function PdfPages({ url, name, openHref }: {
       <div className="relative flex w-full justify-center">
         {shown ? (
           <img src={shown.src} alt={`${name}, page ${shown.page} of ${shown.total}`} data-testid="pdf-page"
-            className={cn("max-h-[max(13rem,calc(100dvh-var(--hh-tabbar-clear)-var(--hh-page-bar-h,5rem)-env(safe-area-inset-top)-17rem))] w-auto max-w-full rounded-lg border border-[var(--hh-line)] shadow-[0_6px_24px_rgba(15,23,42,0.14)] transition-opacity lg:max-h-[calc(100dvh-21rem)]", moving && "opacity-60")} />
+            className={cn("w-auto max-w-full rounded-lg border border-[var(--hh-line)] shadow-[0_6px_24px_rgba(15,23,42,0.14)] transition-opacity",
+              beside ? "max-h-[calc(100dvh-17.5rem)] lg:max-h-[calc(100dvh-21rem)]" : "max-h-[max(13rem,calc(100dvh-var(--hh-tabbar-clear)-var(--hh-page-bar-h,5rem)-env(safe-area-inset-top)-17rem))]", moving && "opacity-60")} />
         ) : (
-          <div className="flex h-[max(13rem,calc(100dvh-var(--hh-tabbar-clear)-var(--hh-page-bar-h,5rem)-env(safe-area-inset-top)-17rem))] w-[min(100%,15rem)] items-center justify-center rounded-lg border border-[var(--hh-line)] bg-[var(--hh-surface)] text-[var(--hh-sub)] lg:h-[calc(100dvh-21rem)] lg:w-[min(100%,20rem)]" role="status">
+          <div className={cn("flex items-center justify-center rounded-lg border border-[var(--hh-line)] bg-[var(--hh-surface)] text-[var(--hh-sub)]",
+            beside ? "h-[calc(100dvh-17.5rem)] w-[min(100%,19rem)] lg:h-[calc(100dvh-21rem)] lg:w-[min(100%,20rem)]" : "h-[max(13rem,calc(100dvh-var(--hh-tabbar-clear)-var(--hh-page-bar-h,5rem)-env(safe-area-inset-top)-17rem))] w-[min(100%,15rem)]")} role="status">
             <Loader2 className="size-6 animate-spin" aria-hidden /><span className="sr-only">Opening the manual</span>
           </div>
         )}

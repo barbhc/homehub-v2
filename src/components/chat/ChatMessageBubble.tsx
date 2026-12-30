@@ -103,7 +103,7 @@ export function ChatMessageBubble({
           className={cn(
             "rounded-2xl px-4 py-2.5",
             isUser
-              ? "bg-foreground text-background rounded-2xl rounded-br-sm px-4 py-2.5"
+              ? "bg-foreground text-background dark:bg-[var(--hh-surface2)] dark:text-foreground rounded-2xl rounded-br-sm px-4 py-2.5"
               : wide ? "w-full rounded-none p-0" : "bg-card border border-border rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm",
             message.isError && "text-destructive"
           )}

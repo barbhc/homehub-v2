@@ -707,7 +707,7 @@ export function ManualStep({
       {canContinue ? (
         <SplitPage foot eyebrow={head.eyebrow} title={head.title} subtitle={head.subtitle}
           left={<div className="flex flex-col gap-4">{content}{exits}</div>}>
-          {wide && fileUrl && file && <PdfPages url={fileUrl} name={file.name} />}
+          {wide && fileUrl && file && <PdfPages url={fileUrl} name={file.name} beside />}
           <PageFoot>{scan}</PageFoot>
         </SplitPage>
       ) : (
