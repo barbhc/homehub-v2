@@ -6,7 +6,7 @@ import { readPreviewDraft, commitReviewedDraft } from "@/modules/knowledge/servi
 import { startRescanForReview } from "@/lib/manualRescan"
 import { capacityNotice } from "@/lib/scanCapacity"
 import { TaskReviewSheet } from "./TaskReviewSheet"
-import { draftReviewCounts, keepTheseSummary, rowsFrom, savedCount, savePayloadFrom } from "./reviewRows"
+import { draftReviewCounts, keepTheseSummary, rowsFrom, savedCount, savePayloadFrom, savesUpkeep } from "./reviewRows"
 import { upkeepKindsPhrase } from "@/lib/upkeepKinds"
 import { recordParseFeedback } from "@/modules/knowledge/services/parseFeedbackService"
 import type { PreviewChunk, PreviewResult, PreviewTask } from "@/modules/knowledge/types/previewTypes"
@@ -101,7 +101,8 @@ export function ParsePickupCard({
   /** Manuals whose current read this page watched run (useItemManuals). */
   watched: ReadonlySet<string>
   /** `saved`: how many tasks and tips were kept. */
-  /** `how`: through the review, or with the card's own "Keep these". */
+  /** `how`: through a review with upkeep in it, which the short page can show;
+   *  or "keep" (tips and cleaning only), where the page's own rows are the answer. */
   onReviewSaved: (saved: number, how: "review" | "keep") => void
   /** The page exists to review this read (one item at a time, after it is added):
    *  the review opens in place as soon as its draft is here, watched or not. */
@@ -395,7 +396,7 @@ export function ParsePickupCard({
         setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
         setOpen(null)
         clearParsePending(manualId)
-        onReviewSaved(savedCount({ tasks, chunks }), "review")
+        onReviewSaved(savedCount({ tasks, chunks }), savesUpkeep(tasks) ? "review" : "keep")
         return null
       }}
       // The one review that HAS a manual behind it, so the one that can offer

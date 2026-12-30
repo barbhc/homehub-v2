@@ -237,7 +237,8 @@ export default function ItemDetailPage() {
   /** A review was saved: its tasks and its chunks (tips, specs, guides) are on
    *  the item now. The manual's own state arrives through the live list. */
   const refreshAfterReview = (saved: number, how: "review" | "keep") => {
-    // "Keep these" is a tap on a card in the page, and the page stays put.
+    // "Keep these", or a review with no upkeep in it: the page stays put, and
+    // its rows are what was kept. The short page would have nothing to list.
     if (how === "review") setJustSaved(saved)
     if (!home || !id) return
     const key = itemKey(home.home_id, id)

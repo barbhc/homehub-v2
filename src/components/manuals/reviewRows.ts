@@ -315,6 +315,10 @@ export function keepTheseSummary(
   return { cleaning: count("cleaning"), usage: count("usage"), setup: count("setup"), total: rows.length }
 }
 
+/** Whether a save put any upkeep on the item (not only cleaning, use and setup). */
+export const savesUpkeep = (tasks: PreviewTask[]): boolean =>
+  tasks.some((t) => reviewBucketFor({ ...t, keep_as_task: true }) === "maintenance")
+
 /** How many tasks and tips a save kept: the number Save's own button says. */
 export const savedCount = ({ tasks, chunks }: { tasks: PreviewTask[]; chunks: PreviewChunk[] }): number =>
   tasks.length + chunks.filter((c) => (c.tags ?? []).includes(USAGE_TIP_TAG)).length

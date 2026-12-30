@@ -124,7 +124,6 @@ export function chooseModel(read: {
     const v = value.trim()
     const key = squash(v)
     if (!key || key === serial || key === brand || seen.has(key)) return
-    // A number has a digit in it; a word alone is a product name, not a model.
     seen.add(key)
     const found = findOnLabel(words, v)
     // Where it is printed beats what the reader says it is printed next to.

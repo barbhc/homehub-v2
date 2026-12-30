@@ -295,6 +295,9 @@ describe("a first read with nothing for Tasks: 'Keep these' (HH-137)", () => {
     fireEvent.click(within(await screen.findByTestId("handoff-card")).getByRole("button", { name: "Review first" }))
     fireEvent.click(await screen.findByRole("button", { name: "Save all 6" }))
     await waitFor(() => expect(svc.commitReviewedDraft).toHaveBeenCalledTimes(1))
+    // No upkeep in it, so the page stays put: the short page (2026-12-29)
+    // lists upkeep and would have nothing to show.
+    await waitFor(() => expect(viaReview.onReviewSaved).toHaveBeenCalledWith(6, "keep"))
     viaReview.unmount()
 
     // Via the card, in one tap.

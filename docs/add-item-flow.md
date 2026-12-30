@@ -178,8 +178,8 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   until 2026-12-28 "Its brand and model"). The kind as a pill with **Change** (back to 2a; so is Back). Two
   equal cards side by side: **Scan the label** ("We'll read the brand and
   model") and **Type it** ("Brand and model, by hand"). Type it opens the Brand
-  and Model fields; a scan opens them filled, under one "From your label"
-  header row, and the two cards shrink to one short row above them. Before
+  and Model fields; a scan opens them filled beside the photo ("A label photo
+  that was read", below). Before
   either, one line says where the label is **for this kind of appliance**
   (`src/lib/labelHints.ts`; a kind it doesn't know gets the general line) with
   **"Have a photo of it?"** (the photo library, which used to live
@@ -252,6 +252,30 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   shot as the item's photo" offer: a label shot no longer becomes the item's
   picture from this screen (the item page's own photo control sets one). Mock:
   project files `what-is-it-first/after-scan/C-header-row-*.png`.
+  **SUPERSEDED 2026-12-29** by the next section.
+
+### A label photo that was read (owner, 2026-12-29, every add flow and device)
+
+Owner, adding her 3D printer: *"the model number from the label was incorrect
+(the right one was X2D)"*. Mock: https://claude.ai/artifact/He4SiM83mCBm4ty16Yto5X
+("label", "which"); approved the same day, "for every add item flow, not just
+the Duo", so it is also `/items/:id/model` and the several-at-once step.
+
+- **The photo is the page.** Her own photo, cropped to the label, with the model
+  marked on it where the reader knows its place; **Retake** and **From library**
+  under it. On two sides (a desktop, the open Duo) it is the left side.
+- **Each field says where it came from**, under it, while it still holds what
+  the label said: "From your label, next to “Model”". Typing over it drops the
+  line. A part-read names what is missing.
+- **A number is the model because of what is printed beside it**, not because it
+  is the longest (`shared/products/labelModel.ts`, used by the `ocr` function).
+- **When the label has two or three numbers that could be it, she is asked**:
+  "Which one is the model?", each with where it is printed, the best guess
+  chosen, and "Neither. I'll type it". Never a guess shown as read.
+- **"Find the manual" is the one filled button, pinned at the foot**, and goes
+  straight to the results (Screen 3). "Save without a manual" stays under it, a
+  neutral outline. The typed route keeps "Add the manual".
+- The kind is not repeated as a pill here: Back goes to "What is it?".
 
 - **"Save without a manual" saves the item and ends at its page.** A
   full-width outlined button under the Back / "Add the manual" row, with the
@@ -324,6 +348,29 @@ item 8's kind suggestion. The kind is now **required** in this lane.
   only. — review 2026-10-01 (switch-safety batch)
 - "Find it for me" is **last and badged Beta**, and says to check the model on
   the cover before scanning. — HH-107, HH-115; U4 (owner, 2026-12-23)
+- **It says that once, and one tap opens the results** (owner, 2026-12-29: "when
+  you expand the option, it repeats the text"). There is no panel under it and
+  no second button.
+- **The results are a page: "Manuals for the X2D"** (`ManualFinder`; owner,
+  2026-12-29, approved "for all devices"; mock He4SiM83 "find", "preview",
+  "nopdf"). It answers *"the text is very repetitive … There used to be a
+  preview of the file … why were none of the URL options from the manufacturer
+  itself?"*:
+  - The maker's own documents first, under the maker's name, then other sites.
+    One line each: what it is, and the site. A different model is said, never
+    hidden.
+  - Tapping one shows its **cover**, and its pages, before anything is used: a
+    page of its own on a phone, beside the list on two sides. **"Use this
+    manual" is only on the cover.** Nothing is ever attached without that tap.
+  - No PDF found: it says so, and leads to the maker's own page where there is
+    one, then a file, a link, or a web search.
+  - One component behind every door: the wizard, the several-at-once step, and
+    `/items/:id/manual`, where an existing item's "Find the manual" and "Find it
+    for me" land (a dialog has no room for a list and a cover). It creates no
+    item and saves through the same `useManualManagement` path.
+- **A chosen file shows its cover, its name and "Your upload · 24 pages"**, with
+  **Preview** and **Change**; a link has "Open the link". Reading starts only on
+  Scan the manual.
 - **Zero-byte files are refused** before any upload or AI spend. — HH-128
 - At capacity the button **stands down** and says the scan is queued and will
   start itself. — HH-124, HH-131
@@ -720,6 +767,28 @@ desktop (`DesktopItemDetail`) is unchanged.
 
 ## The review — the one decision
 
+### The review is the whole page, and so is what follows it (owner, 2026-12-29)
+
+Owner, on the open Duo: *"the task review page is not optimized for the Duo open.
+After reviewing all of the tasks, there's a bunch of sections below the save
+button. That is distracting."* Mock He4SiM83 ("review", "one by one", "after"),
+approved on every device.
+
+- **While she reviews in the page, nothing else is drawn**: the item's header, a
+  recall and every section wait until the review is over. The drawer (opened
+  from elsewhere) is unchanged.
+- **On a phone, Save is pinned at the foot**; in One by one the same bar is
+  **Skip** and **Keep**, and the card does not repeat them. On two sides (a
+  desktop, the open Duo) the list and the open task fill the page, and **Close
+  (X)** puts the review away without saving.
+- **After Save, a short page** (`ItemSaved`): "17 saved from the manual", the next
+  three jobs with when each is first due, "See all", and Ask, Manual, and Notes,
+  details and warranty. The full item page is one tap away and is what every
+  later visit opens. "Keep these", and a review that saved
+  no upkeep, go straight to the full page: its rows are what was kept.
+- **"Recommended" has room in the priority picker** (owner: it "always looks so
+  squeezed in its button"): that column is wider; the word and size are the same.
+
 ### How the review is laid out (Barb, 2026-12-27 and 28)
 
 Mock: https://claude.ai/artifact/NQQCNZ6zFXqogHdytdAaE5; its must-be-true list
@@ -980,6 +1049,16 @@ Spec: `design/demo-feedback-2026-11-18.md` (D4, "As built").
 
 Pinned by `TaskReviewSheet.level.test.tsx`, one test per must-be-true line.
 
+### Superseded by the Duo feedback (owner, 2026-12-29)
+
+| Rule | Why it no longer applies |
+|---|---|
+| Layout C (2026-12-26): after a scan, one header row with a small photo, "From your label / Check they match." and Retake | It could not show WHICH number was read, and the wrong one was. The photo leads, the model is marked on it, and each field names its place. "From library" is back beside Retake. |
+| The reader fills the model with its best guess, whatever else is on the label | A part number was filled in as the model. Two or more likely numbers are now a question. |
+| "Find it for me" opens a panel that explains itself again, with a button that starts the search | It repeated its own text. One tap opens the results. |
+| Search results are a list of links to choose from unseen, in the search's order | She was "flying blind". The maker's first, and a cover before "Use this manual". |
+| The item page keeps its sections under the review, and shows the full page after Save | "Distracting". The review is the page, then a short page says what was saved. |
+
 ### Superseded by the first-run rework (Barb, 2026-12-27 and 28)
 
 | Rule | Why it no longer applies |
@@ -1098,6 +1177,9 @@ and where they differ, the amended line governs:
 | `src/components/smart-add/ManualStep.test.tsx`, "a link can be TYPED" | The link field swapped for the card mid-word (losing focus and the text), a partial link chosen on leaving the field, a complete one that Enter or leaving does not finish, a paste that no longer finishes at once, an X that throws the link away, or a press swallowed by the swap — the step's own controls, the drop zone, or a button outside the step, Safari's no-focus press included (2026-09-30). "a press that ends WITHOUT a click": a press let go outside the window, turned into a drag, or cut off by an app switch still holding the next keyboard blur; a touch press ended at pointerup, before its click (2026-10-01) | live |
 | `ManualSection.addManual.test.tsx` + `e2e/emu/manual-link-typing.spec.ts` | On the item page's door: a typed link, then "Reference doc" — the tap lost to the swap, or the link not chosen after it; a partial link chosen on leaving the field (2026-09-30) | live |
 | Journey walks + their `snap()` notes | Visual drift — but ONLY if the note states the requirement rather than describing the screen | live |
+| `shared/products/labelModel.test.ts` + `IdentifyStep.scanResult.test.tsx` | A part or serial number read as the model; two likely numbers filled in without asking; a field still saying "From your label" after it was typed over (2026-12-29) | live |
+| `src/components/manuals/ManualFinder.test.tsx` | Results without the maker's first, "Use this manual" offered before the cover, or a file used without that tap (2026-12-29) | live |
+| `src/components/manuals/TaskReviewSheet.inPage.test.tsx` + `src/components/item-care/ItemSaved.test.tsx` | Save not pinned on a phone, Skip and Keep twice on one screen, Close saving something, or sections under what was saved (2026-12-29) | live |
 | **This file** | A change quietly undoing an earlier agreement | live |
 | `src/components/manuals/TaskReviewSheet.sections.test.tsx` | A bucket with no rail — the HH-140 mechanism, now impossible because `SECTION_RAIL` is typed `Record<ReviewBucket, string>` | live |
 | `src/components/manuals/TaskReviewSheet.nextDue.test.tsx` + `src/modules/care/services/cadenceRule.integration.test.ts` | Re-review of existing tasks: no "Next due" claimed for an untouched cadence; the date counted from the last completion; seasonal with no season asking and holding Save; the review, Your reminders and "Tune this task" writing the same date for the same change (2026-10-28) | live |

@@ -45,8 +45,28 @@ Barb, on her closed Duo: "the space is not being used effectively". In a convers
 - One header row: Ask (back) and the scope ("All home"), whose choices open under it. SUPERSEDES the
   room strip in these poses. The starter chips are not drawn in a conversation; they are on Ask.
 
-On every device, an answer's sources are one line when there are more than two, and an answer from
-general knowledge names no manual (`components/chat/answerSources.ts`).
+The conversation rules above hold on every phone, not only this one (approved 2026-12-29).
+
+On every device, an answer's sources are one line, said once, and an answer from general knowledge
+says "General advice" and names no manual (`components/chat/answerSources.ts`).
+
+## 0c. Half open, amended 2026-12-29
+
+Barb: "At half fold, the right half doesn't adjust to avoid the fold line." Then: "Can this
+adjustment only be made when somebody has the Duo half open? It then adjusts both sides to
+accommodate for the fold? My partner made this change with animation."
+
+- **Flat, nothing changes**: equal halves, the line at 433.
+- **Half open, both sides stop at the fold band** (455.5 to 495.5): the left half ends where the
+  band starts and the right half starts where it ends, so nothing is drawn in the bend. The left
+  half gains 22 and the right gives up 62.
+- **It slides** in 280 ms (`--dur-move`), and does not under Reduce Motion.
+- **SUPERSEDES "the page cannot tell flat from bent"** (0b, 1). Safari cannot; the app can. The iPhone
+  shell reads the fold (iOS 27.1) and tells the page: `window.__hhFold = { half, left, right }`
+  before the page's scripts run, and a `hh:fold` event with the same detail on every change
+  (`src/duo/`, `duo.css`). A shell without it, and every other device, stays on equal halves, so
+  this half ships before the TestFlight build that needs it.
+- Upright, closed and Split View do not move.
 
 ## 0b. The open phone, amended 2026-12-28 (this section wins where the rest differs)
 
@@ -79,9 +99,13 @@ slimmer list. Upright, closed and Split View are unchanged.
 - **Ask draws its own two sides** (`data-duo-sides`): the title, New question, Recent and Answer
   about on the left, the conversation on the right, the question box at the foot of the right half.
 - **One tap shows a task or an item on the right** (Barb, 2026-12-29: "I have to click on the task
-  twice"). A task's row used to open in place, and its arrow opened the page. Now the same tap does
-  both; the row still opens because Snooze is only there. Its arrow is not drawn while its page is
-  on the right. The task and item pages' code is fetched ahead, so the first tap does not wait.
+  twice"). A task's row used to open in place, and its arrow opened the page. Now a tap marks the row
+  and opens its page beside it; the row no longer unfolds, because Snooze is on the task page now.
+  Its arrow is not drawn while its page is on the right. The task and item pages' code is fetched
+  ahead, so the first tap does not wait.
+- **A page's one action can stand at the foot of its half** (`PageFoot`: Find the manual, Use this
+  manual), over the home-bar inset. **The manual review fills both halves edge to edge**, the list
+  left and the open task right (Barb, 2026-12-29: "not optimized for the Duo open").
 - **The open row is marked across its whole box** (O7): a row whose link is only part of it puts
   `data-duo-rowbox` on the box.
 - **Titles start on one line** in both halves (`data-duo-list`, and `.pt-safe-top` is 0 in a half).

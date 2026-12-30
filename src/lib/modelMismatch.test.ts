@@ -29,6 +29,12 @@ describe("findModelMismatch", () => {
     expect(findModelMismatch("Levoit Vital 100S manual", "Core 300")).toBeNull()
   })
 
+  it("a short model's sibling shares no prefix: H2D is not an X2D (owner's printer, 2026-12-29)", () => {
+    expect(findModelMismatch("Bambu Lab H2D User Manual.pdf", "X2D")).toBe("H2D")
+    expect(findModelMismatch("Bambu Lab X2D and H2D quick start", "X2D")).toBeNull()
+    expect(findModelMismatch("Bambu Lab quick start guide", "X2D")).toBeNull()
+  })
+
   it("says nothing when there is no model to reason about", () => {
     expect(findModelMismatch("Owner's manual", "Core 300")).toBeNull()
     expect(findModelMismatch("Levoit Core 300S manual", "")).toBeNull()

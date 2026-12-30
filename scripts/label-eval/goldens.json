@@ -1,0 +1,12 @@
+[
+  { "id": "printer-x2d", "why": "Owner, 2026-12-29: the part number was read as the model; the right one is X2D.", "brand": "Bambu Lab", "model": "X2D" },
+  { "id": "printer-no-model-word", "why": "The same printer with no \"Model\" on the label: ask, X2D first or second, never the serial.", "brand": "Bambu Lab", "ask": ["X2D", "PF004-A-US"] },
+  { "id": "dryer-above", "why": "The field name is above the value, beside another field.", "brand": "LG", "model": "DLGX3901B" },
+  { "id": "dishwasher-enr", "why": "E-Nr is the model, the Type below it is not.", "brand": "Bosch", "model": "SHPM78Z55N/01" },
+  { "id": "purifier", "why": "A plain, easy label.", "brand": "Coway", "model": "AP-1512HH(W)", "or": ["AP-1512HH"] },
+  { "id": "heater-catalog", "why": "A catalog number beside a model.", "brand": "Rheem", "model": "XG40T06EC36U1" },
+  { "id": "vacuum-two", "why": "Nothing says Model and two codes look like one.", "brand": "Miele", "ask": ["HS21", "SHAE5"] },
+  { "id": "microwave", "why": "An FCC ID is not a model.", "brand": "Sharp", "model": "R-21LCFS" },
+  { "id": "furnace-lot", "why": "A Code beside a Model No.", "brand": "York", "model": "TG9S080B12MP11" },
+  { "id": "receipt", "why": "A receipt is never asked about.", "brand": "Samsung", "model": "RF27T5501SR/AA", "or": ["RF27T5501SR"] }
+]
