@@ -12,10 +12,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { getApps, initializeApp } from "firebase-admin/app"
-import { getFirestore } from "firebase-admin/firestore"
+import { getFirestore, Timestamp } from "firebase-admin/firestore"
 import {
   acceptableContentType,
   isProjectStorageUrl,
+  offeredManualRef,
+  offeredManualUrl,
   ownManualUrl,
   projectBuckets,
   readPdfResponse,
@@ -99,6 +101,32 @@ test("a deleted manual's link is not relayed", async () => {
 
 test("an account in no home gets nothing", async () => {
   assert.equal(await ownManualUrl(db, fresh("nobody"), "https://example.com/x.pdf"), "not-member")
+})
+
+// ─── a search result, before it is attached (owner, 2026-12-29: "I'm flying
+//     blind that that is the correct manual") ──────────────────────────────────
+
+const offer = (uid, url, ms) => offeredManualRef(db, uid, url).set({ uid, url, expiresAt: Timestamp.fromMillis(Date.now() + ms) })
+
+test("a file findManual just offered THIS person may be previewed", async () => {
+  const uid = fresh("uid"), url = `https://cdn1.bambulab.com/documentation/${uid}.pdf`
+  assert.equal(await offeredManualUrl(db, uid, url), false, "not before it is offered")
+  await offer(uid, url, 60_000)
+  assert.equal(await offeredManualUrl(db, uid, url), true)
+})
+
+test("…and nobody else may, nor any other address, nor after the offer lapses", async () => {
+  const uid = fresh("uid"), other = fresh("other"), url = `https://cdn1.bambulab.com/documentation/${uid}.pdf`
+  await offer(uid, url, 60_000)
+  assert.equal(await offeredManualUrl(db, other, url), false, "offered to someone else")
+  assert.equal(await offeredManualUrl(db, uid, url + "?x=1"), false, "a different address")
+  assert.equal(await offeredManualUrl(db, uid, "https://example.com/anything.pdf"), false)
+  const stale = `https://cdn1.bambulab.com/documentation/${uid}-old.pdf`
+  await offer(uid, stale, -1000)
+  assert.equal(await offeredManualUrl(db, uid, stale), false, "lapsed")
+  // A record that is not the one its key claims is not honoured.
+  await offeredManualRef(db, uid, stale).set({ uid: other, url: stale, expiresAt: Timestamp.fromMillis(Date.now() + 60_000) })
+  assert.equal(await offeredManualUrl(db, uid, stale), false)
 })
 
 // ─── what comes back must be a PDF ───────────────────────────────────────────

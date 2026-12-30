@@ -339,6 +339,8 @@ export interface DesktopItemDetailProps {
   /** The hand-off card (ParsePickupCard), above the tabs: under the name, over
    *  the upkeep it will fill (HH-161). */
   handoffSlot?: React.ReactNode
+  /** The review is open in the page: the tabs and the rail wait until it is done. */
+  reviewing?: boolean
   faqs: ChatFaq[]
   historyKey: number
   onBack: () => void
@@ -354,7 +356,7 @@ export interface DesktopItemDetailProps {
 type TabId = "tasks" | "guides" | "fix" | "saved" | "activity"
 
 export function DesktopItemDetail({
-  item, rooms, homeId, tasks, chunks, manualState, notificationsBlocked, handoffSlot, faqs, historyKey, onBack, onEdit, onOpenManualPage, onItemUpdate, manualSectionProps, focusTaskId = null, onTaskAdded, onEditTask,
+  item, rooms, homeId, tasks, chunks, manualState, notificationsBlocked, handoffSlot, reviewing = false, faqs, historyKey, onBack, onEdit, onOpenManualPage, onItemUpdate, manualSectionProps, focusTaskId = null, onTaskAdded, onEditTask,
 }: DesktopItemDetailProps) {
   const navigate = useNavigate()
   const Glyph = glyphFor(item)
@@ -490,10 +492,11 @@ export function DesktopItemDetail({
       )}
 
       {/* main + rail */}
-      <div className="grid items-start gap-6" style={{ gridTemplateColumns: "minmax(0,1.7fr) minmax(260px,1fr)" }}>
+      <div className="grid items-start gap-6" style={{ gridTemplateColumns: reviewing ? "minmax(0,1fr)" : "minmax(0,1.7fr) minmax(260px,1fr)" }}>
         {/* MAIN: tabs */}
         <div>
           {handoffSlot && <div className="mb-4">{handoffSlot}</div>}
+          <div hidden={reviewing} data-testid="item-sections">
           <div className="mb-4 flex gap-1" style={{ borderBottom: `1px solid ${LINE}` }}>
             {visibleTabs.map((tb) => {
               const on = tab === tb.id
@@ -540,11 +543,11 @@ export function DesktopItemDetail({
               <HistorySection homeId={homeId} itemId={item.item_unit_id} refreshKey={historyKey} />
             </div>
           )}
+          </div>
         </div>
 
         {/* RAIL */}
-        <div className="flex flex-col gap-4">
-  
+        <div hidden={reviewing} className={reviewing ? undefined : "flex flex-col gap-4"}>
           {/* Warranty — status-first */}
           <WarrantyPanel item={item} homeId={homeId} onEdit={onEdit} onItemUpdate={onItemUpdate} />
 

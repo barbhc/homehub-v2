@@ -50,11 +50,22 @@ export function installDuoFold(): () => void {
     root.style.setProperty("--duo-fold-r", `${fold.right}px`)
     root.setAttribute("data-duo-fold", "half")
   }
-  const on = (e: Event) => apply((e as CustomEvent<unknown>).detail)
+  const now = () => (window as { __hhFold?: unknown }).__hhFold
+  // Leaving the app half open says "flat" then "half" again within a moment
+  // (seen in the Duo simulator, 2026-12-29). Off screen nothing moves; coming
+  // back reads whatever the phone says by then.
+  const on = (e: Event) => {
+    if (!document.hidden) apply((e as CustomEvent<unknown>).detail)
+  }
+  const onVisible = () => {
+    if (!document.hidden) apply(now())
+  }
   window.addEventListener(EVENT, on)
-  apply((window as { __hhFold?: unknown }).__hhFold)
+  document.addEventListener("visibilitychange", onVisible)
+  apply(now())
   return () => {
     window.removeEventListener(EVENT, on)
+    document.removeEventListener("visibilitychange", onVisible)
     apply(null)
   }
 }

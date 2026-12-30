@@ -71,5 +71,17 @@ export function findModelMismatch(title: string, typedModel: string): string | n
     if (shared < 3) continue
     if (!best || shared > best.shared) best = { text: raw.trim().replace(/[^\w-]+$/, ""), shared }
   }
-  return best ? best.text : null
+  if (best) return best.text
+
+  // A short model's sibling shares no prefix at all: "H2D" for an "X2D"
+  // (owner's printer, 2026-12-29). Same length, letters and digits in the same
+  // places, and nothing in the title names the typed one.
+  const shape = (v: string) => v.replace(/[A-Z]/g, "A").replace(/[0-9]/g, "9")
+  if (typed.length <= 5 && /\d/.test(typed) && /[A-Z]/.test(typed)) {
+    for (const w of words) {
+      const norm = normalizeModel(w)
+      if (norm !== typed && shape(norm) === shape(typed)) return w.replace(/[^\w-]+$/, "").replace(/^[^\w]+/, "")
+    }
+  }
+  return null
 }

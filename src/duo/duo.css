@@ -599,6 +599,40 @@ html[data-duo="open"] [data-duo-split] {
 html[data-duo="open"] [data-duo-split] [data-duo-picture] {
   display: block;
 }
+/* A page with its one action pinned (PageFoot; mock He4SiM83): each side runs
+   the half's height, and the bar stands at the foot of its own half, edge to
+   edge. */
+html[data-duo="open"] [data-duo-split][data-has-foot] {
+  align-items: stretch;
+  min-height: calc(100dvh - 38px); /* the half's 14 top padding and the page's own 24 */
+  padding-bottom: 0;
+}
+html[data-duo="open"] [data-duo-split] [data-duo-foot][data-duo-bar] {
+  position: sticky;
+  inset: auto;
+  bottom: 0;
+  z-index: 10;
+  max-width: none;
+  max-height: none;
+  margin: auto -20px 0; /* out to the half's edges */
+  padding-inline: 20px;
+}
+/* The line between the halves, where a page draws both itself. */
+html[data-duo="open"] [data-duo-split][data-has-foot]::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--duo-half-r);
+  border-left: 1px solid var(--hh-line);
+}
+html[data-duo="open"][data-duo-fold="half"] [data-duo-split][data-has-foot]::before {
+  border-left-color: transparent; /* the fold divides them */
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page]:has([data-has-foot]),
+html[data-duo="open"][data-native="true"] [data-duo-main]:has(> * [data-has-foot]) {
+  padding-bottom: 0; /* the bars paint through the home-bar inset themselves */
+}
 html[data-duo="open"] [data-duo-front] > :first-child {
   padding-top: 28px;
 }

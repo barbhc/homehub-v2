@@ -6,7 +6,7 @@
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { isPdfCandidate, looksOfficial, rankCandidates } from "../lib/firebase/functions/src/products/findManual.js"
+import { isPdfCandidate, looksOfficial, manufacturerDomain, mergeCandidates, officialPage, rankCandidates } from "../lib/firebase/functions/src/products/findManual.js"
 
 // ── what counts as a fetchable manual ────────────────────────────────────────
 
@@ -105,4 +105,53 @@ test("rankCandidates: empty in, empty out (no manual online is a valid answer)",
 test("rankCandidates: surfaces the host, because that's how a person judges trust", () => {
   const out = rankCandidates([{ title: "m", url: "https://media3.bosch-home.com/a.pdf" }], "Bosch", "SHPM65Z55N")
   assert.equal(out[0].host, "media3.bosch-home.com")
+})
+
+// ── the maker's own site (owner, 2026-12-29: "why were none of the URL options
+//    from the manufacturer itself?") ─────────────────────────────────────────
+
+// What a search for a Bambu Lab printer returns: manual farms' PDFs, and the
+// maker's site only as web pages.
+const BAMBU = [
+  { title: "Bambu Lab X2D User Manual", url: "https://manuals.plus/m/bambu-lab-x2d.pdf" },
+  { title: "Bambu Lab X2D quick start", url: "https://www.manualslib.com/manual/1234/Bambu-Lab-X2d.pdf" },
+  { title: "Documentation | Bambu Lab", url: "https://bambulab.com/en/support/documentation" },
+  { title: "X2D manual | Bambu Lab Wiki", url: "https://wiki.bambulab.com/en/x2d/manual" },
+]
+
+test("manufacturerDomain: learned from a result on the maker's host, page or PDF", () => {
+  assert.equal(manufacturerDomain(BAMBU, "Bambu Lab"), "bambulab.com")
+  assert.equal(manufacturerDomain([{ title: "t", url: "https://media3.bosch-home.com/x" }], "Bosch"), "bosch-home.com")
+  assert.equal(manufacturerDomain([{ title: "t", url: "https://www.lg.com/uk/support" }], "LG"), "lg.com")
+  assert.equal(manufacturerDomain([{ title: "t", url: "https://www.dyson.co.uk/support" }], "Dyson"), "dyson.co.uk")
+})
+
+test("manufacturerDomain: never guessed — no maker result, no domain; a manual farm is not the maker", () => {
+  assert.equal(manufacturerDomain(BAMBU.slice(0, 2), "Bambu Lab"), null)
+  assert.equal(manufacturerDomain([{ title: "t", url: "https://www.manualslib.com/brand/bosch/" }], "Bosch"), null)
+  assert.equal(manufacturerDomain([{ title: "t", url: "http://localhost/bosch" }], "Bosch"), null)
+  assert.equal(manufacturerDomain([], "Bosch"), null)
+})
+
+test("officialPage: the maker's page that names the model, as a link to open — never its home page, never a PDF", () => {
+  const page = officialPage(BAMBU, "Bambu Lab", "X2D")
+  assert.deepEqual(page, { url: "https://wiki.bambulab.com/en/x2d/manual", title: "X2D manual | Bambu Lab Wiki", host: "wiki.bambulab.com", official: true, kind: "page" })
+  // The documentation index names no model: not offered.
+  assert.equal(officialPage(BAMBU.slice(0, 3), "Bambu Lab", "X2D"), null)
+  assert.equal(officialPage([{ title: "X2D", url: "https://cdn1.bambulab.com/x2d.pdf" }], "Bambu Lab", "X2D"), null)
+  assert.equal(officialPage([{ title: "X2D manual", url: "https://manuals.plus/bambu-lab-x2d" }], "Bambu Lab", "X2D"), null)
+  // A model too short to match safely is not matched at all.
+  assert.equal(officialPage([{ title: "Bambu Lab A1", url: "https://bambulab.com/en/a1" }], "Bambu Lab", "A1"), null)
+})
+
+test("mergeCandidates: the maker's results lead, nothing twice, still capped at 4", () => {
+  const farms = rankCandidates(BAMBU, "Bambu Lab", "X2D")
+  assert.equal(farms.length, 2)
+  assert.ok(farms.every((c) => !c.official))
+  const own = rankCandidates([{ title: "X2D User Manual", url: "https://cdn1.bambulab.com/documentation/X2D-manual.pdf" }], "Bambu Lab", "X2D")
+  const merged = mergeCandidates(own, [...farms, ...own])
+  assert.deepEqual(merged.map((c) => c.host), ["cdn1.bambulab.com", "manuals.plus", "manualslib.com"])
+  const many = mergeCandidates([officialPage(BAMBU, "Bambu Lab", "X2D")], [...farms, ...farms.map((c) => ({ ...c, url: c.url + "?2" })), ...farms.map((c) => ({ ...c, url: c.url + "?3" }))])
+  assert.equal(many.length, 4)
+  assert.equal(many[0].kind, "page")
 })

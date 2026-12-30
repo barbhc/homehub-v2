@@ -18,7 +18,7 @@ export function PageTitle({ children, className }: { children: ReactNode; classN
  * the answer. On a phone the picture is left out and the answer follows the
  * title.
  */
-export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, picture, left, children, className }: {
+export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, picture, left, children, className, foot = false }: {
   /** Above the title: Back, or whose step this is. */
   eyebrow?: ReactNode
   title: string
@@ -31,10 +31,14 @@ export function SplitPage({ eyebrow, title, titleHidden = false, subtitle, pictu
   left?: ReactNode
   children?: ReactNode
   className?: string
+  /** A PageFoot is inside: both sides run the page's height, so it stands at
+   *  the foot of its own, and a phone leaves room for it. */
+  foot?: boolean
 }) {
   return (
-    <div data-testid="split-page" data-duo-split="" className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14", className)}>
-      <div className="flex min-w-0 flex-col gap-5">
+    <div data-testid="split-page" data-duo-split="" data-has-foot={foot ? "" : undefined} className={cn("mx-auto flex w-full max-w-xl flex-col gap-5 lg:grid lg:max-w-[930px] lg:grid-cols-2 lg:items-start lg:gap-14",
+      foot && "-mt-3 gap-4 pb-[var(--hh-page-bar-h,0px)] lg:mt-0 lg:min-h-[calc(100dvh-8.5rem)] lg:items-stretch lg:pb-0", className)}>
+      <div className={cn("flex min-w-0 flex-col", foot ? "gap-3" : "gap-5")}>
         {eyebrow}
         {titleHidden ? <h1 className="sr-only">{title}</h1> : <div>
           <PageTitle>{title}</PageTitle>

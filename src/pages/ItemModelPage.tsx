@@ -53,7 +53,7 @@ export default function ItemModelPage() {
     return () => { cancelled = true }
   }, [homeId, id, attempt])
 
-  const save = async (thenManual: boolean) => {
+  const save = async (then: "item" | "manual" | "search") => {
     if (!homeId || !id || !loaded) return
     setSaving(true)
     setError(null)
@@ -63,40 +63,41 @@ export default function ItemModelPage() {
       setError(res.error)
       return
     }
-    navigate(thenManual ? `/items/${id}?addManual=1` : `/items/${id}`, { replace: true })
+    navigate(then === "search" ? `/items/${id}/manual` : then === "manual" ? `/items/${id}?addManual=1` : `/items/${id}`, { replace: true })
   }
 
   const name = loaded?.item.display_name ?? ""
+  const head = {
+    eyebrow: loaded && (
+      <div className="text-[0.8125rem] font-semibold" style={{ color: "var(--hh-sub)" }} data-testid="item-model-eyebrow">
+        {[name, loaded.roomName].filter(Boolean).join(" · ")}
+      </div>
+    ),
+    subtitle: "Homehub uses them to find its manual.",
+    picture: loaded && <PicturePanel kinds={[kindOf(loaded.item) ?? "other"]} />,
+  }
   return (
     <PageContainer>
-      <SplitPage
-        eyebrow={loaded && (
-          <div className="text-[0.8125rem] font-semibold" style={{ color: "var(--hh-sub)" }} data-testid="item-model-eyebrow">
-            {[name, loaded.roomName].filter(Boolean).join(" · ")}
-          </div>
-        )}
-        title="Brand and model"
-        subtitle="Homehub uses them to find its manual."
-        picture={loaded && <PicturePanel kinds={[kindOf(loaded.item) ?? "other"]} />}
-      >
-        {loadError ? (
-          <LoadErrorState title="Couldn't load this item" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-        ) : loaded ? (
-          <IdentifyStep
-            mode="appliance"
-            data={data}
-            onModeChange={() => {}}
-            onDataChange={setData}
-            onConfirm={() => void save(true)}
-            onSaveWithoutManual={() => void save(false)}
-            isCreating={saving}
-            error={error}
-            onRetry={() => setError(null)}
-            onLabelPhoto={setLabelPhoto}
-            existingItemName={name}
-          />
-        ) : null}
-      </SplitPage>
+      {loaded && !loadError ? (
+        <IdentifyStep
+          mode="appliance"
+          data={data}
+          onModeChange={() => {}}
+          onDataChange={setData}
+          onConfirm={(search) => void save(search ? "search" : "manual")}
+          onSaveWithoutManual={() => void save("item")}
+          isCreating={saving}
+          error={error}
+          onRetry={() => setError(null)}
+          onLabelPhoto={setLabelPhoto}
+          existingItemName={name}
+          head={head}
+        />
+      ) : (
+        <SplitPage title="Brand and model" subtitle={head.subtitle}>
+          {loadError && <LoadErrorState title="Couldn't load this item" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />}
+        </SplitPage>
+      )}
     </PageContainer>
   )
 }

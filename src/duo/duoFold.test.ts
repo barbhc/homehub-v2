@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { getDuoFold, installDuoFold, readFoldMessage } from "./duoFold"
 import { duoCollisionPadding } from "./layerBounds"
 
@@ -53,6 +53,19 @@ describe("installDuoFold", () => {
     ;(window as { __hhFold?: unknown }).__hhFold = HALF
     off = installDuoFold()
     expect(root.getAttribute("data-duo-fold")).toBe("half")
+  })
+
+  it("nothing moves while the app is off screen; coming back reads the phone", () => {
+    off = installDuoFold()
+    ;(window as { __hhFold?: unknown }).__hhFold = HALF
+    say(HALF)
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+    say({ half: false, left: 0, right: 0 })
+    expect(root.getAttribute("data-duo-fold")).toBe("half")
+    hidden.mockRestore()
+    ;(window as { __hhFold?: unknown }).__hhFold = { half: false, left: 0, right: 0 }
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(root.hasAttribute("data-duo-fold")).toBe(false)
   })
 
   it("keeps menus on their own side of the fold", () => {

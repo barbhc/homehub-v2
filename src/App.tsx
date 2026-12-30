@@ -101,6 +101,7 @@ const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const ItemModelPage = lazyWithRetry(() => import("@/pages/ItemModelPage"))
+const ItemManualPage = lazyWithRetry(() => import("@/pages/ItemManualPage"))
 const ItemModelsPage = lazyWithRetry(() => import("@/pages/ItemModelsPage"))
 const OnboardingModelsPage = lazyWithRetry(() => import("@/pages/OnboardingModelsPage"))
 const MoreItemsPage = lazyWithRetry(() => import("@/pages/MoreItemsPage"))
@@ -249,6 +250,8 @@ function App() {
                 <Route path="/home-setup" element={<Navigate to="/your-home" replace />} />
                 {/* Brand and model for an item that exists (Add My Exact Models). */}
                 <Route path="/items/:id/model" element={<ItemModelPage />} />
+                {/* Find or add its manual, with the results and their covers. */}
+                <Route path="/items/:id/manual" element={<ItemManualPage />} />
                 {/* Several added on Home: their exact models, one at a time (Sonia I2). */}
                 <Route path="/items/models" element={<ItemModelsPage />} />
                 {/* "What else do you have?", from the end of that. */}

@@ -745,6 +745,21 @@ test("Vision and APNs bodies are parsed, never cast", () => {
   assert.equal(X.apnsReason("<html>"), null)
 })
 
+test("visionWords: every word with its place, as fractions of the photo; [] without places", () => {
+  const poly = (x0, y0, x1, y1) => ({ vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] })
+  const body = { responses: [{
+    fullTextAnnotation: { text: "MODEL X2D", pages: [{ width: 1000, height: 500 }] },
+    textAnnotations: [
+      { description: "MODEL X2D", boundingPoly: poly(100, 50, 500, 100) },
+      { description: "MODEL", boundingPoly: poly(100, 50, 250, 100) },
+      { description: "X2D", boundingPoly: poly(400, 50, 500, 100) },
+      { description: 7 }, null,
+    ],
+  }] }
+  assert.deepEqual(X.visionWords(body).map((w) => [w.text, w.x0, w.y1]), [["MODEL", 0.1, 0.2], ["X2D", 0.4, 0.2]])
+  for (const bad of [null, {}, { responses: [] }, { responses: [{ fullTextAnnotation: { text: "X" } }] }]) assert.deepEqual(X.visionWords(bad), [])
+})
+
 test("ocr: the upload must be base64 — a data-URL prefix is tolerated, markup is not", () => {
   assert.equal(OcrRequest.safeParse({ image: "/9j/4AAQSkZJRg==" }).success, true)
   assert.equal(OcrRequest.safeParse({ image: "data:image/jpeg;base64,/9j/4AAQ" }).success, true)

@@ -144,3 +144,68 @@ test("the IMAGE path is not grounded — it can see the logo the OCR missed", as
   const res = await runOcrImageExtract(call, "aGVsbG8=", "image/jpeg")
   assert.equal(res.brand, "LG")
 })
+
+// ── Which number is the model (owner, 2026-12-29: "the right one was X2D") ──
+const PRINTER = "Bambu Lab\nMODEL X2D\nP/N SA0-4471-02\nS/N 09C00A4C2901"
+const w = (text, x0, y0) => ({ text, x0, x1: x0 + text.length * 0.02, y0, y1: y0 + 0.05 })
+const PRINTER_WORDS = [
+  w("Bambu", 0.1, 0.1), w("Lab", 0.22, 0.1), w("MODEL", 0.1, 0.2), w("X2D", 0.4, 0.2),
+  w("P/N", 0.1, 0.3), w("SA0-4471-02", 0.4, 0.3), w("S/N", 0.1, 0.4), w("09C00A4C2901", 0.4, 0.4),
+]
+const read = (over) => async () => JSON.stringify({
+  brand: "Bambu Lab", model: "SA0-4471-02", name: "Bambu Lab SA0-4471-02", serialNumber: "09C00A4C2901",
+  category: "3d printer", purchaseDate: null, purchasePrice: null, docType: "nameplate", confidence: 0.8,
+  modelCandidates: [{ value: "SA0-4471-02", printedNextTo: "P/N" }, { value: "X2D", printedNextTo: "MODEL" }],
+  ...over,
+})
+
+test("the number printed next to MODEL wins over the part number read first", async () => {
+  const r = await runOcrExtract(read(), PRINTER, { words: PRINTER_WORDS })
+  assert.equal(r.model, "X2D")
+  assert.equal(r.name, "Bambu Lab X2D", "the name follows the model")
+  assert.equal(r.modelNextTo, "MODEL")
+  assert.ok(Math.abs(r.modelBox.x - 0.4) < 1e-9)
+  assert.equal("modelCandidates" in r, false, "nothing to ask")
+})
+
+test("a label that does not settle it sends the choices, never a silent guess", async () => {
+  const r = await runOcrExtract(read({ modelCandidates: [{ value: "SA0-4471-02", printedNextTo: "P/N" }, { value: "X2D", printedNextTo: null }] }),
+    "Bambu Lab\nX2D\nP/N SA0-4471-02\nS/N 09C00A4C2901")
+  assert.equal(r.model, "X2D")
+  assert.deepEqual(r.modelCandidates.map((c) => c.value), ["X2D", "SA0-4471-02"])
+})
+
+test("a choice that isn't in the text is not offered; junk is ignored", async () => {
+  const r = await runOcrExtract(read({ modelCandidates: [{ value: "H2D", printedNextTo: "MODEL" }, "x", null, { value: 7 }, { value: "X2D", printedNextTo: "MODEL" }] }), PRINTER)
+  assert.equal(r.model, "X2D")
+  assert.equal("modelCandidates" in r, false)
+})
+
+test("the photo goes along with the text, so Claude sees the layout", async () => {
+  let seen
+  const call = async (a) => { seen = a; return "{}" }
+  await runOcrExtract(call, PRINTER, { photo: { base64: "aGVsbG8=", mediaType: "image/jpeg" } })
+  assert.deepEqual(seen.content.map((b) => b.type), ["image", "text"])
+  await runOcrExtract(call, PRINTER)
+  assert.deepEqual(seen.content.map((b) => b.type), ["text"])
+})
+
+test("a logo brand is kept only when the photo was sent and it says it is a logo", async () => {
+  const photo = { base64: "aGVsbG8=", mediaType: "image/jpeg" }
+  const text = "MODEL WM3900HBA"
+  const lg = (brandFromLogo) => read({ brand: "LG", model: "WM3900HBA", name: null, modelCandidates: [], brandFromLogo })
+  assert.equal((await runOcrExtract(lg(true), text, { photo })).brand, "LG")
+  assert.equal((await runOcrExtract(lg(false), text, { photo })).brand, null)
+  assert.equal((await runOcrExtract(lg(true), text)).brand, null)
+})
+
+test("a receipt keeps the model it read and never asks", async () => {
+  const r = await runOcrExtract(read({ docType: "receipt", model: "X2D" }), PRINTER, { words: PRINTER_WORDS })
+  assert.equal(r.model, "X2D")
+  assert.equal("modelCandidates" in r, false)
+})
+
+test("the serial number is never the model", async () => {
+  const r = await runOcrExtract(read({ model: "09C00A4C2901", modelCandidates: [] }), PRINTER)
+  assert.equal(r.model, null)
+})

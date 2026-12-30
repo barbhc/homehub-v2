@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -85,6 +85,7 @@ export function ParsePickupCard({
   watched,
   onReviewSaved,
   onFound,
+  onInlineReview,
   openHere = false,
 }: {
   homeId: string
@@ -107,6 +108,9 @@ export function ParsePickupCard({
   /** What the read found, once its draft is on hand (null while it isn't): the
    *  empty Upkeep card counts it too, from this one count. */
   onFound?: (found: ManualFound | null) => void
+  /** Whether the review is open IN the page: the page then shows nothing under
+   *  it (owner, 2026-12-29: "a bunch of sections below the save button"). */
+  onInlineReview?: (open: boolean) => void
 }) {
   // Freeze-prep is suppressed before the review rather than at save.
   const { profile } = useHomeProfile(homeId)
@@ -269,6 +273,13 @@ export function ParsePickupCard({
   useEffect(() => {
     onFound?.(foundTotal === null ? null : { total: foundTotal, maintenance: foundMaintenance })
   }, [onFound, foundTotal, foundMaintenance])
+  // Before paint, so the sections never flash under a review that just opened.
+  const inlineReview = open === "inline" && draft !== null
+  useLayoutEffect(() => {
+    if (!inlineReview) return
+    onInlineReview?.(true)
+    return () => onInlineReview?.(false)
+  }, [inlineReview, onInlineReview])
   const typicalTasks = typical && typical.key === draftKey ? typical.tasks : undefined
   // A failed read is always said. "No draft" is said only when someone asked
   // for this review — otherwise it is the quiet moment after a save elsewhere,

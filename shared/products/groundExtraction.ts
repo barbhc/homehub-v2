@@ -19,7 +19,9 @@
  * them, and then flows into the item's name, the product lookup and the parse.
  *
  * NOT applied to the image path: there the model sees the logo the OCR missed,
- * which is the entire reason that fallback exists.
+ * which is the entire reason that fallback exists. Since 2026-12-29 the text
+ * path sees the photo too, so a brand it says it read from the LOGO is kept
+ * (`brandIsLogo`); a brand with neither the text nor that claim still goes.
  */
 
 export type GroundableExtraction = {
@@ -34,10 +36,10 @@ function squash(v: string): string {
   return v.replace(/[^a-z0-9]/gi, "").toUpperCase()
 }
 
-export function groundInText<T extends GroundableExtraction>(e: T, text: string): T {
+export function groundInText<T extends GroundableExtraction>(e: T, text: string, brandIsLogo = false): T {
   const haystack = squash(text)
   const present = (v: string | null) => !!v && squash(v).length > 0 && haystack.includes(squash(v))
-  const brand = present(e.brand) ? e.brand : null
+  const brand = brandIsLogo || present(e.brand) ? e.brand : null
   const model = present(e.model) ? e.model : null
   // The name is composed from brand + model, so it inherits their evidence:
   // dropping it avoids leaving "Whirlpool WM3900HBA" behind after the brand

@@ -14,9 +14,11 @@
  *     project's bucket;
  *   - a LINKED manual → the manual's own `sourceRef` (the manufacturer URL
  *     the user attached, often via findManual).
- * So those are the two things it now relays — and nothing else.
+ * So those are the two things it relays, plus a search result this person was
+ * just offered (offeredManualUrl, below) — and nothing else.
  */
-import type { Firestore } from "firebase-admin/firestore"
+import { createHash } from "node:crypto"
+import type { DocumentReference, Firestore, Timestamp } from "firebase-admin/firestore"
 import { looksLikePdf } from "../../../../shared/parse/parseErrors.js"
 
 /** The project's Storage bucket names, from the runtime's own config. */
@@ -87,6 +89,30 @@ export async function ownManualUrl(db: Firestore, uid: string, url: string): Pro
     if (hits.docs.some((d) => d.get("deletedAt") == null)) return "yes"
   }
   return "no"
+}
+
+/**
+ * A third thing, since 2026-12-29: a file findManual has JUST offered this
+ * person. The owner: "There used to be a preview of the file that doesn't
+ * appear anymore. I'm flying blind that that is the correct manual." Closing
+ * the open relay (C7b) had closed the one preview that matters most, the look
+ * at a search result BEFORE it becomes the item's manual.
+ *
+ * Still not an open relay: the address must be one our own search returned to
+ * this account (findManual writes the record; no client can), it passed the
+ * same offer rules as the list on screen, and the record lapses in a day.
+ */
+export const OFFER_TTL_MS = 24 * 60 * 60 * 1000
+
+export function offeredManualRef(db: Firestore, uid: string, url: string): DocumentReference {
+  return db.collection("offeredManuals").doc(createHash("sha256").update(`${uid}\n${url}`).digest("hex"))
+}
+
+export async function offeredManualUrl(db: Firestore, uid: string, url: string, now = Date.now()): Promise<boolean> {
+  const snap = await offeredManualRef(db, uid, url).get()
+  if (!snap.exists || snap.get("uid") !== uid || snap.get("url") !== url) return false
+  const expiresAt = snap.get("expiresAt") as Timestamp | undefined
+  return !!expiresAt && expiresAt.toMillis() > now
 }
 
 /** Declared types a PDF is served under in the wild. The bytes are checked

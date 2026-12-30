@@ -13,6 +13,8 @@ import { getTaskTemplatesWithSchedulesByItem } from "@/modules/care"
 import { getChunksByItem, updateChunkSourcePages } from "@/modules/knowledge"
 import { useManualManagement, useManualUrls } from "@/hooks/useManualManagement"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { collection, getDocs, query, where } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
@@ -107,6 +109,9 @@ export default function ItemDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   /** What a finished read found, from the hand-off card's own count. */
   const [manualFound, setManualFound] = useState<ManualFound | null>(null)
+  /** The manual review is open in the page (ParsePickupCard). */
+  const [reviewing, setReviewing] = useState(false)
+  const openDuo = useDuoPose() === "open"
   // HH-157: a row's Edit opens the same review the Review tasks button does.
   const reviewRef = useRef<ReviewItemTasksHandle>(null)
   const [allHomeTags, setAllHomeTags] = useState<string[]>([])
@@ -373,6 +378,7 @@ export default function ItemDetailPage() {
       watched={live.watched}
       onReviewSaved={refreshAfterReview}
       onFound={setManualFound}
+      onInlineReview={setReviewing}
     />
   ) : null
 
@@ -410,6 +416,7 @@ export default function ItemDetailPage() {
     parsingManualId: manualMgmt.parsingManualId,
     deletingManualId: manualMgmt.deletingManualId,
     handleOpenAddManual: manualMgmt.handleOpenAddManual,
+    onFindManual: () => navigate(`/items/${id}/manual`),
     handleAddManual: manualMgmt.handleAddManual,
     handleReadManual: manualMgmt.handleReadManual,
     handleFillGaps: manualMgmt.handleFillGaps,
@@ -591,6 +598,7 @@ export default function ItemDetailPage() {
           manualState={manualState}
           notificationsBlocked={notificationsBlocked}
           handoffSlot={handoff}
+          reviewing={reviewing}
           faqs={faqs}
           historyKey={historyKey}
           onBack={() => navigate("/inventory")}
@@ -602,7 +610,9 @@ export default function ItemDetailPage() {
         />
       ) : (
       <div className="-mx-4 sm:-mx-6">
-        <div className="mx-auto w-full max-w-[460px]">
+        {/* The open iPhone Duo's review is two sides across both halves, so
+            the phone column's width is not its width (owner, 2026-12-29). */}
+        <div className={cn("mx-auto w-full", !(reviewing && openDuo) && "max-w-[460px]")}>
           <RefinedItemDetail
             key={item.item_unit_id}
             onTaskAdded={load.reload}
@@ -615,6 +625,7 @@ export default function ItemDetailPage() {
             manualState={manualState}
             notificationsBlocked={notificationsBlocked}
             handoffSlot={handoff}
+            reviewing={reviewing}
             onBack={() => navigate("/inventory")}
             onOpenManualPage={(page) => openManualPage(page)}
             canOpenManual={!!manualPdfUrl}

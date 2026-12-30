@@ -10,6 +10,7 @@ import * as Sentry from "@sentry/react"
 import { FirebaseError } from "firebase/app"
 import { callable } from "@/integrations/firebase"
 import { downscaleImage } from "@/lib/downscaleImage"
+import type { LabelBox, ModelCandidate } from "../../../../shared/products/labelModel"
 
 export type OcrDocType = "nameplate" | "receipt" | "unknown"
 
@@ -29,6 +30,13 @@ export type OcrExtraction = {
   parseWarning?: string
   /** Which engine produced the extraction (telemetry). */
   engine?: "vision" | "claude-vision"
+  /** The words printed beside the model on the label ("Model"). */
+  modelNextTo?: string | null
+  /** Where the model is on the photo, in fractions of its size. */
+  modelBox?: LabelBox | null
+  /** Two or three numbers that could each be the model: ask which one. Absent
+   *  when the label settles it. */
+  modelCandidates?: ModelCandidate[]
 }
 
 export type OcrResult =

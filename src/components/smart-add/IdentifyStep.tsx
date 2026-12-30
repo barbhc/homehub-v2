@@ -17,8 +17,8 @@
  */
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react"
 import { applyScannedIdentity, scannedFieldsChanged } from "@/lib/scanPrecedence"
-import { Camera, Check, ChevronDown, ChevronLeft, Keyboard, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin } from "lucide-react"
-import { InlineError, PageHeader, SectionCard } from "@/components/layout"
+import { Camera, Check, ChevronDown, Keyboard, Loader2, BookOpenCheck, BellRingIcon, Sparkles, MapPin } from "lucide-react"
+import { InlineError, PageHeader, SectionCard, SplitPage } from "@/components/layout"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { RoomSelector } from "@/components/smart-add/RoomSelector"
@@ -44,6 +44,8 @@ import {
 import { useCurrentHome, getRooms } from "@/modules/home"
 import { cn } from "@/lib/utils"
 import { useDepsChanged } from "@/hooks/useDepsChanged"
+import { BackLink, FromLabel, LabelResult, WhichModel } from "./LabelResult"
+import type { LabelBox, ModelCandidate } from "../../../shared/products/labelModel"
 import { missingToAdd, KIND_CATEGORY, kindChipsToOffer, pickedKindLabel } from "./identifyData"
 import type { KindInput } from "../../../shared/care/library"
 
@@ -73,7 +75,9 @@ type IdentifyStepProps = {
   data: IdentifyData
   onModeChange: (mode: IdentifyMode) => void
   onDataChange: (data: IdentifyData) => void
-  onConfirm: () => void
+  /** The filled button. `search` is true from a read label's "Find the manual":
+   *  go straight to the search results, not to the ways to add one. */
+  onConfirm: (search?: boolean) => void
   /** Appliance lane only: save the item and end at its page, skipping the
    *  manual step (Sonia, 2026-12-14; Barb picked option A1, 2026-12-17).
    *  Absent = no button, so a caller that has not wired it never shows a
@@ -97,6 +101,9 @@ type IdentifyStepProps = {
   /** With `existingItemName`: what sits under the outlined button in place of
    *  "Saves to your …" (the step-through puts "Skip this one" there). */
   saveNote?: ReactNode
+  /** With `existingItemName`: the page's own head. This step draws the page, so
+   *  a read label can put its photo where the item's picture was. */
+  head?: { eyebrow: ReactNode; picture?: ReactNode; subtitle: string }
   /** The home's items, so "What is it?" leaves out a kind already added
    *  (item 9, Barb 2026-12-25). Absent = every chip shows, as before. */
   ownedItems?: readonly KindInput[]
@@ -149,6 +156,7 @@ export function IdentifyStep({
   existingItemName,
   saveLabel,
   saveNote,
+  head,
   ownedItems,
 }: IdentifyStepProps) {
   const existing = existingItemName !== undefined
@@ -181,7 +189,9 @@ export function IdentifyStep({
   const [ocrRawText, setOcrRawText] = useState<string | null>(null)
   /** What the last scan put in brand and model. "From your label" shows under
    *  a field only while it still holds that value, so an edit takes it away. */
-  const [scanned, setScanned] = useState<{ brand: string; model: string }>({ brand: "", model: "" })
+  const [scanned, setScanned] = useState<Scanned>(NOTHING_READ)
+  /** Numbers that could each be the model, until she picks one (labelModel.ts). */
+  const [choices, setChoices] = useState<ModelCandidate[] | null>(null)
   const [moreDetailsOpen, setMoreDetailsOpen] = useState(false)
   const [nameTouched, setNameTouched] = useState(false)
   const [labelPreviewUrl, setLabelPreviewUrl] = useState<string | null>(null)
@@ -333,12 +343,37 @@ export function IdentifyStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, data.brand, data.model])
 
+  // Model read, brand not: ask who makes it rather than letting anything guess.
+  // Fire-and-forget: a suggestion that never arrives costs nothing (no brand
+  // chip is offered), but the failure is logged.
+  const suggestBrandFor = (model: string) => {
+    if (brandLookupRef.current === model) return
+    brandLookupRef.current = model
+    void lookupBrandForModel(model)
+      .then((b) => { if (brandLookupRef.current === model) setBrandSuggestion(b) })
+      .catch((e: unknown) => {
+        // The model's length, not the model — what was read off a label stays out of the logs.
+        console.warn(`[identify] brand lookup (${model.length}-char model) failed; no suggestion offered:`, e instanceof Error ? e.message : e)
+      })
+  }
+
+  /** "Use X2D", or "Neither. I'll type it" (null). */
+  const pickModel = (c: ModelCandidate | null) => {
+    track("label_model_picked", { choice: c ? (choices?.indexOf(c) ?? 0) + 1 : 0 })
+    setChoices(null)
+    if (!c) return
+    setScanned((x) => ({ ...x, model: c.value, nextTo: c.nextTo, box: c.box }))
+    onDataChange({ ...dataRef.current, model: c.value })
+    if (!dataRef.current.brand.trim()) suggestBrandFor(c.value)
+  }
+
   const processImageFile = async (file: File) => {
     if (!file.type.startsWith("image/")) return
     setOcrError(null)
     setOcrOutcome(null)
     setOcrRawText(null)
-    setScanned({ brand: "", model: "" })
+    setScanned(NOTHING_READ)
+    setChoices(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     const url = URL.createObjectURL(file)
     setLabelPreviewUrl(url)
@@ -352,6 +387,8 @@ export function IdentifyStep({
       // this call pre-fix. The label shot never becomes the item's picture
       // here (Barb, 2026-12-26, layout C: the offer left this screen).
       const small = await downscaleImage(file)
+      // Show the very picture that is read: upright, so a mark lands on it.
+      if (requestId === ocrRequestIdRef.current && small !== file) setLabelPreviewUrl(URL.createObjectURL(small))
       result = await extractFromImage(small)
     } catch (err) {
       // extractFromImage never throws; this guards the downscale/canvas layer
@@ -406,23 +443,19 @@ export function IdentifyStep({
     //
     // Everything else still only fills blanks: a receipt scan's date or price
     // has no business overwriting something the user chose.
-    // Model read, brand not: ask who makes it rather than letting anything
-    // guess. Fire-and-forget — a suggestion that never arrives costs nothing
-    // (no brand chip is offered), but the failure is logged.
-    if (r.model && !r.brand && brandLookupRef.current !== r.model) {
-      brandLookupRef.current = r.model
-      void lookupBrandForModel(r.model)
-        .then((b) => { if (brandLookupRef.current === r.model) setBrandSuggestion(b) })
-        .catch((e: unknown) => {
-          // The model's length, not the model — what was read off a label stays out of the logs.
-          console.warn(`[identify] brand lookup (${r.model?.length ?? 0}-char model) failed; no suggestion offered:`, e instanceof Error ? e.message : e)
-        })
-    }
+    // More than one number could be the model: nothing goes in its field until
+    // she says which ("Which one is the model?").
+    const unsure = r.docType !== "receipt" && (r.modelCandidates?.length ?? 0) > 1 ? r.modelCandidates! : null
+    const readModel = unsure ? null : r.model
+    if (readModel && !r.brand) suggestBrandFor(readModel)
 
     const scannedIdentity = applyScannedIdentity(
       { brand: data.brand, model: data.model },
-      { brand: r.brand, model: r.model },
+      { brand: r.brand, model: readModel },
     )
+    // The photo stands for both fields (HH-139), so a number already typed does
+    // not stay beside a label that is being asked about.
+    if (unsure) scannedIdentity.model = ""
     const next: IdentifyData = {
       brand: scannedIdentity.brand,
       model: scannedIdentity.model,
@@ -437,7 +470,7 @@ export function IdentifyStep({
           ? data.name
           : data.name && !placeholderNamesRef.current.has(data.name)
             ? data.name
-            : (r.name ?? `${r.brand ?? ""} ${r.model ?? ""}`.trim()) || data.name || "Appliance",
+            : (r.name ?? `${r.brand ?? ""} ${readModel ?? ""}`.trim()) || data.name || "Appliance",
       serialNumber: data.serialNumber || (r.serialNumber ?? ""),
       // Item 9: what she said it is wins over what a label suggests, chip or
       // her own words.
@@ -465,7 +498,9 @@ export function IdentifyStep({
     if (!data.purchaseDate && next.purchaseDate) filled++
     if (data.purchasePrice == null && next.purchasePrice != null) filled++
     onDataChange(next)
-    setScanned({ brand: brandChanged ? next.brand : "", model: modelChanged ? next.model : "" })
+    setScanned({ brand: (r.brand ?? "").trim(), model: (readModel ?? "").trim(), nextTo: r.modelNextTo ?? null, box: r.modelBox ?? null })
+    setChoices(unsure)
+    if (unsure) track("label_model_asked", { count: unsure.length })
     setOcrOutcome("success")
     setOcrFilled({ brand: brandChanged, model: modelChanged, serial: serialChanged, count: filled })
     track("label_ocr_succeeded", { filled, docType: r.docType ?? "unknown", engine: r.engine ?? null, ms })
@@ -568,7 +603,8 @@ export function IdentifyStep({
     setOcrError(null)
     setOcrOutcome(null)
     setOcrRawText(null)
-    setScanned({ brand: "", model: "" })
+    setScanned(NOTHING_READ)
+    setChoices(null)
     if (labelPreviewUrl) URL.revokeObjectURL(labelPreviewUrl)
     setLabelPreviewUrl(null)
     onLabelPhoto?.(null)
@@ -691,8 +727,186 @@ export function IdentifyStep({
     ? { display_name: existingItemName, category: data.itemCategory, sub_type: data.subType }
     : { display_name: kindLabel, sub_type: data.subType })
 
+  const photoInputs = mode === "appliance" && (
+    <>
+      <input
+        ref={extraImageRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleImageInput}
+      />
+      {/* No capture attr → browsers offer the photo library. */}
+      <input
+        ref={libraryImageRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleImageInput}
+      />
+    </>
+
+  )
+  /** A label was read: its photo and where each value came from lead the page. */
+  const fromLabel = mode === "appliance" && !ocrLoading && ocrOutcome === "success" && !!labelPreviewUrl
+  const fields = (
+    <div className={cn("grid grid-cols-1 gap-4", fromLabel ? "[&_input]:bg-[var(--hh-surface)]" : "sm:grid-cols-2")}>
+      <div>
+        <label htmlFor="identify-brand" className="text-sm font-medium text-foreground block mb-1.5">
+          Brand{(!fromLabel || missingRequired.length > 0) && <span className="text-[var(--hh-clay)]"> *</span>}
+        </label>
+        {/* Placeholder is a QUESTION, not an example. It used to read
+            "e.g., LG" — and the owner scanned an LG, so the one empty
+            required field displayed her correct answer in grey, with
+            only the shade of the text to tell empty from filled. Any
+            example brand is somebody's real brand; the fix is to stop
+            naming one rather than to pick a rarer one. */}
+        <BrandAutocomplete
+          id="identify-brand"
+          value={data.brand}
+          onChange={(brand) => onDataChange({ ...dataRef.current, brand })}
+          placeholder="Who makes it?"
+          required
+          invalid={missingRequired.includes("brand")}
+        />
+        {missingRequired.includes("brand") ? (
+          <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
+        ) : fromLabel && scanned.brand && data.brand === scanned.brand ? <FromLabel /> : null}
+      </div>
+      <div>
+        <label htmlFor="identify-model" className="text-sm font-medium text-foreground block mb-1.5">
+          Model{(!fromLabel || missingRequired.length > 0) && <span className="text-[var(--hh-clay)]"> *</span>}
+        </label>
+        <Input
+          id="identify-model"
+          value={data.model}
+          onChange={(e) => onDataChange({ ...data, model: e.target.value })}
+          placeholder="Model number"
+          maxLength={100}
+          required
+          aria-invalid={missingRequired.includes("model")}
+          className={cn(missingRequired.includes("model") && "aria-invalid:border-[var(--hh-clay)] aria-invalid:ring-[var(--hh-clay)]/20 dark:aria-invalid:ring-[var(--hh-clay)]/40")}
+          // Model numbers are uppercase alphanumerics — stop the iOS
+          // keyboard fighting the user (lowercase default, autocorrect
+          // "SMD2470" → words, spellcheck red squiggles).
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+        />
+        {missingRequired.includes("model") ? (
+          <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
+        ) : fromLabel && scanned.model && data.model === scanned.model ? <FromLabel nextTo={scanned.nextTo} /> : (
+          <p className="text-xs text-muted-foreground mt-1">
+            {whereLabelIs}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+  const chips = (catChip || roomChip || (brandSuggestion && !data.brand.trim())) && (
+  <div className="flex flex-wrap items-center gap-2 -mt-1">
+    <span className="text-xs text-muted-foreground">Suggested</span>
+    {brandSuggestion && !data.brand.trim() && (
+      <button
+        type="button"
+        onClick={() => {
+          onDataChange({ ...dataRef.current, brand: brandSuggestion })
+          track("brand_suggestion_accepted")
+          setBrandSuggestion(null)
+        }}
+        className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+      >
+        <Sparkles className="size-3.5" aria-hidden />
+        {brandSuggestion}
+      </button>
+    )}
+    {catChip && (
+      <button
+        type="button"
+        onClick={() =>
+          onDataChange({ ...data, itemCategory: catChip, subType: nameInference.subType, categoryFields: {} })
+        }
+        className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+      >
+        <Sparkles className="size-3.5" aria-hidden />
+        {getSubTypeLabel(catChip, nameInference.subType) ?? legacyCategoryLabelFromItemCategory(catChip)}
+      </button>
+    )}
+    {roomChip && (
+      <button
+        type="button"
+        onClick={() => onDataChange({ ...data, locationId: roomChip.room_id })}
+        className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+      >
+        <MapPin className="size-3.5" aria-hidden />
+        {roomChip.name}
+      </button>
+    )}
+  </div>
+)
+
+  const saveWithoutManual = mode === "appliance" && onSaveWithoutManual && (
+  <div className={cn("space-y-2", !fromLabel && "-mt-2")}>
+    <Button
+      variant="outline"
+      onClick={onSaveWithoutManual}
+      disabled={!isValid || isCreating}
+      className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
+    >
+      {existing ? (saveLabel ?? "Save") : "Save without a manual"}
+    </Button>
+    {existing && saveNote !== undefined ? saveNote : (
+      <p className="text-center text-sm text-muted-foreground">
+        {existing
+          ? `Saves to your ${existingItemName}. Nothing new is added to Items.`
+          : "You can add the manual later from its page."}
+      </p>
+    )}
+  </div>
+)
+
+  // ── A label was read ──────────────────────────────────────────────────────
+  if (fromLabel) {
+    const eyebrow = head?.eyebrow ?? (asksKind ? <BackLink onClick={() => setScreen("kind")} disabled={isCreating} /> : null)
+    if (choices) {
+      return (
+        <>
+          {photoInputs}
+          <WhichModel eyebrow={eyebrow} photo={labelPreviewUrl} candidates={choices} onRetake={handleSnapLabel} onPick={pickModel} />
+        </>
+      )
+    }
+    const marked = scanned.box && data.model === scanned.model ? [{ box: scanned.box, sure: true }] : []
+    return (
+      <>
+        {photoInputs}
+        <LabelResult
+          eyebrow={eyebrow}
+          photo={labelPreviewUrl}
+          marks={marked}
+          subtitle={missingRequired.length ? scanSummary : scanned.brand || scanned.model ? "Check they match your label." : "Everything you'd typed was kept."}
+          onRetake={handleSnapLabel}
+          onLibrary={handlePickFromLibrary}
+          primary={{
+            label: isCreating ? (existing ? "Saving…" : "Creating…") : "Find the manual",
+            busy: isCreating, disabled: !isValid || isCreating, describedBy: missingHint ? "identify-missing" : undefined,
+            onClick: () => onConfirm(true),
+          }}
+        >
+          {fields}
+          {chips}
+          {error && <InlineError onRetry={onRetry}>{error}</InlineError>}
+          {missingHint && <p id="identify-missing" className="text-sm text-muted-foreground">{missingHint}</p>}
+          {saveWithoutManual}
+        </LabelResult>
+      </>
+    )
+  }
+
   // ── Form lanes (appliance / simple) ───────────────────────────────────────
-  return (
+  const form = (
     <div className="@container flex flex-col gap-6 w-full max-w-xl mx-auto">
       {twoRoutes && (
         <div className="flex flex-col gap-3" data-testid="identify-model-screen">
@@ -773,37 +987,6 @@ export function IdentifyStep({
       <SectionCard className={cn("p-5 sm:p-6 transition-all duration-200", !showCard && "hidden")}>
         {mode === "appliance" && labelPreviewUrl && (
           <div className="space-y-2">
-            {/* Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't
-                confirmed that this is it") made a read say so. Barb (2026-12-26)
-                found that box crowded and picked layout C: one small header
-                row (photo, "From your label", "Check they match.", Retake)
-                above the fields, with no per-field marks, no From library and
-                no "use as the item's photo" offer. Mock: project files
-                what-is-it-first/after-scan/C-header-row-*.png. */}
-            {!ocrLoading && ocrOutcome === "success" ? (
-              <div data-testid="scan-result" className="flex items-center gap-3">
-                <img
-                  src={labelPreviewUrl}
-                  alt="Label preview"
-                  className="size-10 rounded-lg object-cover border border-border shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-[0.9375rem] font-semibold text-foreground">
-                    {missingRequired.length ? "We read part of your label" : ocrFilled.count > 0 ? "From your label" : "Photo read"}
-                  </p>
-                  <p className="text-sm leading-snug text-muted-foreground">
-                    {missingRequired.length
-                      ? scanSummary
-                      : ocrFilled.count > 0
-                        ? "Check they match."
-                        : "Everything you'd typed was kept."}
-                  </p>
-                </div>
-                <button type="button" onClick={handleSnapLabel} className="hit-44 shrink-0 self-start pt-0.5 text-[0.9375rem] font-semibold text-primary">
-                  Retake
-                </button>
-              </div>
-            ) : (
             <div className="flex items-center gap-3">
               <img
                 src={labelPreviewUrl}
@@ -849,7 +1032,6 @@ export function IdentifyStep({
                 </div>
               )}
             </div>
-            )}
             {!ocrLoading && ocrOutcome === "empty" && <LabelPhotoTips variant="after-empty" />}
             {!ocrLoading && (ocrOutcome === "empty" || ocrOutcome === "extract_failed") && ocrRawText && (
               <details className="rounded-lg border border-border bg-muted/30 px-3 py-2">
@@ -870,82 +1052,11 @@ export function IdentifyStep({
         {mode === "appliance" && !labelPreviewUrl && ocrError && (
           <InlineError onRetry={handleSnapLabel}>{ocrError}</InlineError>
         )}
-        {mode === "appliance" && (
-          <>
-            <input
-              ref={extraImageRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={handleImageInput}
-            />
-            {/* No capture attr → browsers offer the photo library. */}
-            <input
-              ref={libraryImageRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleImageInput}
-            />
-          </>
-        )}
+        {photoInputs}
 
         {mode === "appliance" && (typeOpen || labelPreviewUrl) && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="identify-brand" className="text-sm font-medium text-foreground block mb-1.5">
-                  Brand <span className="text-[var(--hh-clay)]">*</span>
-                </label>
-                {/* Placeholder is a QUESTION, not an example. It used to read
-                    "e.g., LG" — and the owner scanned an LG, so the one empty
-                    required field displayed her correct answer in grey, with
-                    only the shade of the text to tell empty from filled. Any
-                    example brand is somebody's real brand; the fix is to stop
-                    naming one rather than to pick a rarer one. */}
-                <BrandAutocomplete
-                  id="identify-brand"
-                  value={data.brand}
-                  onChange={(brand) => onDataChange({ ...dataRef.current, brand })}
-                  placeholder="Who makes it?"
-                  required
-                  invalid={missingRequired.includes("brand")}
-                />
-                {missingRequired.includes("brand") ? (
-                  <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
-                ) : null}
-              </div>
-              <div>
-                <label htmlFor="identify-model" className="text-sm font-medium text-foreground block mb-1.5">
-                  Model <span className="text-[var(--hh-clay)]">*</span>
-                </label>
-                <Input
-                  id="identify-model"
-                  value={data.model}
-                  onChange={(e) => onDataChange({ ...data, model: e.target.value })}
-                  placeholder="Model number"
-                  maxLength={100}
-                  required
-                  aria-invalid={missingRequired.includes("model")}
-                  className={cn(missingRequired.includes("model") && "aria-invalid:border-[var(--hh-clay)] aria-invalid:ring-[var(--hh-clay)]/20 dark:aria-invalid:ring-[var(--hh-clay)]/40")}
-                  // Model numbers are uppercase alphanumerics — stop the iOS
-                  // keyboard fighting the user (lowercase default, autocorrect
-                  // "SMD2470" → words, spellcheck red squiggles).
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                />
-                {missingRequired.includes("model") ? (
-                  <p className="mt-1 text-xs text-[var(--hh-clay)]">Not found in your photo</p>
-                ) : scanned.model && data.model === scanned.model ? null : (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {whereLabelIs}
-                  </p>
-                )}
-              </div>
-            </div>
+            {fields}
 
             {/* The lookup used to run here, on every keystroke, and report
                 itself in two cards: "We found this item" and a panel of spec
@@ -976,49 +1087,7 @@ export function IdentifyStep({
           </div>
         )}
 
-        {(catChip || roomChip || (brandSuggestion && !data.brand.trim())) && (
-          <div className="flex flex-wrap items-center gap-2 -mt-1">
-            <span className="text-xs text-muted-foreground">Suggested</span>
-            {brandSuggestion && !data.brand.trim() && (
-              <button
-                type="button"
-                onClick={() => {
-                  onDataChange({ ...dataRef.current, brand: brandSuggestion })
-                  track("brand_suggestion_accepted")
-                  setBrandSuggestion(null)
-                }}
-                className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
-              >
-                <Sparkles className="size-3.5" aria-hidden />
-                {brandSuggestion}
-              </button>
-            )}
-            {catChip && (
-              <button
-                type="button"
-                onClick={() =>
-                  onDataChange({ ...data, itemCategory: catChip, subType: nameInference.subType, categoryFields: {} })
-                }
-                className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
-              >
-                <Sparkles className="size-3.5" aria-hidden />
-                {getSubTypeLabel(catChip, nameInference.subType) ?? legacyCategoryLabelFromItemCategory(catChip)}
-              </button>
-            )}
-            {roomChip && (
-              <button
-                type="button"
-                onClick={() => onDataChange({ ...data, locationId: roomChip.room_id })}
-                className="hit-44 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/[0.06] px-3 py-1 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
-              >
-                <MapPin className="size-3.5" aria-hidden />
-                {roomChip.name}
-              </button>
-            )}
-          </div>
-        )}
-
-
+        {chips}
 
         {/* Round 11: the approved first screen is "two fields, nothing else — no
             room picker, no category grid, no serial number, no 'Add more
@@ -1213,7 +1282,7 @@ export function IdentifyStep({
             round-18 gallery caught the code hugging content instead, leaving
             dead space to the right of the one button that matters. */}
         <Button
-          onClick={onConfirm}
+          onClick={() => onConfirm()}
           disabled={!isValid || isCreating}
           aria-describedby={missingHint ? "identify-missing" : undefined}
           className="flex-1 gap-2"
@@ -1243,43 +1312,20 @@ export function IdentifyStep({
           "Add the manual" would and ends at its page. Barb (2026-12-17): it
           must read as a real button, not background text — option A1, a
           full-width outlined button under the main row. */}
-      {mode === "appliance" && onSaveWithoutManual && showButtons && (
-        <div className="-mt-2 space-y-2">
-          <Button
-            variant="outline"
-            onClick={onSaveWithoutManual}
-            disabled={!isValid || isCreating}
-            className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
-          >
-            {existing ? (saveLabel ?? "Save") : "Save without a manual"}
-          </Button>
-          {existing && saveNote !== undefined ? saveNote : (
-            <p className="text-center text-sm text-muted-foreground">
-              {existing
-                ? `Saves to your ${existingItemName}. Nothing new is added to Items.`
-                : "You can add the manual later from its page."}
-            </p>
-          )}
-        </div>
-      )}
+      {showButtons && saveWithoutManual}
     </div>
   )
+  return head
+    ? <SplitPage eyebrow={head.eyebrow} title="Brand and model" subtitle={head.subtitle} picture={head.picture}>{form}</SplitPage>
+    : form
 }
+
+/** What the last scan read. */
+type Scanned = { brand: string; model: string; nextTo: string | null; box: LabelBox | null }
+const NOTHING_READ: Scanned = { brand: "", model: "", nextTo: null, box: null }
 
 /** The two routes: tall and equal while choosing, then one short row once Type
  *  it is open, so they can still switch and the fields stay in view. */
 const ROUTE_CARD = "flex rounded-2xl border bg-card text-left transition-colors"
 const ROUTE_TALL = "flex-col items-start gap-2 p-4"
 const ROUTE_ROW = "min-h-14 items-center gap-2.5 px-3 py-2"
-
-/** Item 9's screens carry Back at the top, where the mock puts it. */
-function BackLink({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled}
-      className="hit-44 -ml-1 inline-flex min-h-11 items-center gap-1 self-start text-base font-semibold text-primary disabled:opacity-60">
-      <ChevronLeft className="size-5" aria-hidden />
-      Back
-    </button>
-  )
-}
-
