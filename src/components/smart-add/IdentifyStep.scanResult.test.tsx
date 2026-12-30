@@ -2,9 +2,10 @@
  * Item 8 (Sonia, 2026-12-14: "It's extracted something. I haven't confirmed
  * that this is it... it doesn't know what it is."). Owner approved the mock
  * 2026-12-23 (project files label-reads-model/1-*.png). Must be true:
- *  - a read says so in one small header row: "From your label" / "Check they
- *    match." with Retake (Barb, 2026-12-26, layout C replaced item 8's box and
- *    its per-field "From your label" marks)
+ *  - the photo with the model marked on it, and under each field where it came
+ *    from (Barb, 2026-12-29, mock He4SiM83; it replaced layout C of 2026-12-26)
+ *  - two numbers that could be the model are ASKED about, never guessed: her
+ *    printer's part number was filled in as its model ("the right one was X2D")
  *
  * Item 9 (Barb, 2026-12-25) superseded the kind suggestion: she says what it
  * is BEFORE the scan, so a scan never sends a lookup or changes her kind.
@@ -59,39 +60,71 @@ beforeEach(() => {
 })
 
 describe("after a scan: what it read, said plainly", () => {
-  it("shows one header row, and nothing else of the old box", async () => {
+  it("marks each field with where it came from, and drops a mark once the field is changed", async () => {
+    h.ocr = { brand: "GE", model: "JB645RKSS", modelNextTo: "MODEL", modelBox: { x: 0.3, y: 0.3, w: 0.2, h: 0.05 } }
     const { container } = render(<Harness />)
     await scan(container)
-    const row = screen.getByTestId("scan-result")
-    expect(row).toHaveTextContent("From your label")
-    expect(row).toHaveTextContent("Check they match.")
+    expect(screen.getByRole("heading", { name: "Brand and model" })).toBeInTheDocument()
+    expect(screen.getByText("Check they match your label.")).toBeInTheDocument()
+    expect(screen.getByText("From your label")).toBeInTheDocument()
+    expect(screen.getByText("From your label, next to “Model”")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Retake" })).toBeVisible()
-    // Layout C: none of these are rendered any more.
-    expect(screen.queryByText("We read your label")).toBeNull()
-    expect(screen.queryByRole("button", { name: "From library" })).toBeNull()
-    expect(screen.queryByText(/Use this shot as the item/)).toBeNull()
-    expect(screen.getAllByText(/From your label/)).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "From library" })).toBeVisible()
     expect(screen.getByLabelText(/^Brand/)).toHaveValue("GE")
-    expect(screen.getByLabelText(/^Model/)).toHaveValue("JB645RKSS")
+    fireEvent.change(screen.getByLabelText(/^Model/), { target: { value: "JB700" } })
+    expect(screen.queryByText("From your label, next to “Model”")).toBeNull()
+    // Retired: item 8's box, layout C's header row, the kind pill.
+    expect(screen.queryByText("We read your label")).toBeNull()
+    expect(screen.queryByText("Check they match.")).toBeNull()
+    expect(screen.queryByTestId("identify-kind-pill")).toBeNull()
   })
 
   it("a part-read says what's missing instead", async () => {
     h.ocr = { brand: "GE", model: null }
     const { container } = render(<Harness />)
     await scan(container)
-    expect(screen.getByText("We read part of your label")).toBeVisible()
     expect(screen.getByText(/couldn't read the model/)).toBeVisible()
+    expect(screen.queryByText("Check they match your label.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Find the manual" })).toBeDisabled()
+  })
+})
+
+describe("two numbers that could be the model are asked about", () => {
+  const two = { brand: "Bambu Lab", model: "X2D", modelCandidates: [{ value: "X2D", nextTo: "Model" }, { value: "SA0-4471-02", nextTo: "P/N" }] }
+  async function ask() {
+    h.ocr = two
+    const { container } = render(<Harness />)
+    const input = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!
+    await act(async () => { fireEvent.change(input, { target: { files: [new File(["x"], "l.jpg", { type: "image/jpeg" })] } }) })
+    await screen.findByRole("heading", { name: "Which one is the model?" })
+  }
+
+  it("says which is next to what, and uses the one picked", async () => {
+    await ask()
+    expect(screen.getAllByRole("radio")).toHaveLength(3)
+    expect(screen.getByRole("radio", { name: /X2D.*Next to “Model”/ })).toBeChecked()
+    expect(screen.getByText("Next to “P/N”, usually a part number")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("radio", { name: /SA0-4471-02/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Use SA0-4471-02" }))
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("SA0-4471-02")
+  })
+
+  it("Neither leaves the model to be typed", async () => {
+    await ask()
+    fireEvent.click(screen.getByRole("radio", { name: "Neither. I'll type it" }))
+    fireEvent.click(screen.getByRole("button", { name: "Type it" }))
+    expect(screen.getByLabelText(/^Model/)).toHaveValue("")
+    expect(screen.getByLabelText(/^Brand/)).toHaveValue("Bambu Lab")
   })
 })
 
 describe("after a scan: the kind she picked stays hers (item 9)", () => {
-  it("no lookup, and the pill still says what she picked", async () => {
+  it("no lookup, and no kind asked again", async () => {
     h.ocr = { brand: "GE", model: "JB645RKSS", category: "dishwasher" }
     const { container } = render(<Harness />)
     await scan(container)
     await act(async () => { await Promise.resolve() })
     expect(h.lookup).not.toHaveBeenCalled()
-    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Oven or range")
     // No old kind chips or suggestion line on this screen (not rendered).
     expect(screen.queryByTestId("identify-kind-hint")).toBeNull()
     expect(screen.queryByRole("radio")).toBeNull()

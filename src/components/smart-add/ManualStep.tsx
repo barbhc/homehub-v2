@@ -16,7 +16,8 @@ import { MAX_UPLOAD_BYTES } from "@/modules/inventory/services/storageService"
 import { cn } from "@/lib/utils"
 import { openLocalPdf, closeLocalPdf } from "@/integrations/firebase"
 import { ManualPageSheet } from "@/components/care/ManualPageSheet"
-import { PdfPages, usePdfPage } from "@/components/manuals/PdfPages"
+import { PdfPages } from "@/components/manuals/PdfPages"
+import { usePdfPage } from "@/components/manuals/usePdfPage"
 import { useTwoSides } from "@/duo/useTwoSides"
 import type { DocType } from "@/modules/knowledge"
 import { capacityNotice, isCapacityRefusal } from "@/lib/scanCapacity"
@@ -134,7 +135,7 @@ function readableSize(bytes: number): string {
 }
 
 /** Why a file can't be used, or null. */
-export function pdfProblem(f: File): string | null {
+function pdfProblem(f: File): string | null {
   const maxMB = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)
   if (!f.type.includes("pdf") && !f.name.toLowerCase().endsWith(".pdf")) return "Please select a PDF file."
   if (f.size > MAX_UPLOAD_BYTES) return `File is ${Math.round(f.size / 1024 / 1024)} MB — max is ${maxMB} MB.`
@@ -393,7 +394,7 @@ export function ManualStep({
               </Button>
             )}
             <button type="button" onClick={clearChoice} disabled={isSaving} className="hit-44 min-h-11 px-3 text-[0.9375rem] font-semibold text-primary disabled:opacity-60">
-              Change<span className="sr-only"> the manual</span>
+              Change{" "}<span className="sr-only">the manual</span>
             </button>
           </div>
         </div>

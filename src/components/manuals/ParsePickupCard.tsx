@@ -101,7 +101,8 @@ export function ParsePickupCard({
   /** Manuals whose current read this page watched run (useItemManuals). */
   watched: ReadonlySet<string>
   /** `saved`: how many tasks and tips were kept. */
-  onReviewSaved: (saved: number) => void
+  /** `how`: through the review, or with the card's own "Keep these". */
+  onReviewSaved: (saved: number, how: "review" | "keep") => void
   /** The page exists to review this read (one item at a time, after it is added):
    *  the review opens in place as soon as its draft is here, watched or not. */
   openHere?: boolean
@@ -349,7 +350,7 @@ export function ParsePickupCard({
     if (!res.ok) { setKeepError(res.error); return }
     setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
     clearParsePending(manualId)
-    onReviewSaved(savedCount({ tasks, chunks }))
+    onReviewSaved(savedCount({ tasks, chunks }), "keep")
   }
 
   // The one review element, built once and rendered in exactly one place —
@@ -394,7 +395,7 @@ export function ParsePickupCard({
         setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
         setOpen(null)
         clearParsePending(manualId)
-        onReviewSaved(savedCount({ tasks, chunks }))
+        onReviewSaved(savedCount({ tasks, chunks }), "review")
         return null
       }}
       // The one review that HAS a manual behind it, so the one that can offer

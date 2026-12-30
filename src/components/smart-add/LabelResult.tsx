@@ -54,7 +54,7 @@ export function LabelResult({ eyebrow, photo, marks, subtitle, onRetake, onLibra
     <SplitPage foot eyebrow={eyebrow} title="Brand and model" subtitle={subtitle} left={
       <div data-testid="scan-result">
         <LabelPhoto src={photo} marks={marks} alt={marks.length ? "Your label photo, with the model marked" : "Your label photo"} />
-        <div className="mt-1 flex gap-5">
+        <div className="-mb-2 flex gap-5 lg:mb-0">
           <button type="button" onClick={onRetake} className={LINK}>Retake</button>
           <button type="button" onClick={onLibrary} className={LINK}>From library</button>
         </div>
@@ -89,7 +89,7 @@ export function WhichModel({ eyebrow, photo, candidates, onRetake, onPick }: {
       <div data-testid="which-model">
         <LabelPhoto src={photo} marks={candidates.flatMap((c) => (c.box ? [{ box: c.box, sure: false }] : []))}
           alt={`Your label photo${candidates.some((c) => c.box) ? ", with each number marked" : ""}`} />
-        <button type="button" onClick={onRetake} className={cn(LINK, "mt-1")}>Retake</button>
+        <button type="button" onClick={onRetake} className={cn(LINK, "-mb-2 lg:mb-0")}>Retake</button>
       </div>
     }>
       <div role="radiogroup" aria-label="Which one is the model?" className="flex flex-col gap-2.5">

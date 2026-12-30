@@ -52,7 +52,7 @@ vi.mock("@/modules/knowledge", () => ({
   deleteFaq: (...a: unknown[]) => svc.deleteFaq(...a),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("@/integrations/firebase", () => ({ db: {} }))
+vi.mock("@/integrations/firebase", () => ({ db: {}, callable: () => vi.fn() }))
 vi.mock("firebase/firestore", () => ({
   collection: vi.fn(), query: vi.fn(), where: vi.fn(),
   getDocs: async () => ({ docs: [] }),

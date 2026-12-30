@@ -20,6 +20,7 @@ import { collection, getDocs, query, where } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import { ManualDockPanel } from "@/components/care/ManualDockPanel"
 import { RefinedItemDetail } from "@/components/home/RefinedItemDetail"
+import { ItemSaved } from "@/components/item-care/ItemSaved"
 import { ItemDetailsSheet } from "@/components/item-care/ItemDetailsSheet"
 import { RoomPickerDialog } from "@/components/home/RoomPickerDialog"
 import { dueScans, unqueueScan } from "@/lib/scanCapacity"
@@ -112,6 +113,9 @@ export default function ItemDetailPage() {
   /** The manual review is open in the page (ParsePickupCard). */
   const [reviewing, setReviewing] = useState(false)
   const openDuo = useDuoPose() === "open"
+  /** A review was just saved: how many things. The page is the short one
+   *  (ItemSaved) until they open the rest or leave. */
+  const [justSaved, setJustSaved] = useState<number | null>(null)
   // HH-157: a row's Edit opens the same review the Review tasks button does.
   const reviewRef = useRef<ReviewItemTasksHandle>(null)
   const [allHomeTags, setAllHomeTags] = useState<string[]>([])
@@ -137,6 +141,7 @@ export default function ItemDetailPage() {
   // would otherwise sit on "Deleting…" until A's delete answered, or ask
   // "Delete B?" and delete B. A's own answer then lands nowhere (below).
   if (useDepsChanged([home?.home_id, id])) {
+    setJustSaved(null)
     setActionError(null)
     setConfirmDeleteOpen(false)
     setDeleting(false)
@@ -231,7 +236,9 @@ export default function ItemDetailPage() {
 
   /** A review was saved: its tasks and its chunks (tips, specs, guides) are on
    *  the item now. The manual's own state arrives through the live list. */
-  const refreshAfterReview = () => {
+  const refreshAfterReview = (saved: number, how: "review" | "keep") => {
+    // "Keep these" is a tap on a card in the page, and the page stays put.
+    if (how === "review") setJustSaved(saved)
     if (!home || !id) return
     const key = itemKey(home.home_id, id)
     void Promise.all([
@@ -469,6 +476,9 @@ export default function ItemDetailPage() {
     }
   }
 
+  /** Another manual's review can open while the short page is up: it wins. */
+  const short = justSaved !== null && !reviewing
+
   const openManualPage = (page: number, chunkId: string | null = null) => {
     setKnowledgeManualPage(page)
     setKnowledgeChunkId(chunkId)
@@ -586,6 +596,29 @@ export default function ItemDetailPage() {
           renders its own ManualSection, whose dialog and review sheet are
           portaled out from under the `display:none`, so one tap opened two of
           each (HH-159; HH-120 back again). */}
+      {short && (
+        <ItemSaved
+          saved={justSaved}
+          item={item}
+          homeId={home!.home_id}
+          roomName={rooms.find((r) => r.room_id === item.room_id)?.name ?? null}
+          tasks={tasks}
+          onItemUpdate={applyItemUpdate}
+          onBack={() => navigate("/inventory")}
+          onOpenManual={manualPdfUrl ? () => openManualPage(1) : undefined}
+          onFullPage={(at) => {
+            setJustSaved(null)
+            requestAnimationFrame(() => {
+              const to = at === "details" ? document.querySelector("[data-testid='item-need-it']") : null
+              if (to) to.scrollIntoView?.({ block: "start" })
+              else document.scrollingElement?.scrollTo?.({ top: 0 })
+            })
+          }}
+        />
+      )}
+      {/* Hidden, not unmounted, behind the short page: a note being typed and
+          the hand-off card's own memory of what it saved are still here. */}
+      <div hidden={short}>
       {isDesktop ? (
         <DesktopItemDetail
           key={item.item_unit_id}
@@ -690,6 +723,7 @@ export default function ItemDetailPage() {
         </div>
       </div>
       )}
+      </div>
 
       {home && (
         <RoomPickerDialog

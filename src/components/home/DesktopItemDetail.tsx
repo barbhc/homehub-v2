@@ -412,6 +412,7 @@ export function DesktopItemDetail({
       </button>
 
       {/* Header card */}
+      <div hidden={reviewing}>
       <Card pad={22} className="mb-6">
         <div className="flex gap-5">
           <ItemPhoto
@@ -490,12 +491,13 @@ export function DesktopItemDetail({
           </div>
         </div>
       )}
+      </div>
 
       {/* main + rail */}
       <div className="grid items-start gap-6" style={{ gridTemplateColumns: reviewing ? "minmax(0,1fr)" : "minmax(0,1.7fr) minmax(260px,1fr)" }}>
         {/* MAIN: tabs */}
         <div>
-          {handoffSlot && <div className="mb-4">{handoffSlot}</div>}
+          {handoffSlot && <div className={reviewing ? undefined : "mb-4"}>{handoffSlot}</div>}
           <div hidden={reviewing} data-testid="item-sections">
           <div className="mb-4 flex gap-1" style={{ borderBottom: `1px solid ${LINE}` }}>
             {visibleTabs.map((tb) => {

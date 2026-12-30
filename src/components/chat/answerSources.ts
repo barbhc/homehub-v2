@@ -78,6 +78,7 @@ function host(url: string): string | null {
   try {
     return new URL(url).hostname.replace(/^www\./, "")
   } catch {
+    // Not an address we can name: the row shows its title alone.
     return null
   }
 }

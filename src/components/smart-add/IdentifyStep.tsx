@@ -853,7 +853,7 @@ export function IdentifyStep({
       variant="outline"
       onClick={onSaveWithoutManual}
       disabled={!isValid || isCreating}
-      className="w-full border-[1.5px] bg-[var(--hh-surface)] font-semibold"
+      className="w-full border-[1.5px] border-[var(--hh-line2)] bg-[var(--hh-surface)] font-semibold text-foreground"
     >
       {existing ? (saveLabel ?? "Save") : "Save without a manual"}
     </Button>

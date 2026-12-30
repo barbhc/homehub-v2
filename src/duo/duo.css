@@ -643,10 +643,33 @@ html[data-duo="open"] [data-slot="sheet-content"][data-duo-review="panels"] {
   right: 84px; /* the column strip (spec section 1) */
   max-height: none;
 }
-html[data-duo="open"] [data-duo-review="panels"] [data-duo-split] {
+/* In the flow it is that same page, drawn over the item's page rather than as
+   a dialog, so the icon column beside it answers the first tap. */
+html[data-duo="open"] [data-duo-review="inline"] {
+  position: fixed;
+  inset: 0 84px 0 0;
+  z-index: 30;
+  height: auto !important; /* InPage sets its own inline */
+  background: var(--hh-bg);
+}
+/* Each side is its half, edge to edge, with the line (or the fold) between. */
+html[data-duo="open"] [data-duo-review] [data-duo-split="review"] {
   align-items: stretch;
-  width: 847px;
-  padding: 12px 0 calc(12px + env(safe-area-inset-bottom)) 20px;
+  grid-template-columns: var(--duo-half-l) minmax(0, 1fr);
+  column-gap: calc(var(--duo-half-r) - var(--duo-half-l));
+  width: 100%;
+  padding: 0;
+}
+html[data-duo="open"] [data-duo-review] [data-duo-split="review"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--duo-half-r);
+  border-left: 1px solid var(--hh-line);
+}
+html[data-duo="open"][data-duo-fold="half"] [data-duo-review] [data-duo-split="review"]::before {
+  border-left-color: transparent;
 }
 /* Upright: the review is a page of its own, under the camera block. */
 html[data-duo="upright"] [data-slot="sheet-content"][data-duo-review="page"] {

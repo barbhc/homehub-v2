@@ -76,7 +76,9 @@ describe("HH-83 — the walkthrough offers no finish button", () => {
   it("renders progress, not a save path, while a guide card is open", () => {
     const src = read("../components/manuals/TaskReviewSheet.tsx")
     expect(src).toContain("Nothing is saved until the end")
-    expect(src).toMatch(/guideRow \? \(/)
+    // While a row is open in the walk, the foot is progress (two sides) or
+    // Skip and Keep (a phone, mock He4SiM83): never the save button.
+    expect(src).toMatch(/const foot = !guideRow \? save : wide \? \(/)
   })
 })
 
@@ -122,8 +124,14 @@ describe("HH-89 — the manual entry looks like what it does", () => {
     // was cleared only by a USER close, so after a scan that closed the dialog
     // itself, the next door opened on the search again. Now each door names
     // its panel and the default is upload, so "once" holds by construction.
-    expect(src).toContain('handleOpenAddManual("search")')
-    expect(src).toContain('initialPanel={addMode === "upload" ? undefined : addMode}')
+    //
+    // Owner, 2026-12-29 (mock He4SiM83): the results are a page of their own
+    // (/items/:id/manual), searched on arrival (ManualFinder.test.tsx), so both
+    // of this section's rows go straight there.
+    expect(src.match(/onFindManual/g)!.length).toBeGreaterThanOrEqual(3)
+    expect(src).not.toContain('handleOpenAddManual("search")')
+    expect(src).toContain('initialPanel={addMode === "url" ? "url" : undefined}')
+    expect(read("../pages/ItemManualPage.tsx")).toMatch(/<ManualSource\s+startWithSearch/)
     const hook = read("../hooks/useManualManagement.ts")
     expect(hook).toContain('const handleOpenAddManual = (mode: AddManualMode = "upload") => {')
     expect(hook).toMatch(/const handleOpenAddManual = [\s\S]{0,200}setAddMode\(mode\)/)

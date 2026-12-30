@@ -95,7 +95,10 @@ describe("the one-at-a-time walk", () => {
     fireEvent.click(screen.getByRole("radio", { name: "One by one" }))
     fireEvent.click(screen.getByRole("button", { name: "Skip" }))
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull()
-    expect(screen.getByText("1 of 3 decided. Nothing is saved until the end.")).toBeInTheDocument()
+    // On a phone the foot is Skip and Keep (mock He4SiM83); the head says
+    // nothing is saved, and the card says how far along the walk is.
+    expect(screen.getByText("Nothing is saved yet")).toBeInTheDocument()
+    expect(screen.getByText("2 of 3")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("radio", { name: "Whole list" }))
     expect(screen.getByRole("button", { name: "Save all 2" })).toBeInTheDocument()

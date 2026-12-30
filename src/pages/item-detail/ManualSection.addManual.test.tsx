@@ -47,7 +47,7 @@ vi.mock("@/modules/knowledge/services/parseManualService", () => ({
   ACTIVE_PARSE_STAGES: ["awaiting_capacity", "queued", "started", "pdf_fetched", "claude_call", "claude_responded", "committing"],
 }))
 vi.mock("@/modules/care", () => ({ getTaskTemplatesWithSchedulesByItem: vi.fn() }))
-vi.mock("@/integrations/firebase", () => ({ resolveStorageUrl: vi.fn(), callable: () => vi.fn() }))
+vi.mock("@/integrations/firebase", () => ({ resolveStorageUrl: vi.fn(), callable: () => vi.fn(), openLocalPdf: () => "blob:picked", closeLocalPdf: () => {} }))
 vi.mock("@/modules/home", () => ({
   useHomeProfile: () => ({ profile: null, isLoading: false, error: undefined, refresh: vi.fn() }),
 }))
@@ -56,13 +56,8 @@ vi.mock("@/hooks/useAutoFindManuals", () => ({
   useAutoFindManualsActive: () => false,
 }))
 vi.mock("swr", () => ({ default: () => ({ data: undefined, error: undefined, mutate: vi.fn() }) }))
-// Not under test here: the search card would call a function.
-vi.mock("@/components/smart-add/FindManualCard", () => ({
-  FindManualCard: ({ onPick }: { onPick: (url: string) => void }) => (
-    <div data-testid="find-manual-card">
-      <button type="button" onClick={() => onPick("https://example.com/found-manual.pdf")}>Use this result</button>
-    </div>
-  ),
+vi.mock("@/components/care/renderManualPage", () => ({
+  renderManualPage: async (_url: string, page: number) => ({ blobUrl: `blob:page-${page}`, page, totalPages: 62 }),
 }))
 
 import { useManualManagement } from "@/hooks/useManualManagement"
@@ -74,6 +69,7 @@ import { ManualSection } from "./ManualSection"
  *  CareBlock (`onAddManual={() => manualMgmt.handleOpenAddManual("upload")}`).
  *  The manuals list is the page's LIVE list (useItemManuals) — nothing the
  *  hook patches — so here it is simply what the "listener" last delivered. */
+const onFindManual = vi.fn()
 function ItemPageManual({ manuals = [] }: { manuals?: ManualDocument[] }) {
   const mgmt = useManualManagement({
     itemId: "item-1",
@@ -93,6 +89,7 @@ function ItemPageManual({ manuals = [] }: { manuals?: ManualDocument[] }) {
         brand="Bosch"
         model="SHPM65Z55N"
         manuals={manuals}
+        onFindManual={onFindManual}
       />
     </>
   )
@@ -297,7 +294,7 @@ describe("ManualSection + useManualManagement — add the manual works on the fi
     expect(createManualDocument).not.toHaveBeenCalled()
     expect(startParse).not.toHaveBeenCalled()
 
-    await user.click(within(dialog).getByRole("button", { name: "Remove this manual" }))
+    await user.click(within(dialog).getByRole("button", { name: "Change the manual" }))
     const second = pdf("right-model.pdf")
     choosePdf(dialog, second)
     await user.click(within(dialog).getByRole("button", { name: "Scan the manual" }))
@@ -334,29 +331,23 @@ describe("ManualSection + useManualManagement — add the manual works on the fi
     expect(within(dialog).getByText(/Owner manuals generate the upkeep schedule/)).toBeInTheDocument()
   })
 
-  it("'Find it for me' opens on the search once — the next door opens on its own panel", async () => {
+  it("'Find it for me' goes straight to the results, a page of their own: no dialog, no second ask (HH-89)", async () => {
+    // Owner, 2026-12-29: a list and a cover do not fit a dialog, and the panel
+    // the row used to open said the same text twice.
     const user = userEvent.setup()
     render(<ItemPageManual />)
 
     await openManualsSection(user)
     await user.click(screen.getByRole("button", { name: /Find it for me/ }))
-    let dialog = await screen.findByRole("dialog")
-    // Tapping it IS the ask (HH-89): the search is already open.
-    expect(within(dialog).getByTestId("find-manual-card")).toBeInTheDocument()
+    expect(onFindManual).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("dialog")).toBeNull()
 
-    await user.click(within(dialog).getByRole("button", { name: "Use this result" }))
-    await user.click(within(dialog).getByRole("button", { name: "Scan the manual" }))
-    // The scan closes the dialog itself — a close Radix never reports, which is
-    // exactly what used to leave the search flag set for the next door.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(createManualDocument).toHaveBeenCalledWith("home-1", expect.objectContaining({
-      source_type: "url",
-      source_ref: "https://example.com/found-manual.pdf",
-    }))
-
+    // From inside the dialog too: it closes, and the results open.
     await user.click(screen.getByRole("button", { name: "Upkeep: Add the manual" }))
-    dialog = await screen.findByRole("dialog")
-    expect(within(dialog).queryByTestId("find-manual-card")).toBeNull()
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: /Find it for me/ }))
+    expect(onFindManual).toHaveBeenCalledTimes(2)
+    expect(createManualDocument).not.toHaveBeenCalled()
   })
 })
 
