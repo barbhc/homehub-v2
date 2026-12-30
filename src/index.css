@@ -786,7 +786,8 @@ code {
 
 /* The phone's assistant button (components/assistant) steps aside while the
    Undo bar or the first-visit tip has the bottom right corner: two things there
-   would cover each other, and those two leave by themselves or on a tap. */
+   would cover each other, and those two leave by themselves or on a tap. The
+   manual review takes it too: it would cover the rows' Skip and Optional. */
 body:has([data-takes-corner]) .hh-assistant-btn {
   visibility: hidden;
 }

@@ -19,7 +19,7 @@ import { getFirestore } from "firebase-admin/firestore"
 import { isAllowedUrl, fetchGuarded } from "../../../../shared/parse/ssrf.js"
 import { hasAnyMembership } from "../lib/membership.js"
 import { enforceCallLimits } from "../lib/quota.js"
-import { isProjectStorageUrl, ownManualUrl, projectBuckets, readPdfResponse } from "./proxyPolicy.js"
+import { isProjectStorageUrl, offeredManualUrl, ownManualUrl, projectBuckets, readPdfResponse } from "./proxyPolicy.js"
 import { z } from "zod"
 import { parseHttpInput } from "../lib/validate.js"
 
@@ -102,7 +102,9 @@ export const proxyPdf = onRequest({ region: REGION, timeoutSeconds: 60, memory: 
       res.status(403).json({ error: "Forbidden" })
       return
     }
-    if (own === "no") {
+    // Not theirs yet, but one our own search just offered them: the look
+    // before attaching (proxyPolicy.offeredManualUrl).
+    if (own === "no" && !(await offeredManualUrl(db, uid, url))) {
       res.status(403).json({ error: "Only your own manuals can be opened here." })
       return
     }

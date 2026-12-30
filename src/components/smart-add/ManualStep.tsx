@@ -1,23 +1,29 @@
-import { useState, useRef, useCallback, useEffect } from "react"
+import { useState, useRef, useCallback, useEffect, type ReactNode } from "react"
 import {
   FileTextIcon,
   UploadIcon,
-  XIcon,
   ClockIcon,
   ChevronRightIcon,
   ChevronDownIcon,
   SearchIcon,
+  EyeIcon,
+  ExternalLinkIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { InlineError } from "@/components/layout"
+import { InlineError, PageFoot, SplitPage } from "@/components/layout"
 import { Input } from "@/components/ui/input"
 import { MAX_UPLOAD_BYTES } from "@/modules/inventory/services/storageService"
 import { cn } from "@/lib/utils"
+import { openLocalPdf, closeLocalPdf } from "@/integrations/firebase"
+import { ManualPageSheet } from "@/components/care/ManualPageSheet"
+import { PdfPages } from "@/components/manuals/PdfPages"
+import { usePdfPage } from "@/components/manuals/usePdfPage"
+import { useTwoSides } from "@/duo/useTwoSides"
 import type { DocType } from "@/modules/knowledge"
 import { capacityNotice, isCapacityRefusal } from "@/lib/scanCapacity"
 import { isAllowedUrl } from "../../../shared/parse/ssrf"
 
-type OpenPanel = "none" | "url" | "search"
+type OpenPanel = "none" | "url"
 
 /** This step's own controls, for the link field's blur rule. */
 const STEP_CONTROL = "button, a"
@@ -47,9 +53,6 @@ export type ManualDocClassification = {
   filename: string
 }
 
-import { FindManualCard } from "./FindManualCard"
-import { useAutoFindManualsActive } from "@/hooks/useAutoFindManuals"
-
 type ManualStepProps = {
   /** Already typed on the identify step — enough to search for the manual so the
    *  user never has to go hunt for a PDF themselves. */
@@ -70,14 +73,21 @@ type ManualStepProps = {
   docClassification?: ManualDocClassification | null
   onDocClassificationUseAnyway?: () => void
   onDocClassificationReplace?: () => void
-  /**
-   * Which panel starts open. HH-89: the item page has a "Find it for me"
-   * shortcut, and tapping it IS the ask — making the user tap "Find it for me"
-   * again inside would be a stutter. Only that entry point passes "search";
-   * the ranking is unchanged for everyone who opens this normally.
-   */
+  /** Which panel starts open: "url" from a "Paste a link" door. */
   initialPanel?: OpenPanel
+  /** Already picked on the way here (the results page's Upload a PDF, or the
+   *  result being used when its scan needs an answer). */
+  initialFile?: File
+  initialLink?: string
+  /** "Find it for me": where the results open (ManualFinder). One tap searches;
+   *  nothing expands here to say it twice (owner, 2026-12-29). */
+  onFind?: () => void
+  /** On a page of its own, not in a dialog: the page's head. A chosen PDF then
+   *  gets the page (mock He4SiM83 "chosen"): its cover, and Scan at the foot. */
+  head?: ManualPageHead
 }
+
+export type ManualPageHead = { eyebrow: ReactNode; title: string; subtitle?: string; picture?: ReactNode }
 
 /**
  * Where the manual comes from — three sources, deliberately ranked.
@@ -124,6 +134,44 @@ function readableSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+/** Why a file can't be used, or null. */
+function pdfProblem(f: File): string | null {
+  const maxMB = Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)
+  if (!f.type.includes("pdf") && !f.name.toLowerCase().endsWith(".pdf")) return "Please select a PDF file."
+  if (f.size > MAX_UPLOAD_BYTES) return `File is ${Math.round(f.size / 1024 / 1024)} MB — max is ${maxMB} MB.`
+  // HH-124's owner report: "The file that I'm uploading says that it's
+  // 5.9 MB, but here it says zero bites is that a bug" — and then, on the
+  // next screen, "There should be a check to make sure that the file has
+  // content before accepting it."
+  //
+  // Both are the same fact and it is not a display bug: readableSize() is
+  // correct arithmetic, so f.size really is 0. iOS hands the picker a
+  // placeholder for an iCloud file it has not downloaded yet, and the guard
+  // above only asked whether the file was too BIG. So an empty PDF was
+  // accepted, uploaded, and scanned — 10 quota units spent reading nothing,
+  // and whatever came back built on it.
+  //
+  // Named cause, named fix, and deliberately NOT "try again": picking the
+  // same placeholder fails identically.
+  if (f.size === 0) {
+    return "This file came through empty. iCloud may not have finished downloading it — open it once in Files, then pick it again."
+  }
+  return null
+}
+
+/** A picked file's own address, for its preview. */
+function useObjectUrl(file: File | null): string | null {
+  const [made, setMade] = useState<{ file: File; url: string } | null>(null)
+  useEffect(() => {
+    if (!file || typeof URL.createObjectURL !== "function") return
+    const url = openLocalPdf(file)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an object URL is an external resource, made and revoked here
+    setMade({ file, url })
+    return () => closeLocalPdf(url)
+  }, [file])
+  return made && made.file === file ? made.url : null
+}
+
 export function ManualStep({
   onConfirm,
   onSkip,
@@ -137,12 +185,16 @@ export function ManualStep({
   onDocClassificationUseAnyway,
   onDocClassificationReplace,
   initialPanel,
+  initialFile,
+  initialLink,
+  onFind,
+  head,
   brand,
   model,
 }: ManualStepProps) {
-  const autoFindManuals = useAutoFindManualsActive()
+  const wide = useTwoSides()
   const [open, setOpen] = useState<OpenPanel>(initialPanel ?? "none")
-  const [pasteUrl, setPasteUrl] = useState("")
+  const [pasteUrl, setPasteUrl] = useState(initialLink ?? "")
   /**
    * The link is CHOSEN — the field gives way to the "Manual link added" card —
    * only once the person is done with it: a paste, Enter, leaving the field
@@ -152,7 +204,7 @@ export function ManualStep({
    * from under the cursor, and a link could only ever be pasted. Same card,
    * same copy; only when it appears changed.
    */
-  const [linkChosen, setLinkChosen] = useState(false)
+  const [linkChosen, setLinkChosen] = useState(!!initialLink)
   const chooseLink = (text: string) => {
     if (text.trim()) setLinkChosen(true)
   }
@@ -223,8 +275,11 @@ export function ManualStep({
       afterPress.current = null
     }
   }, [])
-  const [file, setFile] = useState<File | null>(null)
-  const [fileError, setFileError] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(() => (initialFile && !pdfProblem(initialFile) ? initialFile : null))
+  const [fileError, setFileError] = useState<string | null>(() => (initialFile ? pdfProblem(initialFile) : null))
+  const fileUrl = useObjectUrl(file)
+  const cover = usePdfPage(fileUrl, 1)
+  const [previewing, setPreviewing] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -238,41 +293,15 @@ export function ManualStep({
 
   const validateAndSetFile = useCallback(
     (f: File) => {
-      setFileError(null)
-      if (!f.type.includes("pdf") && !f.name.toLowerCase().endsWith(".pdf")) {
-        setFileError("Please select a PDF file.")
-        return
-      }
-      if (f.size > MAX_UPLOAD_BYTES) {
-        setFileError(`File is ${Math.round(f.size / 1024 / 1024)} MB — max is ${maxMB} MB.`)
-        return
-      }
-      // HH-124's owner report: "The file that I'm uploading says that it's
-      // 5.9 MB, but here it says zero bites is that a bug" — and then, on the
-      // next screen, "There should be a check to make sure that the file has
-      // content before accepting it."
-      //
-      // Both are the same fact and it is not a display bug: readableSize() is
-      // correct arithmetic, so f.size really is 0. iOS hands the picker a
-      // placeholder for an iCloud file it has not downloaded yet, and the guard
-      // above only asked whether the file was too BIG. So an empty PDF was
-      // accepted, uploaded, and scanned — 10 quota units spent reading nothing,
-      // and whatever came back built on it.
-      //
-      // Named cause, named fix, and deliberately NOT "try again": picking the
-      // same placeholder fails identically.
-      if (f.size === 0) {
-        setFileError(
-          "This file came through empty. iCloud may not have finished downloading it — open it once in Files, then pick it again.",
-        )
-        return
-      }
+      const problem = pdfProblem(f)
+      setFileError(problem)
+      if (problem) return
       setFile(f)
       setPasteUrl("")
       setLinkChosen(false)
       setOpen("none")
     },
-    [maxMB]
+    []
   )
 
   const handleDrop = useCallback(
@@ -314,8 +343,8 @@ export function ManualStep({
     setOpen("url")
   }
 
-  return (
-    <div ref={rootRef} className="flex flex-col gap-4">
+  const content = (
+    <>
       {docClassification && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-950 dark:text-amber-100">
           <p>
@@ -336,26 +365,36 @@ export function ManualStep({
 
       {/* ---------------- the chosen source, once there is one ---------------- */}
       {canContinue ? (
-        <div className="rounded-xl border border-primary bg-card p-4 shadow-sm">
-          <div className="flex items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary">
-              <FileTextIcon className="size-5 text-primary" />
-            </div>
+        <div className="rounded-2xl border border-[var(--hh-line)] bg-card p-4 shadow-sm" data-testid="chosen-manual">
+          <div className="flex items-center gap-3.5">
+            {cover.shown ? (
+              <img src={cover.shown.src} alt="" className="h-16 w-12 shrink-0 rounded-md border border-[var(--hh-line)] object-cover object-top" />
+            ) : (
+              <span className="flex h-16 w-12 shrink-0 items-center justify-center rounded-md bg-secondary">
+                <FileTextIcon className="size-5 text-primary" aria-hidden />
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-semibold">
                 {file ? file.name : "Manual link added"}
               </p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                {file ? `${readableSize(file.size)} · PDF` : pasteUrl}
+              <p className="mt-0.5 truncate text-[0.8125rem] text-muted-foreground">
+                {file ? `Your upload · ${cover.shown ? `${cover.shown.total} ${cover.shown.total === 1 ? "page" : "pages"}` : readableSize(file.size)}` : pasteUrl}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={clearChoice}
-              className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              aria-label="Remove this manual"
-            >
-              <XIcon className="size-4" />
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            {file ? (
+              <Button type="button" variant="outline" className="border-[var(--hh-line2)] bg-[var(--hh-surface)] font-semibold text-foreground" disabled={!fileUrl} onClick={() => setPreviewing(true)}>
+                <EyeIcon className="size-4" aria-hidden /> Preview
+              </Button>
+            ) : (
+              <Button asChild variant="outline" className="border-[var(--hh-line2)] bg-[var(--hh-surface)] font-semibold text-foreground">
+                <a href={pasteUrl} target="_blank" rel="noopener noreferrer"><ExternalLinkIcon className="size-4" aria-hidden /> Open the link</a>
+              </Button>
+            )}
+            <button type="button" onClick={clearChoice} disabled={isSaving} className="hit-44 min-h-11 px-3 text-[0.9375rem] font-semibold text-primary disabled:opacity-60">
+              Change{" "}<span className="sr-only">the manual</span>
             </button>
           </div>
         </div>
@@ -527,12 +566,11 @@ export function ManualStep({
           {/* Last, and badged. It has produced the wrong document twice in beta
               (HH-73, HH-107); saying so here is where someone actually decides
               whether to use it. */}
-          {canSearch && (
+          {canSearch && onFind && (
             <div className="mt-1 border-t pt-3.5">
               <button
                 type="button"
-                onClick={() => setOpen(open === "search" ? "none" : "search")}
-                aria-expanded={open === "search"}
+                onClick={onFind}
                 className="flex w-full items-start justify-between gap-3 text-left"
               >
                 <div className="min-w-0">
@@ -543,36 +581,16 @@ export function ManualStep({
                       Beta
                     </span>
                   </span>
-                  {/* One line on what it does and the one check that catches
-                      its mistake (U4, owner 2026-12-23: the old copy talked
-                      people out of a feature it also offered). */}
+                  {/* One line, once. It used to expand into a card that said
+                      it all again with a second button to start (owner,
+                      2026-12-29: "it repeats the text"). */}
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                     We search the web for your model&apos;s manual. Check the model on the cover before you
                     scan.
                   </p>
                 </div>
-                {open === "search" ? (
-                  <ChevronDownIcon className="size-5 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronRightIcon className="size-5 shrink-0 text-muted-foreground" />
-                )}
+                <ChevronRightIcon className="size-5 shrink-0 text-muted-foreground" />
               </button>
-              {open === "search" && (
-                <div className="mt-3">
-                  <FindManualCard
-                    brand={brand!}
-                    model={model!}
-                    disabled={isSaving}
-                    autoStart={autoFindManuals}
-                    onPick={(url) => {
-                      setFile(null)
-                      setPasteUrl(url)
-                      chooseLink(url)
-                      setOpen("none")
-                    }}
-                  />
-                </div>
-              )}
             </div>
           )}
         </>
@@ -612,52 +630,52 @@ export function ManualStep({
       {error && !isCapacityRefusal(error) && (
         <InlineError onRetry={onRetry}>{error}</InlineError>
       )}
+    </>
+  )
 
-      {/* Scan, not parse — and never "read", which would suggest the app is
-          opening the manual for the user to read themselves. */}
-      {/* HH-115: no Scan button before there is anything to scan. A permanently
-          dimmed primary is what made the owner read this screen as broken, and
-          it competed with the upload card for the eye. */}
-      {/* HH-131: "In this scenario, where all scanning capacity is used up. It
-          doesn't make sense to have the scan the manual button be active. It
-          should be inactivated and it's not clear if the user has to do
-          anything to trigger the scan to happen again."
-          Both halves. The button stops offering an action that cannot happen,
-          and it says the thing she actually asked: nobody has to come back for
-          it. That promise is only sayable because HH-124's retry job now
-          exists — before it, this would have been a lie. */}
-      <div className="mt-2 flex flex-col gap-2">
-        {canContinue && atCapacity && (
-          <>
-            <Button disabled className="w-full">
-              Scanning resumes later
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              Saved and queued. It starts on its own &mdash; you don&rsquo;t need to come back for it.
-            </p>
-          </>
-        )}
-        {canContinue && !atCapacity && (
-          <Button
-            onClick={handleContinue}
-            disabled={isSaving || !!docClassification}
-            className="w-full"
-          >
-            {isSaving ? (savingMessage ?? "Uploading…") : "Scan the manual"}
-          </Button>
-        )}
-        {onSkip && (
-          <Button variant="ghost" onClick={onSkip} disabled={isSaving} className="w-full">
-            {skipLabel ?? "I'll add it later"}
-          </Button>
-        )}
-        {onBack && (
-          <Button variant="ghost" onClick={onBack} disabled={isSaving} className="w-full text-muted-foreground">
-            Back
-          </Button>
-        )}
-      </div>
-
+  /* Scan, not parse — and never "read", which would suggest the app is
+      opening the manual for the user to read themselves. */
+  /* HH-115: no Scan button before there is anything to scan. A permanently
+      dimmed primary is what made the owner read this screen as broken, and
+      it competed with the upload card for the eye. */
+  /* HH-131: "In this scenario, where all scanning capacity is used up. It
+      doesn't make sense to have the scan the manual button be active. It
+      should be inactivated and it's not clear if the user has to do
+      anything to trigger the scan to happen again."
+      Both halves. The button stops offering an action that cannot happen,
+      and it says the thing she actually asked: nobody has to come back for
+      it. That promise is only sayable because HH-124's retry job now
+      exists — before it, this would have been a lie. */
+  const scan = canContinue && (atCapacity ? (
+    <>
+      <Button disabled className={cn("w-full", head && "h-12 text-base")}>
+        Scanning resumes later
+      </Button>
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Saved and queued. It starts on its own &mdash; you don&rsquo;t need to come back for it.
+      </p>
+    </>
+  ) : (
+    <Button onClick={handleContinue} disabled={isSaving || !!docClassification} className={cn("w-full", head && "h-12 text-base")}>
+      {isSaving ? (savingMessage ?? "Uploading…") : "Scan the manual"}
+    </Button>
+  ))
+  const exits = (onSkip || (onBack && !head)) && (
+    <div className="flex flex-col gap-2">
+      {onSkip && (
+        <Button variant="ghost" onClick={onSkip} disabled={isSaving} className="w-full">
+          {skipLabel ?? "I'll add it later"}
+        </Button>
+      )}
+      {onBack && !head && (
+        <Button variant="ghost" onClick={onBack} disabled={isSaving} className="w-full text-muted-foreground">
+          Back
+        </Button>
+      )}
+    </div>
+  )
+  const hidden = (
+    <>
       <input
         ref={inputRef}
         type="file"
@@ -669,6 +687,35 @@ export function ManualStep({
           e.target.value = ""
         }}
       />
+      {file && fileUrl && (
+        <ManualPageSheet open={previewing} onOpenChange={setPreviewing} pdfUrl={fileUrl} pageNumber={1} caption={file.name} />
+      )}
+    </>
+  )
+
+  if (!head) {
+    return (
+      <div ref={rootRef} className="flex flex-col gap-4">
+        {content}
+        {(scan || exits) && <div className="mt-2 flex flex-col gap-2">{scan}{exits}</div>}
+        {hidden}
+      </div>
+    )
+  }
+  return (
+    <div ref={rootRef} className="contents">
+      {canContinue ? (
+        <SplitPage foot eyebrow={head.eyebrow} title={head.title} subtitle={head.subtitle}
+          left={<div className="flex flex-col gap-4">{content}{exits}</div>}>
+          {wide && fileUrl && file && <PdfPages url={fileUrl} name={file.name} beside />}
+          <PageFoot>{scan}</PageFoot>
+        </SplitPage>
+      ) : (
+        <SplitPage eyebrow={head.eyebrow} title={head.title} subtitle={head.subtitle} picture={head.picture}>
+          <div className="flex flex-col gap-4">{content}{exits}</div>
+        </SplitPage>
+      )}
+      {hidden}
     </div>
   )
 }

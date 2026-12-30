@@ -12,7 +12,7 @@ type FilterBarProps = {
   selectedItemId: string | null
   onRoomToggle: (roomId: string) => void
   onItemSelect: (id: string | null) => void
-  variant?: "full" | "centered" | "compact" | "rail"
+  variant?: "full" | "centered" | "rail"
   /** True while the item list is still on its way — see itemsEmptyNote. */
   itemsLoading?: boolean
   /** Set when the item list FAILED to load; renders with a retry. */
@@ -268,105 +268,6 @@ export function FilterBar({
               />
             )}
           </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (variant === "compact") {
-    return (
-      // py-[9px], not py-2: the strip scrolls sideways, so it clips (and
-      // scrolls) anything outside its padding box — and at 42px tall it could
-      // not hold the chips' 44pt taps (hit-44). Two pixels taller.
-      <div data-duo-hscroll="" className="flex items-center gap-2 px-4 py-[9px] border-b border-border bg-card shrink-0 overflow-x-auto [&::-webkit-scrollbar]:hidden scrollbar-none">
-        <span className="text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground shrink-0">
-          Room
-        </span>
-        {rooms.map((room) => {
-          const active = selectedRoomIds.includes(room.room_id)
-          return (
-            <button
-              key={room.room_id}
-              type="button"
-              onClick={() => onRoomToggle(room.room_id)}
-              className={cn(
-                "hit-44 rounded-full text-xs px-3 py-1 border transition-colors whitespace-nowrap shrink-0",
-                active
-                  ? "bg-[var(--hh-teal-fill)] text-primary-foreground border-[var(--hh-teal-fill)]"
-                  : "bg-background text-muted-foreground border-border hover:border-primary"
-              )}
-            >
-              {room.name}
-            </button>
-          )
-        })}
-        {rooms.length > 0 && <div className="w-px h-4 bg-border shrink-0 mx-1" />}
-        <div ref={containerRef} className="relative shrink-0">
-          <div
-            className={cn(
-              "flex items-center gap-1.5 rounded-full border bg-background px-3 h-7 text-xs transition-colors",
-              open || selectedItemId ? "border-primary" : "border-border"
-            )}
-          >
-            <SearchIcon className="size-3 text-muted-foreground shrink-0" />
-            {selectedItem && !query ? (
-              <span className="text-primary font-medium whitespace-nowrap max-w-[120px] truncate">
-                {selectedItem.display_name}
-              </span>
-            ) : (
-              <input
-                ref={inputRef}
-                type="text"
-                className="bg-transparent outline-none placeholder:text-muted-foreground/50 w-28"
-                placeholder="Search items…"
-                value={query}
-                onChange={handleInputChange}
-                onFocus={() => { if (query.trim().length >= 2) setOpen(true) }}
-                onKeyDown={handleInputKeyDown}
-              />
-            )}
-            {(selectedItemId || query) && (
-              <button
-                type="button"
-                onClick={handleClearItem}
-                // Not hit-44-right as in the other two variants: this strip
-                // scrolls sideways, and a slop reaching 32px past this 12px ✕
-                // would stick 4px out of its padding and make it scroll. This
-                // one ends 26px out (inside the strip's padding) and starts
-                // 6px left of the ✕ — the gap before the field, none of it.
-                className="hit-44-left [--hit-out:26px] text-muted-foreground hover:text-foreground"
-                aria-label="Clear item filter"
-              >
-                <XIcon className="size-3" />
-              </button>
-            )}
-          </div>
-          {open && filtered.length > 0 && (
-            <ul className="absolute top-full mt-1 left-0 z-50 rounded-lg border border-border bg-card shadow-lg max-h-48 overflow-y-auto min-w-[200px]">
-              {filtered.map((item) => {
-                const sub = [item.brand, item.model].filter(Boolean).join(" ")
-                return (
-                  <li key={item.item_unit_id}>
-                    <button
-                      type="button"
-                      className="w-full text-left px-3 py-2 hover:bg-primary/5 transition-colors flex items-center justify-between gap-3"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => handleSelectItem(item)}
-                    >
-                      <span className="text-sm">{item.display_name}</span>
-                      {sub && <span className="text-xs text-muted-foreground shrink-0">{sub}</span>}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          {open && query.trim().length >= 2 && filtered.length === 0 && (
-            <ItemsEmptyNote
-              loading={itemsLoading} error={itemsError} onRetry={onRetryItems} query={query}
-              className="absolute top-full mt-1 left-0 z-50 rounded-lg border border-border bg-card shadow-lg px-3 py-2 text-xs text-muted-foreground min-w-[200px]"
-            />
-          )}
         </div>
       </div>
     )

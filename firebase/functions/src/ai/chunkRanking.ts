@@ -56,3 +56,26 @@ export function rankChunks<T extends Scorable>(question: string, candidates: T[]
     .slice(0, limit)
     .map((x) => x.c)
 }
+
+/** A word without its plural or verb ending: filters, filter; cleaning, clean. */
+function stem(w: string): string {
+  const base = w.replace(/(?:ing|ed|es|s)$/, "")
+  return (base.length >= 3 ? base : w).replace(/e$/, "")
+}
+const stems = (text: string) => new Set(text.split(/[^a-z0-9]+/).filter(Boolean).map(stem))
+
+/**
+ * Whether an excerpt is about the question closely enough to be named as a
+ * source. Ranking is loose on purpose (part of a word counts, and a question
+ * nothing matches still gets excerpts to read), so naming everything ranked
+ * put a whole blender manual under a question about ants in the kitchen:
+ * "kitchen" is part of "KitchenAid" (owner, 2026-12-29). Here whole words must
+ * match: one in the excerpt's name, title or tags, or two in its text.
+ */
+export function isCitable(question: string, c: Scorable): boolean {
+  const terms = [...new Set(queryTerms(question).map(stem))]
+  const strong = stems(c.strong)
+  if (terms.some((t) => strong.has(t))) return true
+  const body = stems(c.body)
+  return terms.filter((t) => body.has(t)).length >= 2
+}

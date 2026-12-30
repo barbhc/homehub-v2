@@ -7,13 +7,17 @@ vi.mock("@/hooks/useAutoFindManuals", () => ({
   useAutoFindManuals: () => [false, vi.fn()],
   useAutoFindManualsActive: () => false,
 }))
-vi.mock("./FindManualCard", () => ({ FindManualCard: () => <div>stub search</div> }))
+vi.mock("@/integrations/firebase", () => ({ callable: () => vi.fn(), openLocalPdf: () => "blob:picked", closeLocalPdf: () => {} }))
+vi.mock("@/components/care/renderManualPage", () => ({
+  renderManualPage: async (_url: string, page: number) => ({ blobUrl: `blob:page-${page}`, page, totalPages: 62 }),
+}))
 
 const props = {
   brand: "LG",
   model: "DLGX3901B",
   onConfirm: vi.fn(),
   onSkip: vi.fn(),
+  onFind: vi.fn(),
   isSaving: false,
   error: null,
 }
@@ -44,11 +48,19 @@ describe("ManualStep — the three sources, ranked AND weighted (HH-115)", () =>
     expect(screen.getByText(/the one that always works/i)).toBeInTheDocument()
   })
 
-  it("says what the search does and the one check to make, without warning people off it (U4)", () => {
-    render(<ManualStep {...props} />)
-    expect(screen.getByText("We search the web for your model's manual. Check the model on the cover before you scan.")).toBeInTheDocument()
-    expect(screen.queryByText(/last resort|wrong upkeep/i)).toBeNull()
-    expect(screen.getByText("Beta")).toBeInTheDocument()
+  it("the search is one row that says itself once, and opens the results (owner, 2026-12-29)", () => {
+    // "the very bottom show the Beta option of searching for the manual, when
+    // you expand the option, it repeats the text": there is nothing to expand.
+    const onFind = vi.fn()
+    render(<ManualStep {...props} onFind={onFind} />)
+    const row = screen.getByRole("button", { name: /Find it for me/ })
+    expect(row).toHaveTextContent("Beta")
+    expect(row).not.toHaveAttribute("aria-expanded")
+    fireEvent.click(row)
+    expect(onFind).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByText("Find it for me")).toHaveLength(1)
+    expect(screen.getAllByText(/We search the web for your model/)).toHaveLength(1)
+    expect(screen.queryByText(/Try the search|last resort|wrong upkeep/i)).toBeNull()
   })
 
   it("says what kind of link, because people paste the product page", () => {
@@ -116,9 +128,18 @@ describe("ManualStep — the CTA reflects whether there is anything to scan", ()
       target: { files: [pdf()] },
     })
     expect(screen.queryByText("Paste a link")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: /Remove this manual/ }))
+    expect(screen.queryByText("Find it for me")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Change the manual" }))
     expect(screen.getByText("Paste a link")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Scan the manual/ })).not.toBeInTheDocument()
+  })
+
+  it("shows the file it was given: its cover, whose it is, how long it is, and all its pages (owner, 2026-12-29)", async () => {
+    render(<ManualStep {...props} />)
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [pdf()] } })
+    expect(await screen.findByText("Your upload · 62 pages")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Preview/ }))
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
   })
 
   it("reports a file size a person can read, not 0.0 MB", () => {
@@ -208,7 +229,7 @@ describe("a link can be TYPED, key by key (2026-09-30)", () => {
     await user.keyboard(`${URL}{Enter}`)
     expect(card()).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: /Remove this manual/ }))
+    await user.click(screen.getByRole("button", { name: "Change the manual" }))
 
     expect(card()).toBeNull()
     const input = field()

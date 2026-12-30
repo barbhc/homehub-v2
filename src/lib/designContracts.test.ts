@@ -472,13 +472,17 @@ describe("The add-item flow (docs/add-item-flow.md)", () => {
     expect(fake.parseManualAndWait).not.toHaveBeenCalled()
   })
 
-  it("HH-126 · the two add-manual doors are one component: ManualStep is rendered by exactly SmartAddItem and ManualSection", () => {
+  it("HH-126 · the two add-manual doors are one component: ManualStep is rendered by exactly ManualSource (every page) and ManualSection (the dialog)", () => {
     // Also pinned in retiredDesigns.test.ts; repeated here beside the behaviour
     // it guarantees (the render below), so the contract reads in one place.
     const doors = SOURCES.filter((s) => /<ManualStep[\s/>]/.test(s.code)).map((s) => s.path).sort()
     // ItemModelsPage (the exact-models step-through, owner 2026-12-23) is a third
     // door onto the SAME component, never a copy of it.
-    expect(doors).toEqual(["src/pages/ItemModelsPage.tsx", "src/pages/SmartAddItem.tsx", "src/pages/item-detail/ManualSection.tsx"])
+    // Since 2026-12-29 the pages reach it through ManualSource, which adds the
+    // search results in front of it.
+    expect(doors).toEqual(["src/components/manuals/ManualSource.tsx", "src/pages/item-detail/ManualSection.tsx"])
+    const pages = SOURCES.filter((s) => /<ManualSource[\s/>]/.test(s.code)).map((s) => s.path).sort()
+    expect(pages).toEqual(["src/pages/ItemManualPage.tsx", "src/pages/ItemModelsPage.tsx", "src/pages/SmartAddItem.tsx"])
   })
 
   for (const [label, width] of [["390px", 390], ["desktop", 1440]] as const) {

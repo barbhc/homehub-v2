@@ -130,7 +130,7 @@ function SuggestionKV({ k, v, onAdd, last }: { k: string; v: string; onAdd?: () 
 
 export function RefinedItemDetail({
   item, rooms, homeId, tasks, chunks, manualState, notificationsBlocked, onBack, onOpenManualPage, canOpenManual, onItemUpdate, onAddManual, onEditCategory, onTaskAdded, onEditTask, density = "cozy",
-  reviewAction, recordsSlot, handoffSlot, onEditRoom, onEditDetails, focusTaskId = null,
+  reviewAction, recordsSlot, handoffSlot, reviewing = false, onEditRoom, onEditDetails, focusTaskId = null, hideBack = false,
 }: {
   focusTaskId?: string | null
   item: ItemUnit
@@ -149,7 +149,12 @@ export function RefinedItemDetail({
   /** The hand-off card (ParsePickupCard): between the name block and Upkeep,
    *  where design A drew it (HH-135, HH-161) — never above the page. */
   handoffSlot?: React.ReactNode
+  /** The review is open in the page (ParsePickupCard): it is the whole page
+   *  under Back, with the item's own name at its head and nothing after it. */
+  reviewing?: boolean
   onBack: () => void
+  /** The Items list is already beside this page. */
+  hideBack?: boolean
   onOpenManualPage?: (page: number) => void
   canOpenManual?: boolean
   /** Opens the add-manual dialog from the empty Upkeep state. */
@@ -268,19 +273,19 @@ export function RefinedItemDetail({
 
   return (
     <div className="flex min-h-full flex-col" style={{ background: BG }}>
-      {/* Nav */}
-      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-1.5">
+      {/* Nav. Beside its own list on the open iPhone Duo, no link back to it. */}
+      {hideBack ? <div className="h-5" aria-hidden="true" /> : <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-1.5">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Items
         </button>
-      </div>
+      </div>}
 
       <div className="flex-1 px-5 pb-10" style={{ paddingInline: d.pad, display: "flex", flexDirection: "column", gap: d.stack }}>
         {/* Photo + identity. One grid, so a fold or unfold moves the photo
             without mounting it again: right of the name on a phone, on the left
             with the name and facts beside it on the open iPhone Duo (owner,
             2026-12-28: the photo "is super tiny"). */}
-        <div className={cn("grid items-start gap-x-4", item.photo_storage_ref && (openDuo ? "grid-cols-[128px_minmax(0,1fr)] grid-rows-[auto_1fr]" : "grid-cols-[minmax(0,1fr)_88px]"))}>
+        <div hidden={reviewing} className={cn(!reviewing && "grid items-start gap-x-4", item.photo_storage_ref && !reviewing && (openDuo ? "grid-cols-[128px_minmax(0,1fr)] grid-rows-[auto_1fr]" : "grid-cols-[minmax(0,1fr)_88px]"))}>
           {/* HH-125: "This is a rice cooker as a user I should be able to edit
               this name." Renaming has existed since #168, behind Edit in
               Details & records — which is not where the thought happens. The
@@ -412,7 +417,7 @@ export function RefinedItemDetail({
         </div>
 
         {/* Recall — calm safety notice */}
-        {item.recall_status === "found" && (
+        {item.recall_status === "found" && !reviewing && (
           <div className="rounded-2xl border p-4" style={{ background: "var(--hh-slate-soft)", borderColor: "var(--hh-slate-line)" }}>
             <div className="flex items-start gap-3">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-[10px] border" style={{ borderColor: "var(--hh-slate-line)", background: "var(--hh-surface)" }}>
@@ -430,6 +435,11 @@ export function RefinedItemDetail({
         {/* HH-161: the hand-off card, when a read is waiting for its review —
             under the name, above the Upkeep it will fill. */}
         {handoffSlot}
+
+        {/* While the review is open in the page, it is the end of the page:
+            hidden, not unmounted, so a note being typed or an add-manual dialog
+            is still there after Save (owner, 2026-12-29). */}
+        <div hidden={reviewing} className={reviewing ? undefined : "contents"} data-testid="item-sections">
 
         {/* "I have a question / something's wrong" — high on the page, phrased the
             way a person phrases it. It used to be a link called "Fix a problem"
@@ -546,6 +556,7 @@ export function RefinedItemDetail({
         </section>
 
         {recordsSlot}
+        </div>
       </div>
     </div>
   )

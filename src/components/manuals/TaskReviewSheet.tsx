@@ -1,8 +1,9 @@
-import { useState, useMemo, useCallback, useRef } from "react"
+import { useState, useMemo, useCallback, useLayoutEffect, useRef } from "react"
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Button } from "@/components/ui/button"
 import { ChoicePills } from "@/components/ui/choice-pills"
 import { ItemPicture } from "@/components/ItemPicture"
+import { PageFoot } from "@/components/layout"
 import { cn } from "@/lib/utils"
 import { Loader2Icon, BellRingIcon, BellOffIcon, CalendarCheckIcon, PackageIcon, XIcon, Undo2Icon, ArrowRightIcon, ChevronDownIcon, ChevronLeftIcon, ListChecksIcon, WrenchIcon, SprayCanIcon, LightbulbIcon, HammerIcon } from "lucide-react"
 import {
@@ -325,7 +326,10 @@ export function TaskReviewSheet({
   /** Wide screens show the list on the left and the open task on the right. */
   const wide = useTwoSides()
   // The unfolded phone held upright: tall enough for a page of its own.
-  const fullPage = useDuoPose() === "upright"
+  const pose = useDuoPose()
+  const fullPage = pose === "upright"
+  // Open, the list and the task ARE the two halves, edge to edge.
+  const openDuo = pose === "open"
 
   // A new draft (or focus) starts the review over — in the render that brings
   // it, so no frame shows the old rows against the new draft.
@@ -442,6 +446,12 @@ export function TaskReviewSheet({
     patch(r.id, next)
   }
 
+  /** What scrolls: the sheet's own list, or the page the review is part of. */
+  const inPage = presentation === "inline" && !wide
+  const footRef = useRef<HTMLDivElement>(null)
+  const scroller = (): Element | null => (inPage ? document.scrollingElement : scrollRef.current)
+  const toTop = () => scroller()?.scrollTo?.({ top: 0 })
+
   /** Expanding must not throw the reader to the top — hold the card where the
    *  finger left it, then pull the taller card into view if it overflows. */
   const expandAnchored = (id: string, el: HTMLElement | null) => {
@@ -452,14 +462,18 @@ export function TaskReviewSheet({
       else setExpandedId(id)
       return
     }
-    const root = scrollRef.current
+    const root = scroller()
     if (!root || !el) { setExpandedId(id); return }
-    const before = el.getBoundingClientRect().top - root.getBoundingClientRect().top
+    // In the page the window scrolls, so its own edges are the frame.
+    const frame = () => inPage
+      ? { top: 0, bottom: window.innerHeight - (footRef.current?.offsetHeight ?? 0) }
+      : root.getBoundingClientRect()
+    const before = el.getBoundingClientRect().top - frame().top
     setExpandedId(id)
     requestAnimationFrame(() => {
       const now = root.querySelector<HTMLElement>("[data-expanded='true']")
       if (!now) return
-      const rr = root.getBoundingClientRect()
+      const rr = frame()
       root.scrollTop += now.getBoundingClientRect().top - rr.top - before
       const over = now.getBoundingClientRect().bottom - rr.bottom
       if (over > 0) root.scrollTop += over + 10
@@ -490,7 +504,7 @@ export function TaskReviewSheet({
    *  list, the row comes into view on the left. */
   const walkTo = (ids: string[], at: number) => {
     setWalk({ ids, at })
-    if (!wide) { scrollRef.current?.scrollTo?.({ top: 0 }); return }
+    if (!wide) { toTop(); return }
     requestAnimationFrame(() => {
       scrollRef.current?.querySelector(`[data-row-id="${CSS.escape(ids[at])}"]`)?.scrollIntoView?.({ block: "nearest" })
     })
@@ -501,7 +515,7 @@ export function TaskReviewSheet({
     setExpandedId(null)
     setWalking(view === "walk")
     if (view === "walk") walkTo(walk?.ids ?? inOrder.map((r) => r.id), walk?.at ?? 0)
-    else scrollRef.current?.scrollTo?.({ top: 0 })
+    else toTop()
   }
 
   /** Keep / Skip in the one-at-a-time walk: on to the next row, or back to the
@@ -510,7 +524,7 @@ export function TaskReviewSheet({
     if (!walk) return
     if (walk.at + 1 >= walk.ids.length) {
       setWalk(null); setWalking(false)
-      scrollRef.current?.scrollTo?.({ top: 0 })
+      toTop()
     } else walkTo(walk.ids, walk.at + 1)
   }
 
@@ -543,6 +557,12 @@ export function TaskReviewSheet({
           options={options} value={choice} onChange={(id) => setTypicalChoice((prev) => ({ ...prev, [r.id]: id }))} />
       </div>
     )
+  }
+
+  /** Skip or keep the open task; in the walk, on to the next. */
+  const settle = (r: ReviewRow, included: boolean, guided: boolean) => {
+    patch(r.id, { included })
+    if (guided) guideNext(); else setExpandedId(null)
   }
 
   const expandedCard = (r: ReviewRow, opts?: { guided?: boolean }) => {
@@ -667,11 +687,13 @@ export function TaskReviewSheet({
             ) : (
               <>
                 <div className="text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground mt-4 mb-2">How important?</div>
-                <div className="flex gap-1.5">
+                {/* The middle one is the longest word, so it gets the most room
+                    (owner, 2026-12-29: it "always looks so squeezed"). */}
+                <div className="grid grid-cols-[1fr_1.3fr_1fr] gap-1.5">
                   {TIERS.map((tier) => (
                     <button key={tier.id} type="button" aria-pressed={r.tier === tier.id}
                       onClick={() => patch(r.id, { tier: tier.id })}
-                      className={`flex flex-1 flex-col items-center justify-start gap-1 rounded-xl border px-1.5 py-2.5 text-center leading-tight transition-colors ${
+                      className={`flex min-w-0 flex-col items-center justify-start gap-1 rounded-xl border px-1.5 py-2.5 text-center leading-tight transition-colors ${
                         r.tier === tier.id
                           ? tier.id === "essential" ? "border-[var(--hh-clay)] bg-[var(--hh-clay)]/10 text-foreground" : "border-primary bg-primary/10 text-foreground"
                           : "border-border bg-background text-muted-foreground"}`}>
@@ -720,14 +742,12 @@ export function TaskReviewSheet({
         )}
 
         </div>
-        <div className={cn("flex gap-2", wide ? "shrink-0 border-t border-border p-4" : "mt-3.5")}>
-          <button type="button" onClick={() => { patch(r.id, { included: false }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
-            className="hit-44 inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-border py-2.5 text-[0.78125rem] font-bold text-muted-foreground">Skip <XIcon className="size-3.5" aria-hidden /></button>
-          <button type="button" onClick={() => { patch(r.id, { included: true }); if (opts?.guided) guideNext(); else setExpandedId(null) }}
-            className="hit-44 inline-flex flex-[2] items-center justify-center gap-1 rounded-xl bg-[var(--hh-teal-fill)] py-2.5 text-[0.78125rem] font-bold text-primary-foreground">
-            {opts?.guided ? <>Keep <ArrowRightIcon className="size-3.5" aria-hidden /></> : "Done"}
-          </button>
-        </div>
+        {/* One at a time on a phone, Skip and Keep are the bar at the foot of
+            the screen instead (mock He4SiM83): always in reach, however long
+            the task is. */}
+        {(wide || !opts?.guided) && (
+          <div className={cn("flex gap-2", wide ? "shrink-0 border-t border-border p-4" : "mt-3.5")}><Decide guided={!!opts?.guided} onSettle={(kept) => settle(r, kept, !!opts?.guided)} /></div>
+        )}
       </div>
     )
   }
@@ -869,8 +889,11 @@ export function TaskReviewSheet({
   if (inline && !open) return null
   const Title = inline ? InlineTitle : SheetTitle
 
+  const closeLook = "-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md opacity-70 transition-opacity hover:bg-muted hover:opacity-100"
+  const closeInside = <><XIcon className="size-4" aria-hidden /><span className="sr-only">Close</span></>
+
   const header = (
-    <div className={cn("flex items-start gap-2 border-b border-border pb-2.5", wide ? "px-4 pt-3.5" : inline ? "" : "px-4 pt-3")}>
+    <div className={cn("flex items-start gap-2 pb-2.5", !openDuo && "border-b border-border", openDuo ? "px-5 pt-5" : wide ? "px-4 pt-3.5" : inline ? "" : "px-4 pt-3")}>
       <div className="min-w-0 flex-1">
         <Title className="text-[1.0625rem] font-extrabold tracking-[-0.02em]">{itemName}</Title>
         {/* HH-35: a sentence, so not mono, and at a readable size. It says what
@@ -884,12 +907,11 @@ export function TaskReviewSheet({
             : `${rows.length} ${alreadySaved ? "task" : "thing"}${rows.length === 1 ? "" : "s"} ${alreadySaved ? "on this item" : "from the manual"}. Tap any to change it.`}
         </div>
       </div>
-      {wide && !inline && (
-        <SheetClose className="-mt-1.5 -mr-2 grid size-11 shrink-0 place-items-center rounded-md opacity-70 transition-opacity hover:bg-muted hover:opacity-100">
-          <XIcon className="size-4" aria-hidden />
-          <span className="sr-only">Close</span>
-        </SheetClose>
-      )}
+      {/* Closing saves nothing and loses nothing: the item keeps its
+          "Review" card. */}
+      {wide && (inline
+        ? <button type="button" onClick={() => onOpenChange(false)} className={closeLook}>{closeInside}</button>
+        : <SheetClose className={closeLook}>{closeInside}</SheetClose>)}
     </div>
   )
 
@@ -1039,7 +1061,7 @@ export function TaskReviewSheet({
   })
 
   const body = (
-    <div ref={scrollRef} data-duo-review-list="" className={cn("flex-1 overflow-y-auto overscroll-contain py-3", (!inline || wide) && "min-h-0 px-4")}>
+    <div ref={scrollRef} data-duo-review-list="" className={cn("flex-1 overflow-y-auto overscroll-contain py-3", (!inline || wide) && "min-h-0", openDuo ? "px-5" : (!inline || wide) && "px-4")}>
       {/* Before anything else, because it changes what the whole review means: a
           tester downloaded only the cover page, we accepted it in silence, and
           the generic tasks we produced were indistinguishable from
@@ -1066,38 +1088,46 @@ export function TaskReviewSheet({
     </div>
   )
 
+  // HH-134: for a fresh parse this button is the ONLY thing that writes
+  // these rows, so it never disappears, and it never claims they are
+  // already saved. "Done" only when Save has nothing left to do.
+  const save = (
+    <Button className={cn("flex-1 font-bold", (inPage || openDuo) && "h-12 text-base")} disabled={saving || seasonless.length > 0} onClick={() => { void handleSave() }}>
+      {saving && <Loader2Icon className="size-4 mr-2 animate-spin" />}
+      {alreadySaved && edits.total === 0 && !movesDates
+        ? "Done"
+        : alreadySaved
+          ? "Save changes"
+          // "Save all 1" reads like a bug. One thing gets a sentence.
+          : counts.total === 1
+            ? "Save it"
+            : `Save all ${counts.total}`}
+    </Button>
+  )
+  // HH-83: mid-walk there is NO finish button. One sat under card 1 of 11 and
+  // read as the walk's own next step. "Whole list" above is the way out, with
+  // every decision kept and nothing saved; Save comes back with it. Beside the
+  // list the bar says how far along the walk is (the card has Skip and Keep).
+  const foot = !guideRow ? save : wide ? (
+    <p className="flex-1 text-center text-[0.78125rem] text-muted-foreground">
+      {walk?.at ?? 0} of {rows.length} decided. Nothing is saved until the end.
+    </p>
+  ) : <Decide guided bar onSettle={(kept) => settle(guideRow, kept, true)} />
   const footer = (
-    <div className={cn("flex min-h-[69px] items-center gap-2.5 border-t border-border py-3", inline && !wide ? "" : "px-4", !wide && "pb-5")}>
-      {/* HH-83: mid-walk there is NO finish button. One sat under card 1 of 11
-          and read as the walk's own next step. "Whole list" above is the way
-          out, with every decision kept and nothing saved; Save comes back with
-          it. */}
-      {guideRow ? (
-        <p className="flex-1 text-center text-[0.78125rem] text-muted-foreground">
-          {walk?.at ?? 0} of {rows.length} decided. Nothing is saved until the end.
-        </p>
-      ) : (
-        // HH-134: for a fresh parse this button is the ONLY thing that writes
-        // these rows, so it never disappears, and it never claims they are
-        // already saved. "Done" only when Save has nothing left to do.
-        <Button className="flex-1 font-bold" disabled={saving || seasonless.length > 0} onClick={() => { void handleSave() }}>
-          {saving && <Loader2Icon className="size-4 mr-2 animate-spin" />}
-          {alreadySaved && edits.total === 0 && !movesDates
-            ? "Done"
-            : alreadySaved
-              ? "Save changes"
-              // "Save all 1" reads like a bug. One thing gets a sentence.
-              : counts.total === 1
-                ? "Save it"
-                : `Save all ${counts.total}`}
-        </Button>
-      )}
+    <div className={cn("flex min-h-[69px] items-center gap-2.5 border-t border-border py-3", openDuo ? "px-5 pb-[calc(12px+env(safe-area-inset-bottom))]" : "px-4", !wide && "pb-5")}>
+      {foot}
     </div>
   )
 
   if (!wide) {
     return inline
-      ? <section className="flex flex-col gap-0">{header}{body}{footer}</section>
+      ? (
+        <section data-takes-corner="" className="flex flex-col gap-0 pb-[var(--hh-page-bar-h,0px)]">
+          {header}
+          {body}
+          <PageFoot className="px-5"><div ref={footRef} className="flex items-center gap-2.5">{foot}</div></PageFoot>
+        </section>
+      )
       : (
         <Sheet open={open} onOpenChange={onOpenChange}>
           <SheetContent side="bottom" data-duo-review={fullPage ? "page" : undefined} className="flex h-[92dvh] flex-col gap-0 overflow-hidden rounded-t-3xl p-0">
@@ -1110,13 +1140,13 @@ export function TaskReviewSheet({
   }
 
   const panels = (
-    <div data-duo-split="review" className={cn("mx-auto grid w-full max-w-[1000px] grid-cols-2 gap-6", inline ? "h-[calc(100dvh-var(--review-top,10rem))] min-h-[26rem]" : "h-full px-6 py-8")}>
-      <section aria-label="Tasks" className="flex min-h-0 max-h-full flex-col self-start overflow-hidden rounded-[22px] border border-border bg-background">
+    <div data-duo-split="review" className={cn("mx-auto grid h-full w-full max-w-[1000px] grid-cols-2 gap-6", !inline && "px-6 py-8")}>
+      <section aria-label="Tasks" className={cn("flex min-h-0 flex-col", openDuo ? "h-full" : "max-h-full self-start overflow-hidden rounded-[22px] border border-border bg-background")}>
         {header}
         {body}
         {footer}
       </section>
-      <section aria-label="The open task" className="flex min-h-0 max-h-full flex-col">
+      <section aria-label="The open task" className={cn("flex min-h-0 max-h-full flex-col", openDuo && "px-5 pt-4 pb-[calc(16px+env(safe-area-inset-bottom))]")}>
         {openRow
           ? expandedCard(openRow, { guided: !!guideRow })
           : (
@@ -1128,7 +1158,7 @@ export function TaskReviewSheet({
       </section>
     </div>
   )
-  if (inline) return panels
+  if (inline) return <InPage>{panels}</InPage>
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <PageContent>{panels}</PageContent>
@@ -1149,6 +1179,47 @@ function PageContent({ children }: { children: React.ReactNode }) {
       className="h-auto border-0 p-0 shadow-none" style={{ top }}>
       {children}
     </SheetContent>
+  )
+}
+
+/** The open task's two answers: at the foot of its card, or as the bar at the
+ *  foot of a phone's screen in the one-by-one walk. */
+function Decide({ guided, bar = false, onSettle }: { guided: boolean; bar?: boolean; onSettle: (kept: boolean) => void }) {
+  const look = bar ? "h-12 text-base" : "hit-44 py-2.5 text-[0.78125rem]"
+  return (
+    <>
+      <button type="button" onClick={() => onSettle(false)}
+        className={cn(look, "inline-flex flex-1 items-center justify-center gap-1 rounded-xl border font-bold", bar ? "border-[var(--hh-line2)] bg-[var(--hh-surface)] text-foreground" : "border-border text-muted-foreground")}>
+        Skip <XIcon className="size-3.5" aria-hidden />
+      </button>
+      <button type="button" onClick={() => onSettle(true)}
+        className={cn(look, "inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--hh-teal-fill)] font-bold text-primary-foreground", bar ? "flex-[1.4]" : "flex-[2]")}>
+        {guided ? <>Keep <ArrowRightIcon className="size-3.5" aria-hidden /></> : "Done"}
+      </button>
+    </>
+  )
+}
+
+/**
+ * In the flow, the two panels are the page itself: from where they start to
+ * the foot of the window, so Save is always on screen and nothing follows it
+ * (owner, 2026-12-29). On the open iPhone Duo they take both halves (duo.css).
+ */
+function InPage({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  useLayoutEffect(() => {
+    const measure = () => setTop(Math.round((ref.current?.getBoundingClientRect().top ?? 0) + window.scrollY))
+    // Again on the next frame: the page puts its own header away once it hears
+    // the review is open, and only then is this where the panels start.
+    measure()
+    const next = requestAnimationFrame(measure)
+    return () => cancelAnimationFrame(next)
+  }, [])
+  return (
+    <div ref={ref} data-duo-review="inline" className="min-h-[26rem]" style={{ height: `calc(100dvh - ${top + 24}px)` }}>
+      {children}
+    </div>
   )
 }
 

@@ -32,10 +32,11 @@ import { SuggestedRow, SuggestedSource } from "@/components/care/SuggestedRow"
 import { KIND_LABELS } from "@/components/care/kindLabels"
 import { suggestionsForItem, kindOf, entryByKey, entriesForKind } from "../../../shared/care/library"
 import { dueKindOf, windowPhrase } from "@/lib/dueWindow"
-import { reviewBucketFor, isScheduledTask, notifiesPhone, type ReviewBucket } from "../../../shared/tasks/reviewBuckets"
+import { isScheduledTask, notifiesPhone } from "../../../shared/tasks/reviewBuckets"
 import { cadenceLabel } from "../../../shared/tasks/cadenceLabel"
 import { getTaskGuidance } from "@/pages/item-detail/utils"
 import { classifyTaskActor } from "@/lib/taskActor"
+import { bucketOf, taskLikeOf } from "./careRows"
 import { StepList } from "@/components/tasks/TaskHowTo"
 import { StepsOrProNotice } from "@/components/tasks/StepsOrProNotice"
 import { useSetupCompletion } from "@/pages/item-detail/useSetupCompletion"
@@ -60,36 +61,6 @@ const LINE = "var(--hh-line)"
 /** Snooze · Edit · Open task under Mark done: plain teal text, 44pt tall (HIG). */
 const PLAIN_BTN = "inline-flex min-h-11 items-center px-3.5 text-[0.9375rem] font-medium disabled:opacity-60"
 
-function scheduleTypeOf(t: TaskTemplateWithSchedule): string {
-  return t.schedule_rule?.[0]?.schedule_type ?? "as_needed"
-}
-/**
- * Adapt a stored template to the shape reviewBuckets reads.
- *
- * `keep_as_task` is true for anything the user has effectively confirmed is a
- * task. The review wizard and the cleanup sweep both file a kept row as
- * maintenance or cleaning, so a per-use row still stored under one of those is
- * one somebody deliberately kept — re-demoting it to a tip here would silently
- * undo that.
- *
- * "operating" is the exception, and it is deliberately compared as a string:
- * CareType doesn't include it (the taxonomy turns operating rows into chunks
- * before they ever persist), but the Firestore read casts `careType` unchecked,
- * so a document written before that rule can still carry it. Those belong in
- * Tips, and the type system can't see them.
- */
-function taskLikeOf(t: TaskTemplateWithSchedule) {
-  return {
-    care_type: t.care_type,
-    priority_tier: t.priority_tier,
-    schedule_type: scheduleTypeOf(t),
-    keep_as_task: (t.care_type as string) !== "operating",
-    risk_level: t.risk_level,
-    actor: classifyTaskActor(t),
-    remind_enabled: t.remind_enabled ?? null,
-  }
-}
-const bucketOf = (t: TaskTemplateWithSchedule): ReviewBucket => reviewBucketFor(taskLikeOf(t))
 /** Friendly cadence label. `setup` needs none: the Setup band says it.
  *  `as_needed` is said ("When needed") since round 18 grouped rows by kind,
  *  not timing: a Maintenance row that never comes due otherwise looks like one

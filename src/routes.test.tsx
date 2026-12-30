@@ -31,6 +31,7 @@ vi.mock("@/pages/RoomsPage", () => page("RoomsPage"))
 vi.mock("@/pages/YourHome", () => page("YourHome"))
 vi.mock("@/pages/CleanGuide", () => page("CleanGuide"))
 vi.mock("@/pages/ItemDetailPage", () => page("ItemDetailPage"))
+vi.mock("@/pages/ItemManualPage", () => page("ItemManualPage"))
 vi.mock("@/pages/ProvidersPage", () => page("ProvidersPage"))
 vi.mock("@/pages/Settings", () => ({ ...page("Settings"), SettingsList: () => <div data-page="Settings" /> }))
 vi.mock("@/pages/ResetPassword", () => page("ResetPassword"))
@@ -68,6 +69,8 @@ const TABLE: [string, string, boolean, string?][] = [
   ["/home/zip", "ZipForHome", false],
   ["/home", "Home", true],
   ["/items/furnace", "ItemDetailPage", true],
+  // The one route added since: the results for an item's manual (2026-12-29).
+  ["/items/furnace/manual", "ItemManualPage", true],
   ["/troubleshoot?item=furnace", "ChatPage", true, "/chat?item=furnace"],
   ["/dashboard", "Home", true, "/home"],
   ["/maintenance", "Maintenance", true],

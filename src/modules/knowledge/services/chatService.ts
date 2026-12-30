@@ -12,6 +12,10 @@ export type ChatSource = {
   item_name: string
   source_type: "manual" | "web" | "ai" | "note"
   url?: string
+  /** A manual section's item and page, so its row can open the manual there.
+   *  Absent on answers saved before 2026-12. */
+  item_unit_id?: string
+  page?: number
 }
 
 /**

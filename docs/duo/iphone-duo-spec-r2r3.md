@@ -35,6 +35,39 @@ Row R3-3 therefore starts with a static mock at 951 × 669 with the hazards draw
 checked against it, and nothing merges until she has seen the screenshots. A hosting preview
 cannot show her the real thing (Safari takes no pose; release 1 spec 2.9).
 
+## 0a. Ask closed and in Split View, amended 2026-12-29
+
+Barb, on her closed Duo: "the space is not being used effectively". In a conversation:
+
+- The question box stands at the foot of the screen, over the home-bar inset (`data-duo-fill` in
+  `duo.css`). A band of 167 was empty under it.
+- Answers have no bubble and use the full width, at the phone's text size.
+- One header row: Ask (back) and the scope ("All home"), whose choices open under it. SUPERSEDES the
+  room strip in these poses. The starter chips are not drawn in a conversation; they are on Ask.
+
+The conversation rules above hold on every phone, not only this one (approved 2026-12-29).
+
+On every device, an answer's sources are one line, said once, and an answer from general knowledge
+says "General advice" and names no manual (`components/chat/sourceRows.ts`).
+
+## 0c. Half open, amended 2026-12-29
+
+Barb: "At half fold, the right half doesn't adjust to avoid the fold line." Then: "Can this
+adjustment only be made when somebody has the Duo half open? It then adjusts both sides to
+accommodate for the fold? My partner made this change with animation."
+
+- **Flat, nothing changes**: equal halves, the line at 433.
+- **Half open, both sides stop at the fold band** (455.5 to 495.5): the left half ends where the
+  band starts and the right half starts where it ends, so nothing is drawn in the bend. The left
+  half gains 22 and the right gives up 62.
+- **It slides** in 280 ms (`--dur-move`), and does not under Reduce Motion.
+- **SUPERSEDES "the page cannot tell flat from bent"** (0b, 1). Safari cannot; the app can. The iPhone
+  shell reads the fold (iOS 27.1) and tells the page: `window.__hhFold = { half, left, right }`
+  before the page's scripts run, and a `hh:fold` event with the same detail on every change
+  (`src/duo/`, `duo.css`). A shell without it, and every other device, stays on equal halves, so
+  this half ships before the TestFlight build that needs it.
+- Upright, closed and Split View do not move.
+
 ## 0b. The open phone, amended 2026-12-28 (this section wins where the rest differs)
 
 Barb used release 3 on her own open Duo and reported: a wide empty gap down the middle of Tasks and
@@ -62,9 +95,19 @@ slimmer list. Upright, closed and Split View are unchanged.
   `/your-home`, `/providers`, `/maintenance/custom`, `/clean/:itemUnitId`, `/inventory/add`,
   `/inventory/notes`, `/inventory/rooms`, `/inventory/rooms/:roomId/notes` and `/inventory/:id`.
   The list each sits beside is in `src/duo/pairSection.ts`. A page whose Back would only return to
-  the list beside it does not draw that link (`src/duo/hidesBack.ts`).
+  the list beside it does not draw that link (`src/duo/hidesBack.ts`). Since 2026-12-29 (the approved
+  mock-ups) that includes the item page beside Items and the task page beside Tasks; opened from
+  another list, or one page after another, both keep it.
 - **Ask draws its own two sides** (`data-duo-sides`): the title, New question, Recent and Answer
   about on the left, the conversation on the right, the question box at the foot of the right half.
+- **One tap shows a task or an item on the right** (Barb, 2026-12-29: "I have to click on the task
+  twice"). A task's row used to open in place, and its arrow opened the page. Now a tap marks the row
+  and opens its page beside it; the row no longer unfolds, because Snooze is on the task page now.
+  Its arrow is not drawn while its page is on the right. The task and item pages' code is fetched
+  ahead, so the first tap does not wait.
+- **A page's one action can stand at the foot of its half** (`PageFoot`: Find the manual, Use this
+  manual), over the home-bar inset. **The manual review fills both halves edge to edge**, the list
+  left and the open task right (Barb, 2026-12-29: "not optimized for the Duo open").
 - **The open row is marked across its whole box** (O7): a row whose link is only part of it puts
   `data-duo-rowbox` on the box.
 - **Titles start on one line** in both halves (`data-duo-list`, and `.pt-safe-top` is 0 in a half).
@@ -374,7 +417,7 @@ The table (O5), open pose:
   that key. No entry (cold link, reload) → the owner section. Nothing is written to the URL or to
   `history.state`, so links, shares and reloads are unaffected. No link passes state: the 15
   `/items/…` and `/tasks/…` call sites in `src` (grep) are untouched (X3).
-- **Back.** Unchanged code. The task page's Back is `navigate(-1)` (`TaskDetail.tsx:31`): it
+- **Back.** Unchanged code where it is drawn (0b: not beside its own list). The task page's Back is `navigate(-1)` (`TaskDetail.tsx:31`): it
   returns to the previous entry, and the right page shows what that entry shows. The item page's
   Back is `navigate("/inventory")` (`ItemDetailPage.tsx:579,601`): the right page empties and the
   left becomes Items, even if the item was opened from Home. That is today's phone behaviour made

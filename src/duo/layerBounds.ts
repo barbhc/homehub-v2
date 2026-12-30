@@ -1,4 +1,5 @@
 import type { DuoPose } from "./duoPose"
+import { getDuoFold } from "./duoFold"
 
 /**
  * Where a Radix menu or select may place itself on the iPhone Duo
@@ -25,7 +26,9 @@ export function duoCollisionPadding(pose: DuoPose | null): CollisionPadding | un
   if (pose === "upright") return { top: 507.5 + M, right: M, bottom: M, left: M }
   const rightOpen =
     typeof document !== "undefined" && !!document.querySelector('[data-duo-page="right"] > :not([data-duo-empty]), [data-duo-sides]')
+  // Equal halves meet at 433; half open, each ends where the fold begins (0c).
+  const { left: leftEnds, right: rightStarts } = getDuoFold() ?? { left: 433, right: 433 }
   return rightOpen
-    ? { top: M, right: 84 + M, bottom: M, left: 433 + M } // the right half (section 1)
-    : { top: M, right: window.innerWidth - 433 + M, bottom: M, left: M } // the left half
+    ? { top: M, right: 84 + M, bottom: M, left: rightStarts + M } // the right half (section 1)
+    : { top: M, right: window.innerWidth - leftEnds + M, bottom: M, left: M } // the left half
 }

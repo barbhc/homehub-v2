@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from "react-router-dom"
 import { useCurrentHome } from "@/modules/home"
 import { ErrorBoundary } from "@/components/layout"
+import { useDuoHidesBack } from "@/duo/hidesBack"
 import { RefinedTaskDetail } from "@/components/home/RefinedTaskDetail"
 
 // Tokens, not literals: this fallback used to paint the light palette over a
@@ -29,6 +30,7 @@ export default function TaskDetail() {
   const navigate = useNavigate()
   const { home } = useCurrentHome()
   const onBack = () => navigate(-1)
+  const hideBack = useDuoHidesBack("/maintenance")
   // One page per task, keyed by it (H4). /tasks/A → /tasks/B — a push tap for
   // another task, the cross-home one included — kept this page mounted, so a
   // re-read of A (after an edit) answering after the move showed A under B's
@@ -44,6 +46,7 @@ export default function TaskDetail() {
           taskInstanceId={taskInstanceId ?? ""}
           homeId={home?.home_id ?? null}
           onBack={onBack}
+          hideBack={hideBack}
           // replace: the task page it leaves no longer has a task to show.
           onUnscheduled={(to, state) => navigate(to, { replace: true, state })}
         />

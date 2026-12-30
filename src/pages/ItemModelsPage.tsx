@@ -28,7 +28,7 @@ import { lowerFirst } from "@/lib/homeWeek"
 import { ItemPicture, PicturePanel } from "@/components/ItemPicture"
 import { kindOf } from "../../shared/care/library"
 import { IdentifyStep, type IdentifyData } from "@/components/smart-add/IdentifyStep"
-import { ManualStep } from "@/components/smart-add/ManualStep"
+import { ManualSource } from "@/components/manuals/ManualSource"
 import { DEFAULT_IDENTIFY_DATA } from "@/components/smart-add/identifyData"
 import { identifyFromItem } from "@/lib/itemModel"
 import { saveItemModel } from "@/lib/itemModelSave"
@@ -74,6 +74,8 @@ export default function ItemModelsPage() {
   const [labelPhoto, setLabelPhoto] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** The manual step opens on what a search found ("Find the manual"). */
+  const [searchFirst, setSearchFirst] = useState(false)
   /** Why this item's read could not start, for the reading screen. */
   const [startError, setStartError] = useState<string | null>(null)
 
@@ -134,7 +136,7 @@ export default function ItemModelsPage() {
     top()
   }
 
-  const save = async (thenManual: boolean) => {
+  const save = async (thenManual: boolean, search = false) => {
     if (!homeId || !item) return
     setSaving(true)
     setError(null)
@@ -145,6 +147,7 @@ export default function ItemModelsPage() {
     setItems((xs) => ({ ...xs, [id]: saved }))
     if (thenManual) {
       record(id, { kind: "saved" })
+      setSearchFirst(search)
       setPhase("manual")
       top()
     } else advance({ kind: "saved" })
@@ -219,30 +222,29 @@ export default function ItemModelsPage() {
   return (
     <PageContainer>
       {phase === "model" ? (
-        <SplitPage eyebrow={header} title="Brand and model" subtitle="Homehub uses them to find its manual." picture={picture}>
-          <IdentifyStep
-            key={id}
-            mode="appliance"
-            data={data}
-            onModeChange={() => {}}
-            onDataChange={setData}
-            onConfirm={() => void save(true)}
-            onSaveWithoutManual={() => void save(false)}
-            isCreating={saving}
-            error={error}
-            onRetry={() => setError(null)}
-            onLabelPhoto={setLabelPhoto}
-            existingItemName={name}
-            saveLabel={nextName ? `Save · next: ${nextName}` : "Save"}
-            saveNote={
-              <div className="flex justify-center">
-                <button type="button" onClick={() => advance({ kind: "skipped" })} disabled={saving} className="min-h-11 px-2 text-[0.9375rem] font-semibold" style={{ color: SUB }}>
-                  Skip this one
-                </button>
-              </div>
-            }
-          />
-        </SplitPage>
+        <IdentifyStep
+          key={id}
+          mode="appliance"
+          data={data}
+          onModeChange={() => {}}
+          onDataChange={setData}
+          onConfirm={(search) => void save(true, search)}
+          onSaveWithoutManual={() => void save(false)}
+          isCreating={saving}
+          error={error}
+          onRetry={() => setError(null)}
+          onLabelPhoto={setLabelPhoto}
+          existingItemName={name}
+          head={{ eyebrow: header, picture, subtitle: "Homehub uses them to find its manual." }}
+          saveLabel={nextName ? `Save · next: ${nextName}` : "Save"}
+          saveNote={
+            <div className="flex justify-center">
+              <button type="button" onClick={() => advance({ kind: "skipped" })} disabled={saving} className="min-h-11 px-2 text-[0.9375rem] font-semibold" style={{ color: SUB }}>
+                Skip this one
+              </button>
+            </div>
+          }
+        />
       ) : phase === "done" ? (
         <SplitPage eyebrow={header} title={`${name} done`} picture={<PicturePanel kinds={[kindOf(item) ?? "other"]} done />}>
           <Rows>
@@ -280,6 +282,8 @@ export default function ItemModelsPage() {
           item={item}
           header={header}
           picture={picture}
+          searchFirst={searchFirst}
+          onBack={() => { setPhase("model"); top() }}
           skipLabel={nextName ? `Skip the manual · next: ${nextName}` : "Skip the manual"}
           onAdded={(failure) => {
             record(id, { kind: failure ? "unread" : "reading" })
@@ -402,12 +406,14 @@ function StepHeader({ name, index, total, counted, onClose }: { name: string; in
 }
 
 /** The item's add-manual step: the item page's own ManualStep and add path, under the step's header. */
-function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded, onSkip }: {
+function ManualPhase({ homeId, userId, item, header, picture, searchFirst, onBack, skipLabel, onAdded, onSkip }: {
   homeId: string
   userId: string | undefined
   item: ItemUnit
   header: ReactNode
   picture: ReactNode
+  searchFirst: boolean
+  onBack: () => void
   skipLabel: string
   /** The manual is attached; `failure` is why its read could not start, or null. */
   onAdded: (failure: string | null) => void
@@ -428,20 +434,21 @@ function ManualPhase({ homeId, userId, item, header, picture, skipLabel, onAdded
 
   const model = [item.brand, item.model].filter(Boolean).join(" ")
   return (
-    <SplitPage eyebrow={header} picture={picture} title="Add the manual"
-      subtitle={`${model ? `For your ${model}. ` : ""}Its schedule replaces the typical care.`}>
-      <ManualStep
-        brand={item.brand ?? undefined}
-        model={item.model ?? undefined}
-        isSaving={mgmt.addLoading}
-        savingMessage={mgmt.parsePhase ? "Reading the manual\u2026" : undefined}
-        error={mgmt.addError}
-        onRetry={() => mgmt.setAddError(null)}
-        onConfirm={(choices) => { if (choices[0]) void mgmt.handleAddManual(choices[0]) }}
-        onSkip={onSkip}
-        skipLabel={skipLabel}
-      />
-    </SplitPage>
+    <ManualSource
+      startWithSearch={searchFirst}
+      brand={item.brand ?? undefined}
+      model={item.model ?? undefined}
+      eyebrow={header}
+      onBack={searchFirst ? onBack : undefined}
+      head={{ title: "Add the manual", subtitle: `${model ? `For your ${model}. ` : ""}Its schedule replaces the typical care.`, picture }}
+      isSaving={mgmt.addLoading}
+      savingMessage={mgmt.parsePhase ? "Reading the manual\u2026" : undefined}
+      error={mgmt.addError}
+      onRetry={() => mgmt.setAddError(null)}
+      onConfirm={(choices) => { if (choices[0]) void mgmt.handleAddManual(choices[0]) }}
+      onSkip={onSkip}
+      skipLabel={skipLabel}
+    />
   )
 }
 

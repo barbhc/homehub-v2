@@ -8,7 +8,10 @@ import {
   type IdentifyMode,
 } from "@/components/smart-add/IdentifyStep"
 import { DEFAULT_IDENTIFY_DATA, KIND_CATEGORY, KIND_CHIPS } from "@/components/smart-add/identifyData"
-import { ManualStep, type ManualSourceChoice } from "@/components/smart-add/ManualStep"
+import type { ManualSourceChoice } from "@/components/smart-add/ManualStep"
+import { ManualSource } from "@/components/manuals/ManualSource"
+import { PicturePanel } from "@/components/ItemPicture"
+import { kindOf } from "../../shared/care/library"
 import { identityWrite } from "@/components/smart-add/identifyWrite"
 import { useCurrentPropertyCompat as useCurrentProperty } from "@/modules/home"
 import { useAuth } from "@/modules/auth"
@@ -350,7 +353,14 @@ export default function SmartAddItem() {
     navigate(`/items/${created.item_unit_id}`)
   }, [propertyId, itemId, hasManual, identifyData, identifyMode, labelPhotoFile, userId, navigate])
 
-  const handleIdentifyConfirm = useCallback(() => saveIdentity(false), [saveIdentity])
+  /** The manual step opens on what a search found: a read label's "Find the
+   *  manual" asked for that (mock He4SiM83). "Add the manual" opens the ways to
+   *  add one, as before. */
+  const [searchFirst, setSearchFirst] = useState(false)
+  const handleIdentifyConfirm = useCallback((search = false) => {
+    setSearchFirst(search)
+    return saveIdentity(false)
+  }, [saveIdentity])
   const handleSaveWithoutManual = useCallback(() => saveIdentity(true), [saveIdentity])
 
   /**
@@ -618,8 +628,8 @@ export default function SmartAddItem() {
     <PageContainer>
       {/* A new appliance's two screens carry their own titles and Back
           ("What is it?", then "Brand and model"; item 9). */}
-      {!(step === "identify" && identifyMode === "appliance") && (
-        <PageHeader title={step === "manual" ? "Add the manual" : "Add an item"} subtitle={stepSubtitle} />
+      {step === "identify" && identifyMode !== "appliance" && (
+        <PageHeader title="Add an item" subtitle={stepSubtitle} />
       )}
 
       {/* The stepper is gone. Owner, round 11: "the 1 - 2 breadcrumb at the top
@@ -649,10 +659,16 @@ export default function SmartAddItem() {
       )}
 
       {step === "manual" && (
-        <ManualStep
-            brand={identifyData.brand}
-            model={identifyData.model}
-            onBack={() => { updateWizardSession({ step: "identify" }); setStep("identify") }}
+        <ManualSource
+          startWithSearch={searchFirst}
+          brand={identifyData.brand}
+          model={identifyData.model}
+          head={{
+            title: "Add the manual",
+            subtitle: stepSubtitle,
+            picture: <PicturePanel kinds={[kindOf({ display_name: identifyData.kindTyped, sub_type: identifyData.subType }) ?? "other"]} />,
+          }}
+          onBack={() => { updateWizardSession({ step: "identify" }); setStep("identify") }}
           key={manualStepKey}
           onConfirm={handleManualConfirm}
           onSkip={handleManualSkip}

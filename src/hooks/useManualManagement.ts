@@ -80,9 +80,9 @@ export function useManualUrls(manuals: ManualDocument[]): Record<string, string 
 /**
  * Which door opened the add-manual dialog, which is which of ManualStep's panels
  * it opens on: "upload" leads (HH-109, HH-115), "url" is "Paste a link
- * instead", "search" is "Find it for me" (HH-89).
+ * instead". "Find it for me" has a page of its own (ItemManualPage).
  */
-export type AddManualMode = "upload" | "url" | "search"
+export type AddManualMode = "upload" | "url"
 
 interface UseManualManagementParams {
   itemId: string

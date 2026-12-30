@@ -313,11 +313,23 @@ describe("the manual step is one component, not two that drift", () => {
     //
     // 2026-12-23: a third door, the exact-models step-through (ItemModelsPage),
     // renders the same component with only its skip button's words named.
+    //
+    // 2026-12-29 (mock He4SiM83): the pages render it through ManualSource,
+    // which puts the search results (ManualFinder) in front of it. Still one
+    // component, still no copy.
     expect(doors).toEqual([
-      "src/pages/ItemModelsPage.tsx",
-      "src/pages/SmartAddItem.tsx",
+      "src/components/manuals/ManualSource.tsx",
       "src/pages/item-detail/ManualSection.tsx",
     ])
+  })
+
+  it("the search panel that repeated itself is gone (owner, 2026-12-29)", () => {
+    // "when you expand the option, it repeats the text": the row opens the
+    // results; no panel and no "Try the search" behind it.
+    const offenders = sources
+      .filter((s) => /FindManualCard\b[^.]*from|Try the search/.test(s.text))
+      .map((s) => s.path)
+    expect(offenders).toEqual([])
   })
 
   it("no door builds its own source picker", () => {

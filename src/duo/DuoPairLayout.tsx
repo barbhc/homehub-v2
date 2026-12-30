@@ -23,10 +23,10 @@ import { LIST_PATH, leftSectionFor, leftViewFor, setLastShown, type PairSection 
  * on the right, so opening a row keeps the list's scroll, search and sort
  * (O6). The duo.css frame turns the wrappers into the two page boxes.
  */
-export function DuoPairLayout({ lists, importers }: {
+export function DuoPairLayout({ lists, preload }: {
   lists: Record<PairSection, ComponentType>
-  /** Each list chunk's importer, fetched ahead of need on the Duo. */
-  importers: Record<PairSection, () => Promise<unknown>>
+  /** The importers of the lists and of the task and item pages, fetched ahead of need on the Duo. */
+  preload: ReadonlyArray<() => Promise<unknown>>
 }) {
   const location = useLocation()
   const navType = useNavigationType()
@@ -43,11 +43,12 @@ export function DuoPairLayout({ lists, importers }: {
   }, [showList, section, view])
   useEffect(() => () => setLastShown(null), [])
 
-  // On the Duo (any pose), fetch the list chunks ahead of need, so an
-  // unfold at a detail URL does not wait on the left list (spec 2.5).
+  // On the Duo (any pose), fetch the pair's chunks ahead of need: an unfold at
+  // a detail URL does not wait on the left list (spec 2.5), and the first tap
+  // on a row does not wait on the page it opens.
   useEffect(() => {
-    if (pose) for (const p of Object.values(importers)) void p().catch((e: unknown) => console.warn("duo: a list chunk did not preload; it loads when shown", e))
-  }, [pose, importers])
+    if (pose) for (const p of preload) void p().catch((e: unknown) => console.warn("duo: a page chunk did not preload; it loads when shown", e))
+  }, [pose, preload])
 
   // The window does not scroll in `open`: a non-POP navigation to a new
   // detail page starts the RIGHT page at its top. The left page is never

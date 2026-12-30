@@ -57,7 +57,7 @@ vi.mock("@/modules/inventory/services/storageService", () => ({
   removeManualPdf: vi.fn(),
   uploadItemPhoto: vi.fn().mockResolvedValue({ data: null, error: null }),
 }))
-vi.mock("@/integrations/firebase", () => ({ resolveStorageUrl: vi.fn(), db: {}, callable: () => vi.fn() }))
+vi.mock("@/integrations/firebase", () => ({ resolveStorageUrl: vi.fn(), db: {}, callable: () => async () => ({ candidates: [], source: "search" }) }))
 vi.mock("@/modules/knowledge/services/manualDocumentService", () => ({ deleteManualDocument: vi.fn() }))
 vi.mock("@/modules/knowledge", () => ({ createManualDocument: vi.fn(), detectDocType: vi.fn() }))
 vi.mock("@/modules/knowledge/services/parseManualService", () => ({ startParse: vi.fn() }))
@@ -269,8 +269,8 @@ describe("HH-112 — the item is named for what it is, not its model number", ()
     // the value that used to reach composeItemName as a typed name.
     await act(async () => {})
 
-    fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))
-    await screen.findByRole("heading", { name: "Add the manual" })
+    fireEvent.click(screen.getByRole("button", { name: "Find the manual" }))
+    await screen.findByRole("heading", { name: "Manuals for the AP-1512HH" })
 
     expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({
       display_name: "Air purifier",
@@ -306,9 +306,8 @@ describe("HH-112 — the item is named for what it is, not its model number", ()
     fireEvent.change(document.querySelector('input[type="file"][capture]')!, { target: { files: [label] } })
     await waitFor(() => expect((document.getElementById("identify-model") as HTMLInputElement).value).toBe("SHPM65Z55N"))
     await act(async () => {})
-    expect(screen.getByTestId("identify-kind-pill")).toHaveTextContent("Wine cooler")
-    fireEvent.click(screen.getByRole("button", { name: /^Add the manual$/ }))
-    await screen.findByRole("heading", { name: "Add the manual" })
+    fireEvent.click(screen.getByRole("button", { name: "Find the manual" }))
+    await screen.findByRole("heading", { name: "Manuals for the SHPM65Z55N" })
     expect(svc.createItemUnit.mock.calls[0][0]).toMatchObject({ display_name: "Wine cooler" })
   })
 

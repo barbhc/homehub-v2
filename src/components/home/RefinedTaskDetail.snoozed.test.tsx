@@ -22,6 +22,9 @@ import { addDays, localToday } from "../../../shared/dates/calendar"
 
 const getTaskDetail = vi.fn()
 const unsnoozeTaskInstance = vi.fn()
+const snoozeTaskInstance = vi.fn()
+let pose: string | null = null
+vi.mock("@/duo/useDuoPose", () => ({ useDuoPose: () => pose }))
 const markTaskInstanceDone = vi.fn()
 
 vi.mock("@/modules/care", async () => {
@@ -32,6 +35,7 @@ vi.mock("@/modules/care", async () => {
     getTaskDetail: (...a: unknown[]) => getTaskDetail(...a),
     markTaskInstanceDone: (...a: unknown[]) => markTaskInstanceDone(...a),
     unsnoozeTaskInstance: (...a: unknown[]) => unsnoozeTaskInstance(...a),
+    snoozeTaskInstance: (...a: unknown[]) => snoozeTaskInstance(...a),
     assignTaskInstance: vi.fn(),
     setTaskReminder: vi.fn(),
     canAssignTasks: () => false,
@@ -100,6 +104,8 @@ const renderPage = () => render(<RefinedTaskDetail taskInstanceId="ti-1" homeId=
 beforeEach(() => {
   getTaskDetail.mockReset()
   unsnoozeTaskInstance.mockReset()
+  snoozeTaskInstance.mockReset()
+  pose = null
   markTaskInstanceDone.mockReset()
 })
 
@@ -204,5 +210,45 @@ describe("a snoozed task's page", () => {
     await screen.findAllByRole("button", { name: /Mark done/ })
     expect(screen.queryAllByRole("button", { name: "Unsnooze" })).toHaveLength(0)
     expect(screen.queryByText(/Snoozed until/)).toBeNull()
+  })
+
+  // The open iPhone Duo's list row no longer opens in place (Barb, 2026-12-29),
+  // so the Snooze it held is on the page beside it.
+  describe("Snooze on the page", () => {
+    const OPEN = { ...SNOOZED, status: "scheduled", snoozedUntil: null }
+
+    it("is not rendered off the open Duo, where the row still holds it", async () => {
+      getTaskDetail.mockResolvedValue({ data: OPEN, error: null })
+      renderPage()
+      await screen.findAllByRole("button", { name: /Mark done/ })
+      expect(screen.queryAllByRole("button", { name: "Snooze" })).toHaveLength(0)
+    })
+
+    it("open Duo: sits beside Mark done, snoozes for two weeks, and offers Change and Undo", async () => {
+      pose = "open"
+      getTaskDetail.mockResolvedValue({ data: OPEN, error: null })
+      snoozeTaskInstance.mockImplementation(async () => {
+        getTaskDetail.mockResolvedValue({ data: SNOOZED, error: null })
+        return { success: true, prior: null }
+      })
+      renderPage()
+      const bar = within(await screen.findByTestId("task-action-bar"))
+      fireEvent.click(bar.getByRole("button", { name: "Snooze" }))
+      await waitFor(() => expect(snoozeTaskInstance).toHaveBeenCalledWith("home-1", "ti-1", UNTIL))
+      expect(await bar.findByRole("button", { name: "Unsnooze" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument()
+    })
+
+    it("open Duo: a refused snooze says so and the task stays", async () => {
+      pose = "open"
+      getTaskDetail.mockResolvedValue({ data: OPEN, error: null })
+      snoozeTaskInstance.mockResolvedValue({ success: false, error: "network" })
+      renderPage()
+      const bar = within(await screen.findByTestId("task-action-bar"))
+      fireEvent.click(bar.getByRole("button", { name: "Snooze" }))
+      expect(await bar.findByRole("alert")).toBeInTheDocument()
+      expect(bar.getByRole("button", { name: "Snooze" })).toBeInTheDocument()
+    })
   })
 })

@@ -1,7 +1,8 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useDuoPose } from "@/duo/useDuoPose"
-import { ChevronLeftIcon, SparklesIcon, WrenchIcon, BookOpenIcon, PlusIcon, ClockIcon } from "lucide-react"
+import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { ChevronDownIcon, ChevronLeftIcon, SparklesIcon, WrenchIcon, BookOpenIcon, PlusIcon, ClockIcon } from "lucide-react"
 import { FilterBar } from "@/components/chat/FilterBar"
 import { ChatThread } from "@/components/chat/ChatThread"
 import { ChatInput } from "@/components/chat/ChatInput"
@@ -74,6 +75,11 @@ function AskForHome() {
   // conversation on the right (duo.css sizes them; r2r3 spec 2.4).
   const sides = duoPose === "open"
   const sideColumn = duoPose === "compactR" || duoPose === "compactL" || duoPose === "open"
+  // On a phone the thread keeps one header row, and answers use the full width
+  // (owner, 2026-12-29). Desktop has its own topic header and keeps the bubble.
+  const isDesktop = useIsDesktop()
+  const snug = !sides && !isDesktop
+  const [scopeOpen, setScopeOpen] = useState(false)
   // Back to the page the assistant button was tapped on; a cold link to /chat
   // has no such page (React Router's idx is 0), so it goes Home.
   const leave = () => {
@@ -171,6 +177,7 @@ function AskForHome() {
   // Start a fresh thread — clears messages and detaches from any saved convo.
   const startNewQuestion = useCallback(() => {
     setMessages([])
+    setScopeOpen(false)
     setActiveConvoId(null)
     convoIdRef.current = null
     threadSeqRef.current += 1
@@ -212,6 +219,7 @@ function AskForHome() {
    *  (persisted per message); this only resets the view. */
   const handleExitThread = useCallback(() => {
     setMessages([])
+    setScopeOpen(false)
     setIsStreaming(false)
     convoIdRef.current = null
     setActiveConvoId(null)
@@ -552,7 +560,6 @@ function AskForHome() {
       {hasMessages ? (
         /* ── CONVERSATION LAYOUT ── */
         <>
-          {/* Compact filter strip (mobile — desktop uses the topic header below) */}
           {/* Mobile thread header: a way OUT. The thread replaced the Ask
               landing with no back control — a tester described feeling trapped in the
               conversation. Back ends the thread and returns to Ask home; the
@@ -566,11 +573,26 @@ function AskForHome() {
             >
               <ChevronLeftIcon className="size-5" strokeWidth={2.4} /> Ask
             </button>
+            {/* What Ask answers about, in the same row; its choices open below. */}
+            {snug && !filtersLoading && (
+              <button
+                type="button"
+                aria-expanded={scopeOpen}
+                aria-controls="ask-scope"
+                aria-label={`Answer about: ${scopeLabel}`}
+                onClick={() => setScopeOpen((o) => !o)}
+                className="ml-auto inline-flex min-h-11 min-w-0 items-center gap-1 px-2 text-[0.875rem] font-semibold"
+                style={{ color: "var(--hh-sub)" }}
+              >
+                <span className="truncate">{scopeLabel}</span>
+                <ChevronDownIcon className={`size-4 shrink-0 transition-transform ${scopeOpen ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+            )}
           </div>}
-          {!filtersLoading && !sides && (
-            <div className="lg:hidden">
+          {snug && scopeOpen && !filtersLoading && (
+            <div id="ask-scope" className="lg:hidden max-h-[60%] shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--hh-line)] px-4 pb-3 pt-1">
               <FilterBar
-                variant="compact"
+                variant="rail"
                 rooms={rooms}
                 items={items}
                 selectedRoomIds={selectedRoomIds}
@@ -612,7 +634,7 @@ function AskForHome() {
             onWebSearch={handleWebSearch}
             onRetry={handleRetry}
             activeFilter={activeFilter}
-            wide={sides}
+            wide={sides ? "roomy" : snug ? "snug" : undefined}
           />
           {threadNotSaved !== "none" && (
             <InlineError className="shrink-0 px-4 pt-2">
@@ -621,22 +643,6 @@ function AskForHome() {
                 : "Part of this conversation didn't save to Recent. It stays here until you leave."}
             </InlineError>
           )}
-          {/* Suggestion chips above input (mobile — desktop uses the rail) */}
-          {/* pb-[7px] -mb-[7px]: room inside the scroller for the chips' 44pt
-              taps (hit-44) without moving anything. A scroller clips — and
-              scrolls — whatever sticks out of its padding box. */}
-          {!sides && <div data-duo-hscroll="" className="flex gap-2 px-4 pt-2 pb-[7px] -mb-[7px] overflow-x-auto shrink-0 [&::-webkit-scrollbar]:hidden scrollbar-none lg:hidden">
-            {suggestions.map((s) => (
-              <button
-                key={s.question}
-                type="button"
-                onClick={() => handleSend(s.question)}
-                className="hit-44 shrink-0 text-xs text-primary bg-primary/8 border border-primary/20 rounded-full px-3 py-1.5 hover:bg-primary/14 transition-colors whitespace-nowrap"
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>}
           {/* Input */}
           <ChatInput onSend={handleSend} disabled={isStreaming} />
         </>
@@ -714,7 +720,7 @@ function AskForHome() {
                 type="button"
                 onClick={() => handleSend(c.q)}
                 disabled={isStreaming}
-                className="flex items-center gap-3 rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)] p-3.5 text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-[rgba(27,107,90,0.3)] disabled:opacity-60"
+                className={`flex items-center rounded-2xl border border-[var(--hh-line)] bg-[var(--hh-surface)] text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-[rgba(27,107,90,0.3)] disabled:opacity-60 ${sides ? "gap-2 p-2.5" : "gap-3 p-3.5"}`}
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--hh-teal-wash)" }}>
                   <c.icon className="size-[18px]" style={{ color: "var(--hh-teal)" }} />

@@ -1403,7 +1403,6 @@ for (const setup of SETUPS) {
       /** Opens TASK_TITLE from the Tasks list on the left. */
       const openFromTasks = async (p: Page) => {
         await leftPage(p).getByText(TASK_TITLE).filter(visible).first().click()
-        await leftPage(p).getByRole("button", { name: `Open ${TASK_TITLE}` }).filter(visible).first().click()
         await p.waitForURL(/\/tasks\/[^/?]+$/, { timeout: 15_000 })
         await expect(taskReady(p)).toBeVisible({ timeout: 20_000 })
       }
@@ -1464,6 +1463,68 @@ for (const setup of SETUPS) {
         await page.goBack()
         await expect(rightPage(page).getByText("Choose a task to see it here.")).toBeVisible({ timeout: 10_000 })
         await expect(marked(page)).toHaveCount(0)
+      })
+
+      // Owner, 2026-12-29: "I have to click on the task twice … Same with items."
+      test(`${setup.name}: one tap on a task or an item shows it on the right`, async ({ page }) => {
+        await start(page, "/maintenance")
+        const rows = leftPage(page).getByTestId("phone-task-row").filter(visible)
+        await expect(rows.first()).toBeVisible({ timeout: 20_000 })
+        await rows.first().locator("[data-duo-row]").tap()
+        await page.waitForURL(/\/tasks\//, { timeout: 10_000 })
+        await expect(taskReady(page)).toBeVisible({ timeout: 20_000 })
+        await expect(marked(page)).toHaveCount(1)
+        // The row does not open in place: what it held is on the page beside it.
+        await expect(rows.first().getByTestId("task-actions"), "the row did not unfold").toHaveCount(0)
+        const bar = rightPage(page).getByTestId("task-action-bar")
+        await expect(bar.getByRole("button", { name: "Mark done" })).toBeVisible()
+        await expect(bar.getByRole("button", { name: "Snooze", exact: true })).toBeVisible()
+        // Another row: one tap again.
+        const first = page.url()
+        await rows.nth(1).locator("[data-duo-row]").tap()
+        await expect(page).not.toHaveURL(first)
+        await expect(rows.nth(1).locator('[aria-current="true"]')).toHaveCount(1)
+        await gotoStable(page, "/inventory")
+        const item = leftPage(page).locator("a[data-duo-row]").filter(visible).first()
+        await expect(item).toBeVisible({ timeout: 20_000 })
+        await item.tap()
+        await page.waitForURL(/\/items\//, { timeout: 10_000 })
+        await expect(rightPage(page).getByRole("heading").filter(visible).first()).toBeVisible({ timeout: 20_000 })
+      })
+
+      // Owner, 2026-12-29: Snooze moved to the task's page, with its receipt.
+      test(`${setup.name}: Snooze beside Mark done takes the task off the list, and Undo brings it back`, async ({ page }) => {
+        await snapshotTaskInstances()
+        try {
+          await start(page, "/maintenance")
+          await openFromTasks(page)
+          const row = leftPage(page).getByTestId("phone-task-row").filter({ hasText: TASK_TITLE }).filter(visible)
+          await rightPage(page).getByTestId("task-action-bar").getByRole("button", { name: "Snooze", exact: true }).tap()
+          await expect(rightPage(page).getByText(/^Snoozed until /).filter(visible).first()).toBeVisible({ timeout: 15_000 })
+          await expect(row).toHaveCount(0, { timeout: 15_000 })
+          await page.getByRole("button", { name: "Undo", exact: true }).filter(visible).first().tap()
+          await expect(row).toHaveCount(1, { timeout: 15_000 })
+        } finally {
+          await restoreTaskInstances()
+        }
+      })
+
+      // Owner, 2026-12-29: "Can this adjustment only be made when somebody has
+      // the Duo half open? It then adjusts both sides to accommodate for the fold".
+      test(`${setup.name}: half open, both halves stop at the fold; flat again, they are equal`, async ({ page }) => {
+        await start(page, "/maintenance")
+        await openFromTasks(page)
+        const say = (m: unknown) => page.evaluate((d) => window.dispatchEvent(new CustomEvent("hh:fold", { detail: d })), m)
+        const edges = async () => {
+          const l = await box(leftPage(page)), r = await box(rightPage(page)), bar = await box(rightPage(page).getByTestId("task-action-bar"))
+          return [l.x, l.x + l.width, r.x, r.x + r.width, bar.x].map(Math.round)
+        }
+        const flat = [0, 433, 433, 867, 433]
+        expect(await edges()).toEqual(flat)
+        await say({ half: true, left: 455.5, right: 495.5 })
+        await expect.poll(edges).toEqual([0, 456, 496, 867, 496])
+        await say({ half: false, left: 0, right: 0 })
+        expect(await edges()).toEqual(flat)
       })
 
       test(`${setup.name}: Tasks pair — Undo bar after Mark done; Cleaning view with a task open`, async ({ page }) => {
@@ -1535,6 +1596,28 @@ for (const setup of SETUPS) {
         )
         expect(pageScrollers, `U1 ${path}: the document is the only page scroller`).toBe(0)
       }
+    })
+
+    // Owner, 2026-12-29: closed, Ask left a quarter of the screen empty under
+    // the question box, a strip empty beside the answer, and two rows of chips.
+    if (isCompact(setup)) test(`${setup.name}: an Ask conversation uses the page`, async ({ page }) => {
+      const box = async (l: Locator) => (await l.boundingBox())!
+      await markNative(page)
+      await presentAs(page, setup.insets)
+      await PAGES.find((s) => s.name === "ask")!.open(page)
+      await expectPose(page, setup.pose, `${setup.name} ask conversation`)
+      const answer = page.getByText(ANSWER).filter(visible).first()
+      await expect(answer).toBeVisible({ timeout: 20_000 })
+      const composer = await box(page.getByRole("textbox", { name: "Message" }).filter(visible).first())
+      expect(setup.height - (composer.y + composer.height), "no empty space under the question box").toBeLessThanOrEqual(34 + 24)
+      expect((await box(page.getByTestId("chat-thread"))).height, "the conversation's share of the screen").toBeGreaterThan(setup.height * 0.7)
+      expect((await box(answer)).width, "the answer uses the page's width").toBeGreaterThan(330)
+      // Not rendered: the room strip and the starter chips. The rooms are behind the header's scope button.
+      await expect(page.locator("[data-duo-hscroll]")).toHaveCount(0)
+      const scope = page.getByRole("button", { name: "Answer about: All home" })
+      await expect(page.getByRole("group", { name: "Answer about" })).toHaveCount(0)
+      await scope.click()
+      await expect(page.getByRole("group", { name: "Answer about" }).getByRole("button", { name: "Kitchen" })).toBeVisible()
     })
 
     // Both new poses: with a message typed in Ask, the composer is visible

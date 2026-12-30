@@ -101,10 +101,12 @@ const AddItem = lazyWithRetry(() => import("@/pages/SmartAddItem"))
 const InventoryDetail = lazyWithRetry(() => import("@/pages/InventoryDetail"))
 const NotesPage = lazyWithRetry(() => import("@/pages/NotesPage"))
 const ItemModelPage = lazyWithRetry(() => import("@/pages/ItemModelPage"))
+const ItemManualPage = lazyWithRetry(() => import("@/pages/ItemManualPage"))
 const ItemModelsPage = lazyWithRetry(() => import("@/pages/ItemModelsPage"))
 const OnboardingModelsPage = lazyWithRetry(() => import("@/pages/OnboardingModelsPage"))
 const MoreItemsPage = lazyWithRetry(() => import("@/pages/MoreItemsPage"))
-const TaskDetail = lazyWithRetry(() => import("@/pages/TaskDetail"))
+const importTaskDetail = () => import("@/pages/TaskDetail")
+const TaskDetail = lazyWithRetry(importTaskDetail)
 const TaskGuide = lazyWithRetry(() => import("@/pages/TaskGuide"))
 const TemplateGuide = lazyWithRetry(() => import("@/pages/TemplateGuide"))
 const Maintenance = lazyWithRetry(importMaintenance)
@@ -117,7 +119,11 @@ const PAIR_IMPORTERS = { home: importHome, tasks: importMaintenance, items: impo
 const OwnTasksPage = lazyWithRetry(() => import("@/pages/OwnTasksPage"))
 const RoomsPage = lazyWithRetry(() => import("@/pages/RoomsPage"))
 const CleanGuide = lazyWithRetry(() => import("@/pages/CleanGuide"))
-const ItemDetailPage = lazyWithRetry(() => import("@/pages/ItemDetailPage"))
+const importItemDetail = () => import("@/pages/ItemDetailPage")
+const ItemDetailPage = lazyWithRetry(importItemDetail)
+// Fetched ahead on the Duo. A page whose code is still loading shows nothing at
+// a tap, which reads as a tap that did not work.
+const PAIR_PRELOADS = [...Object.values(PAIR_IMPORTERS), importTaskDetail, importItemDetail]
 const ProvidersPage = lazyWithRetry(() => import("@/pages/ProvidersPage"))
 const ResetPassword = lazyWithRetry(() => import("@/pages/ResetPassword"))
 const AuthPage = lazyWithRetry(() => import("@/pages/AuthPage"))
@@ -214,7 +220,7 @@ function App() {
                     while the opened page is on the right. Off the open phone
                     it renders what each route rendered before, inside two
                     boxless (display: contents) wrappers. No path changes. */}
-                <Route element={<DuoPairLayout lists={PAIR_LISTS} importers={PAIR_IMPORTERS} />}>
+                <Route element={<DuoPairLayout lists={PAIR_LISTS} preload={PAIR_PRELOADS} />}>
                   <Route path="/home" element={<DuoRightEmpty section="home" />} />
                   <Route path="/maintenance" element={<DuoRightEmpty section="tasks" />} />
                   <Route path="/inventory" element={<DuoRightEmpty section="items" />} />
@@ -244,6 +250,8 @@ function App() {
                 <Route path="/home-setup" element={<Navigate to="/your-home" replace />} />
                 {/* Brand and model for an item that exists (Add My Exact Models). */}
                 <Route path="/items/:id/model" element={<ItemModelPage />} />
+                {/* Find or add its manual, with the results and their covers. */}
+                <Route path="/items/:id/manual" element={<ItemManualPage />} />
                 {/* Several added on Home: their exact models, one at a time (Sonia I2). */}
                 <Route path="/items/models" element={<ItemModelsPage />} />
                 {/* "What else do you have?", from the end of that. */}

@@ -13,11 +13,15 @@ import { getTaskTemplatesWithSchedulesByItem } from "@/modules/care"
 import { getChunksByItem, updateChunkSourcePages } from "@/modules/knowledge"
 import { useManualManagement, useManualUrls } from "@/hooks/useManualManagement"
 import { useIsDesktop } from "@/hooks/useIsDesktop"
+import { useDuoPose } from "@/duo/useDuoPose"
+import { useDuoHidesBack } from "@/duo/hidesBack"
+import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import { collection, getDocs, query, where } from "firebase/firestore"
 import { db } from "@/integrations/firebase"
 import { ManualDockPanel } from "@/components/care/ManualDockPanel"
 import { RefinedItemDetail } from "@/components/home/RefinedItemDetail"
+import { ItemSaved } from "@/components/item-care/ItemSaved"
 import { ItemDetailsSheet } from "@/components/item-care/ItemDetailsSheet"
 import { RoomPickerDialog } from "@/components/home/RoomPickerDialog"
 import { dueScans, unqueueScan } from "@/lib/scanCapacity"
@@ -53,6 +57,7 @@ const itemKey = (homeId: string, itemId: string) => `${homeId}/${itemId}`
 export default function ItemDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const hideBack = useDuoHidesBack("/inventory")
   const [searchParams, setSearchParams] = useSearchParams()
   // A buy-ahead push (or any link) can name the task: /items/{id}?task={templateId}.
   const focusTaskId = searchParams.get("task")
@@ -107,6 +112,12 @@ export default function ItemDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null)
   /** What a finished read found, from the hand-off card's own count. */
   const [manualFound, setManualFound] = useState<ManualFound | null>(null)
+  /** The manual review is open in the page (ParsePickupCard). */
+  const [reviewing, setReviewing] = useState(false)
+  const openDuo = useDuoPose() === "open"
+  /** A review was just saved: how many things. The page is the short one
+   *  (ItemSaved) until they open the rest or leave. */
+  const [justSaved, setJustSaved] = useState<number | null>(null)
   // HH-157: a row's Edit opens the same review the Review tasks button does.
   const reviewRef = useRef<ReviewItemTasksHandle>(null)
   const [allHomeTags, setAllHomeTags] = useState<string[]>([])
@@ -132,6 +143,7 @@ export default function ItemDetailPage() {
   // would otherwise sit on "Deleting…" until A's delete answered, or ask
   // "Delete B?" and delete B. A's own answer then lands nowhere (below).
   if (useDepsChanged([home?.home_id, id])) {
+    setJustSaved(null)
     setActionError(null)
     setConfirmDeleteOpen(false)
     setDeleting(false)
@@ -226,7 +238,10 @@ export default function ItemDetailPage() {
 
   /** A review was saved: its tasks and its chunks (tips, specs, guides) are on
    *  the item now. The manual's own state arrives through the live list. */
-  const refreshAfterReview = () => {
+  const refreshAfterReview = (saved: number, how: "review" | "keep") => {
+    // "Keep these", or a review with no upkeep in it: the page stays put, and
+    // its rows are what was kept. The short page would have nothing to list.
+    if (how === "review") setJustSaved(saved)
     if (!home || !id) return
     const key = itemKey(home.home_id, id)
     void Promise.all([
@@ -373,6 +388,7 @@ export default function ItemDetailPage() {
       watched={live.watched}
       onReviewSaved={refreshAfterReview}
       onFound={setManualFound}
+      onInlineReview={setReviewing}
     />
   ) : null
 
@@ -410,6 +426,7 @@ export default function ItemDetailPage() {
     parsingManualId: manualMgmt.parsingManualId,
     deletingManualId: manualMgmt.deletingManualId,
     handleOpenAddManual: manualMgmt.handleOpenAddManual,
+    onFindManual: () => navigate(`/items/${id}/manual`),
     handleAddManual: manualMgmt.handleAddManual,
     handleReadManual: manualMgmt.handleReadManual,
     handleFillGaps: manualMgmt.handleFillGaps,
@@ -461,6 +478,9 @@ export default function ItemDetailPage() {
       applyItemUpdate(res.data)
     }
   }
+
+  /** Another manual's review can open while the short page is up: it wins. */
+  const short = justSaved !== null && !reviewing
 
   const openManualPage = (page: number, chunkId: string | null = null) => {
     setKnowledgeManualPage(page)
@@ -579,6 +599,29 @@ export default function ItemDetailPage() {
           renders its own ManualSection, whose dialog and review sheet are
           portaled out from under the `display:none`, so one tap opened two of
           each (HH-159; HH-120 back again). */}
+      {short && (
+        <ItemSaved
+          saved={justSaved}
+          item={item}
+          homeId={home!.home_id}
+          roomName={rooms.find((r) => r.room_id === item.room_id)?.name ?? null}
+          tasks={tasks}
+          onItemUpdate={applyItemUpdate}
+          onBack={() => navigate("/inventory")}
+          onOpenManual={manualPdfUrl ? () => openManualPage(1) : undefined}
+          onFullPage={(at) => {
+            setJustSaved(null)
+            requestAnimationFrame(() => {
+              const to = at === "details" ? document.querySelector("[data-testid='item-need-it']") : null
+              if (to) to.scrollIntoView?.({ block: "start" })
+              else document.scrollingElement?.scrollTo?.({ top: 0 })
+            })
+          }}
+        />
+      )}
+      {/* Hidden, not unmounted, behind the short page: a note being typed and
+          the hand-off card's own memory of what it saved are still here. */}
+      <div hidden={short}>
       {isDesktop ? (
         <DesktopItemDetail
           key={item.item_unit_id}
@@ -591,6 +634,7 @@ export default function ItemDetailPage() {
           manualState={manualState}
           notificationsBlocked={notificationsBlocked}
           handoffSlot={handoff}
+          reviewing={reviewing}
           faqs={faqs}
           historyKey={historyKey}
           onBack={() => navigate("/inventory")}
@@ -602,7 +646,9 @@ export default function ItemDetailPage() {
         />
       ) : (
       <div className="-mx-4 sm:-mx-6">
-        <div className="mx-auto w-full max-w-[460px]">
+        {/* The open iPhone Duo's review is two sides across both halves, so
+            the phone column's width is not its width (owner, 2026-12-29). */}
+        <div className={cn("mx-auto w-full", !(reviewing && openDuo) && "max-w-[460px]")}>
           <RefinedItemDetail
             key={item.item_unit_id}
             onTaskAdded={load.reload}
@@ -610,11 +656,13 @@ export default function ItemDetailPage() {
             item={item}
             rooms={rooms}
             homeId={home!.home_id}
+            hideBack={hideBack}
             tasks={tasks}
             chunks={chunks}
             manualState={manualState}
             notificationsBlocked={notificationsBlocked}
             handoffSlot={handoff}
+            reviewing={reviewing}
             onBack={() => navigate("/inventory")}
             onOpenManualPage={(page) => openManualPage(page)}
             canOpenManual={!!manualPdfUrl}
@@ -679,6 +727,7 @@ export default function ItemDetailPage() {
         </div>
       </div>
       )}
+      </div>
 
       {home && (
         <RoomPickerDialog

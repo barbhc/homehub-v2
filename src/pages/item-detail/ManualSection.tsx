@@ -73,6 +73,8 @@ interface ManualSectionProps {
   parsingManualId: string | null
   deletingManualId: string | null
   handleOpenAddManual: (mode?: AddManualMode) => void
+  /** "Find it for me": opens the results on their own page (/items/:id/manual). */
+  onFindManual: () => void
   handleAddManual: (choice: ManualSourceChoice) => Promise<void>
   /** "Read the manual" / "Read again": a preview read that ends in the item's
    *  hand-off card — this section opens no review of its own (HH-120). */
@@ -101,6 +103,7 @@ export function ManualSection({
   parsingManualId,
   deletingManualId,
   handleOpenAddManual,
+  onFindManual,
   handleAddManual,
   handleReadManual,
   handleFillGaps,
@@ -477,15 +480,13 @@ export function ManualSection({
                     Paste a link instead
                   </Button>
                   {brand && model && (
-                    // HH-89: tapping it IS the ask, so the dialog opens with the
-                    // search panel already expanded rather than making them ask
-                    // twice. The mode is set on every open, so it is one-shot by
-                    // construction — the next door opens on its own panel.
+                    // HH-89: tapping it IS the ask, so the results open and the
+                    // search runs. No dialog, nothing to ask for twice.
                     <Button
                       size="sm"
                       variant="ghost"
                       className="mt-1.5 w-full text-muted-foreground"
-                      onClick={() => handleOpenAddManual("search")}
+                      onClick={onFindManual}
                     >
                       Find it for me ·&nbsp;
                       <span className="rounded-full border px-1.5 text-[0.75rem] font-bold" style={{ borderColor: "var(--hh-line2)" }}>Beta</span>
@@ -534,7 +535,8 @@ export function ManualSection({
             asking the user to classify a document they had not picked yet.
           */}
           <ManualStep
-            initialPanel={addMode === "upload" ? undefined : addMode}
+            initialPanel={addMode === "url" ? "url" : undefined}
+            onFind={() => { setAddManualOpen(false); onFindManual() }}
             brand={brand ?? undefined}
             model={model ?? undefined}
             isSaving={addLoading}

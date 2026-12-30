@@ -131,6 +131,11 @@ export interface TaskActionsOptions {
    * line is said once.
    */
   showLostDones?: boolean
+  /**
+   * Write the Dones no screen is holding when this mounts (default true). False
+   * for the task page, which takes its own one back first (useHeldDone.resume).
+   */
+  writeLeftovers?: boolean
 }
 
 /** What the surface renders as its UndoBar: spread it in. Null when there is nothing to say. */
@@ -316,7 +321,7 @@ export function useTaskActions(homeId: string | null, options: TaskActionsOption
   // is on disk, and the next screen to mount writes it.
   useEffect(() => {
     mounted.current = true
-    writeUnheldDones()
+    if (opts.current.writeLeftovers !== false) writeUnheldDones()
     const onHide = () => {
       if (document.visibilityState === "hidden") flush()
     }

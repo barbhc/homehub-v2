@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { CheckIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -6,7 +6,7 @@ import { readPreviewDraft, commitReviewedDraft } from "@/modules/knowledge/servi
 import { startRescanForReview } from "@/lib/manualRescan"
 import { capacityNotice } from "@/lib/scanCapacity"
 import { TaskReviewSheet } from "./TaskReviewSheet"
-import { draftReviewCounts, keepTheseSummary, rowsFrom, savedCount, savePayloadFrom } from "./reviewRows"
+import { draftReviewCounts, keepTheseSummary, rowsFrom, savedCount, savePayloadFrom, savesUpkeep } from "./reviewRows"
 import { upkeepKindsPhrase } from "@/lib/upkeepKinds"
 import { recordParseFeedback } from "@/modules/knowledge/services/parseFeedbackService"
 import type { PreviewChunk, PreviewResult, PreviewTask } from "@/modules/knowledge/types/previewTypes"
@@ -85,6 +85,7 @@ export function ParsePickupCard({
   watched,
   onReviewSaved,
   onFound,
+  onInlineReview,
   openHere = false,
 }: {
   homeId: string
@@ -100,13 +101,18 @@ export function ParsePickupCard({
   /** Manuals whose current read this page watched run (useItemManuals). */
   watched: ReadonlySet<string>
   /** `saved`: how many tasks and tips were kept. */
-  onReviewSaved: (saved: number) => void
+  /** `how`: through a review with upkeep in it, which the short page can show;
+   *  or "keep" (tips and cleaning only), where the page's own rows are the answer. */
+  onReviewSaved: (saved: number, how: "review" | "keep") => void
   /** The page exists to review this read (one item at a time, after it is added):
    *  the review opens in place as soon as its draft is here, watched or not. */
   openHere?: boolean
   /** What the read found, once its draft is on hand (null while it isn't): the
    *  empty Upkeep card counts it too, from this one count. */
   onFound?: (found: ManualFound | null) => void
+  /** Whether the review is open IN the page: the page then shows nothing under
+   *  it (owner, 2026-12-29: "a bunch of sections below the save button"). */
+  onInlineReview?: (open: boolean) => void
 }) {
   // Freeze-prep is suppressed before the review rather than at save.
   const { profile } = useHomeProfile(homeId)
@@ -269,6 +275,13 @@ export function ParsePickupCard({
   useEffect(() => {
     onFound?.(foundTotal === null ? null : { total: foundTotal, maintenance: foundMaintenance })
   }, [onFound, foundTotal, foundMaintenance])
+  // Before paint, so the sections never flash under a review that just opened.
+  const inlineReview = open === "inline" && draft !== null
+  useLayoutEffect(() => {
+    if (!inlineReview) return
+    onInlineReview?.(true)
+    return () => onInlineReview?.(false)
+  }, [inlineReview, onInlineReview])
   const typicalTasks = typical && typical.key === draftKey ? typical.tasks : undefined
   // A failed read is always said. "No draft" is said only when someone asked
   // for this review — otherwise it is the quiet moment after a save elsewhere,
@@ -338,7 +351,7 @@ export function ParsePickupCard({
     if (!res.ok) { setKeepError(res.error); return }
     setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
     clearParsePending(manualId)
-    onReviewSaved(savedCount({ tasks, chunks }))
+    onReviewSaved(savedCount({ tasks, chunks }), "keep")
   }
 
   // The one review element, built once and rendered in exactly one place —
@@ -383,7 +396,7 @@ export function ParsePickupCard({
         setSavedRuns((prev) => new Set(prev).add(`${manualId}:${pickup.parse_request_id ?? ""}`))
         setOpen(null)
         clearParsePending(manualId)
-        onReviewSaved(savedCount({ tasks, chunks }))
+        onReviewSaved(savedCount({ tasks, chunks }), savesUpkeep(tasks) ? "review" : "keep")
         return null
       }}
       // The one review that HAS a manual behind it, so the one that can offer

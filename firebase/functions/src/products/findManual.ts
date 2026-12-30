@@ -8,6 +8,7 @@ import { requireAnyMembership } from "../lib/membership.js"
 import { z } from "zod"
 import { parseCallableInput } from "../lib/validate.js"
 import { braveWebResults, type BraveWebResult } from "../lib/externalResponses.js"
+import { offeredManualRef, OFFER_TTL_MS } from "../media/proxyPolicy.js"
 
 /**
  * Find the owner's manual PDF from brand + model.
@@ -36,6 +37,10 @@ export interface ManualCandidate {
   host: string
   /** True when the host looks like the manufacturer rather than an aggregator. */
   official: boolean
+  /** "page": the manufacturer's own web page for this model, offered to OPEN
+   *  when its site has no PDF we could find. It cannot be attached or read for
+   *  tasks, so the app never offers "Use this" on one. Absent means a PDF. */
+  kind?: "page"
 }
 
 const sanitize = (v: unknown, max = 80): string =>
@@ -73,6 +78,87 @@ export function isPdfCandidate(url: string): boolean {
 }
 
 type BraveResult = Pick<BraveWebResult, "title" | "url" | "description">
+
+const hostOf = (url: string): string | null => {
+  try { return new URL(url).hostname.replace(/^www\./, "").toLowerCase() } catch { return null }
+}
+
+/** Second-level names that are registries, not companies ("co.uk", "com.au"). */
+const REGISTRY_SECOND = new Set(["co", "com", "net", "org", "ne", "or", "ac", "gov", "edu"])
+
+/**
+ * The manufacturer's own domain, learned from what the search returned: the
+ * first result of ANY kind (its support page as much as a PDF) on a host that
+ * looks like the brand's. Never guessed from the brand name: "brand.com" is
+ * often someone else, and we do not assert what we have not seen.
+ *
+ * Owner, 2026-12-29 (a Bambu Lab printer): "why were none of the URL options
+ * from the manufacturer itself?" The search asked the whole web for PDFs, the
+ * manual farms answered first, and nothing went back to ask the maker.
+ */
+export function manufacturerDomain(results: BraveResult[], brand: string): string | null {
+  for (const r of results) {
+    const url = String(r.url ?? "")
+    if (!isAllowedUrl(url)) continue
+    const host = hostOf(url)
+    if (!host || !looksOfficial(host, brand)) continue
+    const labels = host.split(".")
+    if (labels.length < 2) continue
+    const take = labels.length >= 3 && REGISTRY_SECOND.has(labels[labels.length - 2]) && labels[labels.length - 1].length === 2 ? 3 : 2
+    return labels.slice(-take).join(".")
+  }
+  return null
+}
+
+/**
+ * The manufacturer's own PAGE for this model, for when its site gave no PDF:
+ * a link to open, never a file to attach. It must be on the maker's host and
+ * name the model in its title or address; a bare home page is not an answer.
+ */
+export function officialPage(results: BraveResult[], brand: string, model: string): ManualCandidate | null {
+  const modelToken = model.toLowerCase().replace(/[^a-z0-9]/g, "")
+  if (modelToken.length < 3) return null
+  for (const r of results) {
+    const url = String(r.url ?? "")
+    if (!isAllowedUrl(url) || isPdfCandidate(url)) continue
+    const host = hostOf(url)
+    if (!host || !looksOfficial(host, brand)) continue
+    const title = String(r.title ?? "").replace(/\s+/g, " ").trim().slice(0, 160)
+    if (!`${title} ${url}`.toLowerCase().replace(/[^a-z0-9]/g, "").includes(modelToken)) continue
+    return { url, title: title || `${brand} ${model}`, host, official: true, kind: "page" }
+  }
+  return null
+}
+
+/** The maker's results first, then the rest, no address twice, capped. */
+export function mergeCandidates(first: ManualCandidate[], rest: ManualCandidate[]): ManualCandidate[] {
+  const seen = new Set<string>()
+  const all = [...first, ...rest].filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)))
+  return [...all.filter((c) => c.official), ...all.filter((c) => !c.official)].slice(0, MAX_CANDIDATES)
+}
+
+/** v2 (2026-12-29): the maker's own site is asked when the web gave none of
+ *  its documents. An older entry with no maker result is searched again. */
+const CACHE_VERSION = 2
+
+/**
+ * Remember, per person, what was just offered to them, so the viewer may
+ * preview exactly those files before one is attached (proxyPdf relays nothing
+ * else that is not already theirs). Best effort: a failed write costs the
+ * preview, not the search.
+ */
+async function recordOffers(db: Firestore, uid: string, candidates: ManualCandidate[]): Promise<void> {
+  const pdfs = candidates.filter((c) => c.kind !== "page")
+  if (pdfs.length === 0) return
+  const expiresAt = Timestamp.fromMillis(Date.now() + OFFER_TTL_MS)
+  try {
+    const batch = db.batch()
+    for (const c of pdfs) batch.set(offeredManualRef(db, uid, c.url), { uid, url: c.url, expiresAt })
+    await batch.commit()
+  } catch (e) {
+    console.error(`[findManual] could not record ${pdfs.length} offered manuals for ${uid}; their preview will be refused:`, e instanceof Error ? e.message : e)
+  }
+}
 
 export function rankCandidates(results: BraveResult[], brand: string, model: string): ManualCandidate[] {
   const seen = new Set<string>()
@@ -172,8 +258,13 @@ export const findManual = onCall(
         // served long after the fix shipped — the junk hosts in the report are
         // already in this collection. Screening reads fixes them in place,
         // without a cache-version bump that would re-buy every search.
-        const cached = (snap.get("candidates") as ManualCandidate[]) ?? []
-        return { candidates: cached.filter((c) => isOfferableManual(c, brand, model)), source: "cache" }
+        const cached = ((snap.get("candidates") as ManualCandidate[]) ?? []).filter((c) => isOfferableManual(c, brand, model))
+        // An entry from before the maker's site was asked, holding nothing of
+        // the maker's, is due that question; everything else is served.
+        if (snap.get("v") === CACHE_VERSION || cached.some((c) => c.official)) {
+          await recordOffers(db, uid, cached)
+          return { candidates: cached, source: "cache" }
+        }
       }
     }
 
@@ -191,8 +282,20 @@ export const findManual = onCall(
       let results = await braveSearch(key, `"${brand} ${model}" owner's manual filetype:pdf`)
       candidates = rankCandidates(results, brand, model)
       if (candidates.length === 0) {
-        results = await braveSearch(key, `${brand} ${model} manual pdf`)
-        candidates = rankCandidates(results, brand, model)
+        const loose = await braveSearch(key, `${brand} ${model} manual pdf`)
+        candidates = rankCandidates(loose, brand, model)
+        results = [...results, ...loose]
+      }
+      // Nothing of the maker's among them: ask the maker's own site, whose
+      // address the results themselves gave us.
+      if (!candidates.some((c) => c.official)) {
+        const domain = manufacturerDomain(results, brand)
+        if (domain) {
+          const own = await braveSearch(key, `site:${domain} ${model} manual pdf`)
+          const ownPdfs = rankCandidates(own, brand, model).filter((c) => c.official)
+          const page = ownPdfs.length === 0 ? officialPage([...own, ...results], brand, model) : null
+          candidates = mergeCandidates([...ownPdfs, ...(page ? [page] : [])], candidates)
+        }
       }
     } catch (e) {
       // Brave never answered, so there is nothing to bill for. An empty
@@ -204,11 +307,12 @@ export const findManual = onCall(
     // Misses are cached too — "no manual online for this model" is an answer worth
     // not re-buying every time the user reopens the step.
     await ref.set({
-      brand, model, candidates,
+      brand, model, candidates, v: CACHE_VERSION,
       expiresAt: Timestamp.fromMillis(now + CACHE_TTL_DAYS * 86_400_000),
       updatedAt: Timestamp.now(),
     })
 
+    await recordOffers(db, uid, candidates)
     return { candidates, source: "search" }
   },
 )

@@ -10,6 +10,7 @@
  * already made of a missing `web.results` or `responses[0]`.
  */
 import { z } from "zod"
+import type { LabelWord } from "../../../../shared/products/labelModel.js"
 
 const text = z.string().optional().catch(undefined)
 
@@ -34,8 +35,16 @@ export function braveWebResults(body: unknown): BraveWebResult[] {
   })
 }
 
+const VisionVertex = z.object({ x: z.number().catch(0), y: z.number().catch(0) })
+const VisionWord = z.object({ description: z.string(), boundingPoly: z.object({ vertices: z.array(VisionVertex).min(1) }) })
 const VisionTextBody = z.object({
-  responses: z.array(z.object({ fullTextAnnotation: z.object({ text: z.string() }).optional().catch(undefined) })),
+  responses: z.array(z.object({
+    fullTextAnnotation: z.object({
+      text: z.string(),
+      pages: z.array(z.object({ width: z.number(), height: z.number() })).optional().catch(undefined),
+    }).optional().catch(undefined),
+    textAnnotations: z.array(z.unknown()).optional().catch(undefined),
+  })),
 })
 
 /** The full text of a Google Vision TEXT_DETECTION body; "" when it read none. */
@@ -53,4 +62,21 @@ export function apnsReason(body: string): string | null {
     // Not JSON: the caller falls back to the raw text, which it logs.
     return null
   }
+}
+
+/** Every word Vision read and where it is, in fractions of the photo's size.
+ *  [] when it sent no places, so the caller goes on without them. */
+export function visionWords(body: unknown): LabelWord[] {
+  const parsed = VisionTextBody.safeParse(body)
+  const r = parsed.success ? parsed.data.responses[0] : undefined
+  const page = r?.fullTextAnnotation?.pages?.[0]
+  if (!page || page.width <= 0 || page.height <= 0) return []
+  // The first annotation is the whole text in one box; the words follow it.
+  return (r?.textAnnotations ?? []).slice(1).flatMap((raw) => {
+    const w = VisionWord.safeParse(raw)
+    if (!w.success) return []
+    const xs = w.data.boundingPoly.vertices.map((v) => v.x / page.width)
+    const ys = w.data.boundingPoly.vertices.map((v) => v.y / page.height)
+    return [{ text: w.data.description, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }]
+  })
 }

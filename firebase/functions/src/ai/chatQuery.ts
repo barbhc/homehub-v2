@@ -35,7 +35,7 @@ import { z } from "zod"
 import { isDocIdSegment, parseHttpInput, storedText } from "../lib/validate.js"
 import { braveWebResults } from "../lib/externalResponses.js"
 import { askFailureMessage } from "./askFailure.js"
-import { queryTerms, rankChunks } from "./chunkRanking.js"
+import { isCitable, queryTerms, rankChunks } from "./chunkRanking.js"
 import {
   ReadTally,
   askReadsLogFields,
@@ -160,7 +160,7 @@ export const ChatQueryRequest = z.object({
   home_id: z.string({ error: QUESTION_AND_HOME }).refine(isDocIdSegment, { error: QUESTION_AND_HOME }),
   allow_web_search: z.boolean().nullish(),
 })
-type ChatSource = { title: string; item_name: string; source_type: "manual" | "web" | "note" | "ai"; url?: string }
+type ChatSource = { title: string; item_name: string; source_type: "manual" | "web" | "note" | "ai"; url?: string; item_unit_id?: string; page?: number }
 type WebResult = { title: string; url: string; snippet: string }
 
 const PREFERRED_TYPES = ["care", "how_to", "troubleshooting", "reference"]
@@ -513,7 +513,15 @@ export const chatQuery = onRequest(
       )
       for (const c of rankChunks(question, candidates, MAX_CHUNKS)) {
         chunks.push({ title: c.title, content: c.content, displayName: c.displayName })
-        chunkSourceKeys.set(c.id, { title: c.title ?? "Manual excerpt", item_name: c.displayName, source_type: "manual" })
+        // Claude reads every excerpt; only the ones about the question are named.
+        // Asked about one item, its manual is the source whatever the wording.
+        if (filter?.type === "item" || isCitable(question, c)) {
+          chunkSourceKeys.set(c.id, {
+            title: c.title ?? "Manual excerpt", item_name: c.displayName, source_type: "manual",
+            // Where it is, so the app can open the manual there.
+            ...(c.page !== null ? { item_unit_id: c.itemUnitId, page: c.page } : {}),
+          })
+        }
       }
     }
     const chunkSources = [...chunkSourceKeys.values()]

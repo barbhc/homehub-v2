@@ -13,6 +13,7 @@ import { pageLoadState } from "@/lib/homeLoadingGate"
 import { SuggestedRow } from "@/components/care/SuggestedRow"
 import { TIER, type Tier } from "@/lib/redesign/tokens"
 import { duoRowMark, useDuoOpenOnRight } from "@/duo/rowMark"
+import { useDuoPose } from "@/duo/useDuoPose"
 import { TaskCardActions, TaskStatusLine, TaskSupplyLine } from "@/components/tasks/TaskCard"
 import { itemMinutesLine, whenTone } from "@/lib/taskCard"
 import { prepLine, prepPlace } from "@/lib/homeWeek"
@@ -67,7 +68,7 @@ function ExpandedDetail({
 
 // ── Swipeable + expandable row ────────────────────────────────────────────────
 function TaskRow({
-  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, duoRow,
+  homeId, t, groupLabel, expanded, error, onToggle, onDone, onSnooze, onOpenGuide, opensBeside = false, duoRow,
 }: {
   homeId: string | null
   t: WeekAgendaItem
@@ -80,6 +81,9 @@ function TaskRow({
   onDone: () => void
   onSnooze: () => void
   onOpenGuide: () => void
+  /** Open iPhone Duo: a tap shows the task beside the list, so the row never
+   *  opens in place and draws no caret. */
+  opensBeside?: boolean
   /** The open iPhone Duo's row mark (src/duo/rowMark.ts): spread on the row's button. */
   duoRow?: ReturnType<typeof duoRowMark>
 }) {
@@ -185,7 +189,7 @@ function TaskRow({
             tap and a swipe behave exactly as before. */}
         <button
           type="button"
-          aria-expanded={expanded}
+          aria-expanded={opensBeside ? undefined : expanded}
           onClick={activate}
           {...duoRow}
           className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
@@ -196,7 +200,7 @@ function TaskRow({
             {itemMeta(t, groupLabel) && <span className="mt-0.5 block text-[0.8125rem] leading-[1.125rem]" style={{ color: SUB }}>{itemMeta(t, groupLabel)}</span>}
           </span>
           {/* Closed: the caret says the row opens here. */}
-          {!expanded && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
+          {!expanded && !opensBeside && <ChevronDownIcon className="size-5 shrink-0" style={{ color: FAINT }} aria-hidden />}
         </button>
 
         {/* Open: the arrow opens the task's page (owner, 2026-11-21: the
@@ -393,6 +397,10 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
 
   const duoOpen = useDuoOpenOnRight()
   const openGuide = (t: WeekAgendaItem) => navigate(`/tasks/${t.taskInstanceId}`)
+  // Open iPhone Duo: a tap shows the task on the right and marks its row (owner,
+  // 2026-12-29: "I have to click on the task twice"). The row does not open in
+  // place there: Mark done and Snooze are on the page beside it.
+  const besideList = useDuoPose() === "open"
 
   const renderRow = (t: WeekAgendaItem, groupLabel?: string) => (
     <TaskRow
@@ -400,12 +408,13 @@ export function RefinedWeek({ homeId, idBase, inCleaningSession = false }: {
       homeId={homeId}
       t={t}
       groupLabel={groupLabel}
-      expanded={openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
+      expanded={!besideList && openId === t.taskInstanceId && pendingId !== t.taskInstanceId}
       error={failedId === t.taskInstanceId ? actionError : null}
-      onToggle={() => toggle(t.taskInstanceId)}
+      onToggle={() => { if (besideList) openGuide(t); else toggle(t.taskInstanceId) }}
       onDone={() => onDone(t.taskInstanceId)}
       onSnooze={() => onSnooze(t.taskInstanceId)}
       onOpenGuide={() => openGuide(t)}
+      opensBeside={besideList}
       duoRow={duoRowMark(duoOpen, "task", t.taskInstanceId)}
     />
   )

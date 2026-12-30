@@ -24,9 +24,35 @@ html[data-duo="compactL"] {
    inherits <html>'s — the right page when something is open there, else
    the left (RULING: a sheet opened from the left list while a task is open
    shows over the task; following the opener is L4). */
+/* Where the left half ends and the right one starts. Flat, both are 433: equal
+   halves. Half open, the iPhone app says where the fold is (duoFold.ts) and each
+   half stops at its edge of it, sliding there (spec 0c). They are registered as
+   lengths so that everything measured from them moves together. */
+@property --duo-half-l {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 433px;
+}
+@property --duo-half-r {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 433px;
+}
+html[data-duo="open"] {
+  transition: --duo-half-l var(--dur-move) var(--ease-enter), --duo-half-r var(--dur-move) var(--ease-enter);
+}
+html[data-duo="open"][data-duo-fold="half"] {
+  --duo-half-l: var(--duo-fold-l, 433px);
+  --duo-half-r: var(--duo-fold-r, 433px);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-duo="open"] {
+    transition: none;
+  }
+}
 html[data-duo="open"] {
   --duo-col-l: 0px; /* the left page starts at the window's edge */
-  --duo-col-r: calc(100vw - 433px); /* everything right of the left half (spec section 1) */
+  --duo-col-r: calc(100vw - var(--duo-half-l)); /* everything right of the left half (spec section 1) */
   --duo-layer-top: 12px; /* a sheet as tall as its half still leaves its top edge showing */
 }
 /* No frame (sign-in, a guide, the legal pages): one page across both halves. */
@@ -36,7 +62,7 @@ html[data-duo="open"]:not(:has([data-duo-main])) {
 html[data-duo="open"]:has([data-duo-page="right"] > :not([data-duo-empty])),
 html[data-duo="open"]:has([data-duo-sides]),
 html[data-duo="open"] [data-duo-page="right"] {
-  --duo-col-l: 433px; /* the right half (spec section 1) */
+  --duo-col-l: var(--duo-half-r); /* the right half (spec section 1) */
   --duo-col-r: 84px; /* the column strip */
 }
 /* In the tree, the left page's layers keep the left page's values whatever
@@ -44,10 +70,10 @@ html[data-duo="open"] [data-duo-page="right"] {
 html[data-duo="open"] [data-duo-main],
 html[data-duo="open"] [data-duo-page="left"] {
   --duo-col-l: 0px;
-  --duo-col-r: calc(100vw - 433px); /* everything right of the left half (spec section 1) */
+  --duo-col-r: calc(100vw - var(--duo-half-l)); /* everything right of the left half (spec section 1) */
 }
 html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
-  --duo-col-l: 433px; /* the right half (spec section 1) */
+  --duo-col-l: var(--duo-half-r); /* the right half (spec section 1) */
   --duo-col-r: 84px; /* the column strip */
 }
 
@@ -134,6 +160,19 @@ html[data-duo="compactL"] [data-duo-dock] {
 html[data-duo^="compact"] [data-duo-hscroll] {
   margin-inline: 13.5px; /* the fold sliver (spec section 1) */
   padding-inline: 2.5px;
+}
+
+/* Ask fills the window itself. Its phone height and foot leave room for a
+   header and a tab bar the Duo does not draw, so a quarter of the closed phone
+   stood empty under the question box (owner, 2026-12-29). The box's own 16
+   below it comes off the home-bar inset by half. With the keyboard up the
+   page's inline padding wins, as on every phone. */
+html[data-duo^="compact"][data-native="true"] [data-duo-main]:has(> [data-duo-fill]) {
+  padding-bottom: 0;
+}
+html[data-duo^="compact"] [data-duo-fill] {
+  height: calc(100dvh - max(env(safe-area-inset-top), 12px)); /* .pt-safe-top, below */
+  padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 8px));
 }
 
 /* Page-top back rows sit 8-12px from the edge; the fold sliver is 13.5px wide
@@ -308,7 +347,7 @@ html[data-duo="open"] [data-duo-capsule][data-duo-settling] [data-duo-highlight]
 
 /* ── The open phone: two equal halves (docs/duo/iphone-duo-spec-r2r3.md 2.4) ──
    Owner decision, 2026-12-28 ("Build it with equal halves"): what is left of
-   the 84 column strip is split in two, 433 and 434, with a hairline between
+   the 84 column strip is split in two, 433 and 434 (--duo-half-l and -r), with a hairline between
    and no empty gutter, and there is no "Homehub" row above them. Scrolling
    content may cross the fold (Apple, tech talk 111466). The page-width rules
    (sm:, md:) are switched off in this pose by src/duo/pageMedia.ts, so each
@@ -349,7 +388,8 @@ html[data-duo="open"][data-native="true"] [data-duo-main] {
 }
 html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-page]) {
   display: grid;
-  grid-template-columns: 433px 434px; /* the two halves (spec section 1) */
+  grid-template-columns: var(--duo-half-l) minmax(0, 1fr); /* the two halves (spec section 1) */
+  column-gap: calc(var(--duo-half-r) - var(--duo-half-l)); /* 0 flat; the fold when half open */
   grid-template-rows: minmax(0, 1fr);
   padding: 0;
   overflow: hidden;
@@ -368,6 +408,12 @@ html[data-duo="open"] [data-duo-main] > [data-duo-page] {
 html[data-duo="open"] [data-duo-main] > [data-duo-page="right"] {
   grid-column: 2;
   border-left: 1px solid var(--hh-line);
+}
+/* Half open, the fold divides the halves; a line beside it would be a second one. */
+html[data-duo="open"][data-duo-fold="half"] [data-duo-main] > [data-duo-page="right"],
+html[data-duo="open"][data-duo-fold="half"] [data-duo-page="right"] [data-duo-bar].hh-frost,
+html[data-duo="open"][data-duo-fold="half"] [data-duo-sides] > aside + div {
+  border-left-color: transparent;
 }
 /* A page inside the pair that draws two sides of its own (the manual review
    while adding an item) takes both halves; the list waits behind it. */
@@ -401,7 +447,8 @@ html[data-duo="open"][data-native="true"] [data-duo-main]:has(> [data-duo-sides]
    Its question box sits at the foot of the right half. */
 html[data-duo="open"] [data-duo-sides] {
   display: grid;
-  grid-template-columns: 433px 434px; /* the two halves (spec section 1) */
+  grid-template-columns: var(--duo-half-l) minmax(0, 1fr); /* the two halves (spec section 1) */
+  column-gap: calc(var(--duo-half-r) - var(--duo-half-l)); /* 0 flat; the fold when half open */
   grid-template-rows: minmax(0, 1fr);
   height: 100%;
   padding-bottom: 0;
@@ -542,8 +589,8 @@ html[data-duo="upright"] [data-preview-scenario] {
    phone's two halves are those sides, 20 in from every edge. */
 html[data-duo="open"] [data-duo-split] {
   display: grid;
-  grid-template-columns: 393px 394px; /* each half less its 20 margins */
-  column-gap: 40px; /* the two margins that meet */
+  grid-template-columns: calc(var(--duo-half-l) - 40px) minmax(0, 1fr); /* each half less its 20 margins */
+  column-gap: calc(var(--duo-half-r) - var(--duo-half-l) + 40px); /* the two margins that meet, and the fold */
   align-items: start;
   width: 827px;
   max-width: none;
@@ -551,6 +598,40 @@ html[data-duo="open"] [data-duo-split] {
 }
 html[data-duo="open"] [data-duo-split] [data-duo-picture] {
   display: block;
+}
+/* A page with its one action pinned (PageFoot; mock He4SiM83): each side runs
+   the half's height, and the bar stands at the foot of its own half, edge to
+   edge. */
+html[data-duo="open"] [data-duo-split][data-has-foot] {
+  align-items: stretch;
+  min-height: calc(100dvh - 38px); /* the half's 14 top padding and the page's own 24 */
+  padding-bottom: 0;
+}
+html[data-duo="open"] [data-duo-split] [data-duo-foot][data-duo-bar] {
+  position: sticky;
+  inset: auto;
+  bottom: 0;
+  z-index: 10;
+  max-width: none;
+  max-height: none;
+  margin: auto -20px 0; /* out to the half's edges */
+  padding-inline: 20px;
+}
+/* The line between the halves, where a page draws both itself. */
+html[data-duo="open"] [data-duo-split][data-has-foot]::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--duo-half-r);
+  border-left: 1px solid var(--hh-line);
+}
+html[data-duo="open"][data-duo-fold="half"] [data-duo-split][data-has-foot]::before {
+  border-left-color: transparent; /* the fold divides them */
+}
+html[data-duo="open"] [data-duo-main] > [data-duo-page]:has([data-has-foot]),
+html[data-duo="open"][data-native="true"] [data-duo-main]:has(> * [data-has-foot]) {
+  padding-bottom: 0; /* the bars paint through the home-bar inset themselves */
 }
 html[data-duo="open"] [data-duo-front] > :first-child {
   padding-top: 28px;
@@ -562,10 +643,33 @@ html[data-duo="open"] [data-slot="sheet-content"][data-duo-review="panels"] {
   right: 84px; /* the column strip (spec section 1) */
   max-height: none;
 }
-html[data-duo="open"] [data-duo-review="panels"] [data-duo-split] {
+/* In the flow it is that same page, drawn over the item's page rather than as
+   a dialog, so the icon column beside it answers the first tap. */
+html[data-duo="open"] [data-duo-review="inline"] {
+  position: fixed;
+  inset: 0 84px 0 0;
+  z-index: 30;
+  height: auto !important; /* InPage sets its own inline */
+  background: var(--hh-bg);
+}
+/* Each side is its half, edge to edge, with the line (or the fold) between. */
+html[data-duo="open"] [data-duo-review] [data-duo-split="review"] {
   align-items: stretch;
-  width: 847px;
-  padding: 12px 0 calc(12px + env(safe-area-inset-bottom)) 20px;
+  grid-template-columns: var(--duo-half-l) minmax(0, 1fr);
+  column-gap: calc(var(--duo-half-r) - var(--duo-half-l));
+  width: 100%;
+  padding: 0;
+}
+html[data-duo="open"] [data-duo-review] [data-duo-split="review"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--duo-half-r);
+  border-left: 1px solid var(--hh-line);
+}
+html[data-duo="open"][data-duo-fold="half"] [data-duo-review] [data-duo-split="review"]::before {
+  border-left-color: transparent;
 }
 /* Upright: the review is a page of its own, under the camera block. */
 html[data-duo="upright"] [data-slot="sheet-content"][data-duo-review="page"] {

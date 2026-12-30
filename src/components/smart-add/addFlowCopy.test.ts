@@ -274,11 +274,12 @@ describe("the shortest path to a parsed manual", () => {
     expect(missingToAdd("simple", { ...DEFAULT_IDENTIFY_DATA, name: "Shop vac" })).toBeNull()
   })
 
-  it("names the destination on the button, and it is not an automatic search", () => {
-    // The beta's default is the owner adding their own manual; the automatic
-    // search stays behind its labelled beta panel.
-    expect(identify).toContain('"Add the manual"')
-    expect(identify).not.toContain('"Find the manual"')
+  it("names the destination on the button: a typed model adds the manual, a read label finds it", () => {
+    // Typed: the beta's default is the owner adding their own manual, and the
+    // search is a row further on. Read from a label (owner, 2026-12-29, mock
+    // He4SiM83): the button says "Find the manual", so the tap is the ask.
+    expect(identify).toContain('mode === "appliance" ? "Add the manual"')
+    expect(identify).toMatch(/label: [^\n]*"Find the manual"/)
   })
 
   it("gives the button and the screen it opens the SAME words", () => {
@@ -286,7 +287,7 @@ describe("the shortest path to a parsed manual", () => {
     // the action changed its name mid-flow. An action keeps one name from the
     // control that starts it to the screen that finishes it.
     expect(identify).toContain('"Add the manual"')
-    expect(page).toContain('step === "manual" ? "Add the manual"')
+    expect(page).toContain('title: "Add the manual"')
   })
 
   it("fills the room in from the item type instead of asking cold", () => {

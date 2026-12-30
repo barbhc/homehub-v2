@@ -36,7 +36,10 @@ import { usePageBar } from "@/hooks/usePageBar"
 import { useSWRConfig } from "swr"
 import { weekAgendaKey } from "@/hooks/useWeekAgenda"
 import { InlineError, LoadErrorState } from "@/components/layout/LoadStates"
-import { onTaskWritten } from "./tasks/shared"
+import { onTaskWritten, useTaskActions } from "./tasks/shared"
+import { UndoBar } from "@/components/ui/UndoBar"
+import { TaskActionSheets } from "@/components/tasks/TaskActionSheets"
+import { useDuoPose } from "@/duo/useDuoPose"
 import { useHeldDone } from "./tasks/useHeldDone"
 import { cn } from "@/lib/utils"
 import { dens, dueLabel, priorityTier } from "@/lib/redesign/tokens"
@@ -87,11 +90,13 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 export function RefinedTaskDetail({
-  taskInstanceId, homeId, onBack, onUnscheduled, density = "cozy",
+  taskInstanceId, homeId, onBack, hideBack = false, onUnscheduled, density = "cozy",
 }: {
   taskInstanceId: string
   homeId: string | null
   onBack: () => void
+  /** The list Back would return to is already beside this page. */
+  hideBack?: boolean
   /** Edit task saved "When needed": the task page has no occurrence left to
    *  show, so the page goes to `to` (the item, or Your own tasks) carrying
    *  `state` for its "Taken off your schedule · Undo". Without it, Back. */
@@ -129,6 +134,12 @@ export function RefinedTaskDetail({
     editing: visit?.taskInstanceId === taskInstanceId,
     onWritten: refreshLists,
     onRefused: setDoneError,
+  })
+  // Open iPhone Duo: the row on the left no longer opens in place, so its Snooze
+  // is here, beside Mark done, with the lists' own bar (Change and Undo).
+  const canSnoozeHere = useDuoPose() === "open"
+  const snoozing = useTaskActions(homeId, {
+    where: "task", showLostDones: false, writeLeftovers: false, onSnoozed: refreshLists, onUnsnoozed: refreshLists,
   })
   /** An assignment the server refused — rolled back and said beside the control. */
   const [assignError, setAssignError] = useState<string | null>(null)
@@ -440,13 +451,14 @@ export function RefinedTaskDetail({
 
   // Beside Mark done in BOTH lanes (desktop rail, phone bar) — the same
   // reason as the reminder control above: one lane is always invisible.
-  const actionErr = doneError ?? unsnoozeError
+  const actionErr = doneError ?? unsnoozeError ?? snoozing.failure?.message ?? null
   const doneErrorNote = actionErr ? (
     <p role="alert" className="px-1 text-[0.75rem] font-semibold" style={{ color: "var(--hh-clay)" }}>{actionErr}</p>
   ) : null
 
   // Mark done — the page's one filled button — and, while snoozed, Unsnooze
-  // beside it at the same size, outlined (mock m1). Both lanes render this.
+  // beside it at the same size, outlined (mock m1); on the open iPhone Duo that
+  // place holds Snooze the rest of the time. Both lanes render this.
   const actionButtons = (big: boolean) => {
     const pad = big ? "py-4 text-[1rem]" : "py-3.5 text-[0.9375rem]"
     const markDoneButton = (
@@ -454,19 +466,25 @@ export function RefinedTaskDetail({
         <CheckIcon className="size-[18px]" strokeWidth={2.6} /> Mark done
       </button>
     )
-    if (!snoozedUntil) return markDoneButton
+    if (!snoozedUntil && !canSnoozeHere) return markDoneButton
+    const waiting = snoozedUntil ? unsnoozing : snoozing.busyId !== null
     return (
       <div className="grid grid-cols-2 gap-2.5">
         {markDoneButton}
         <button
           type="button"
-          onClick={() => void unsnooze()}
-          disabled={unsnoozing}
-          aria-busy={unsnoozing}
+          onClick={() => {
+            setDoneError(null)
+            // Its receipt offers the same way back; one answer at a time.
+            if (snoozedUntil) { snoozing.bar?.onDismiss(); void unsnooze() }
+            else { setUnsnoozeError(null); void snoozing.snooze(detail.taskInstanceId) }
+          }}
+          disabled={waiting}
+          aria-busy={waiting}
           className={`flex w-full items-center justify-center rounded-[14px] border font-bold disabled:opacity-60 ${pad}`}
           style={{ borderColor: "var(--hh-line2)", background: "var(--hh-surface)", color: INK }}
         >
-          Unsnooze
+          {snoozedUntil ? "Unsnooze" : "Snooze"}
         </button>
       </div>
     )
@@ -589,12 +607,12 @@ export function RefinedTaskDetail({
         paddingBottom: dockOpen && !isDesktop ? `${dockSize}vh` : undefined,
       }}
     >
-      {/* Nav */}
-      <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
+      {/* Nav. Beside its own list on the open iPhone Duo, no link back to it. */}
+      {hideBack ? <div className="h-5" aria-hidden="true" /> : <div data-duo-edge="" className="flex items-center px-3 pt-1 pb-2">
         <button onClick={onBack} className="hit-44 inline-flex items-center gap-0.5 py-1.5 text-[1rem] font-semibold" style={{ color: TEAL }}>
           <ChevronLeftIcon className="size-[22px]" strokeWidth={2.4} /> Back
         </button>
-      </div>
+      </div>}
 
       <div
         // Two columns at lg: the task, and a rail with Mark done and the
@@ -795,6 +813,9 @@ export function RefinedTaskDetail({
           <div className="mx-auto w-full max-w-[460px]" style={{ paddingInline: d.pad }}>{doneContent(false)}</div>
         </div>
       )}
+
+      {snoozing.bar && <UndoBar {...snoozing.bar} />}
+      <TaskActionSheets {...snoozing.sheets} />
 
       {homeId && visit && (
         <VisitDetailsSheet
