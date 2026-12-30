@@ -2,7 +2,7 @@ import { BookmarkIcon, GlobeIcon, RotateCcwIcon, ScanSearchIcon } from "lucide-r
 import { cn } from "@/lib/utils"
 import { ThinkingAnswer } from "./ThinkingAnswer"
 import { AnswerSources } from "./AnswerSources"
-import { GENERAL_NOTE, shownAnswer } from "./answerSources"
+import { GENERAL_NOTE, shownAnswer } from "./sourceRows"
 import type { ChatMessage } from "@/modules/knowledge/services/chatService"
 import ReactMarkdown, { type Components } from "react-markdown"
 
@@ -32,7 +32,7 @@ const ANSWER_MARKDOWN: Components = {
 export const EMPTY_ANSWER = "I couldn't find anything in your manuals for that."
 
 /** What to do with an answer: one row of plain links, each a full 44pt tap. */
-const ACTION = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-[0.8125rem] font-semibold"
+const ACTION = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1.5 text-[0.8125rem] font-semibold"
 
 function shouldOfferWebSearch(message: ChatMessage): boolean {
   if (message.role !== "assistant" || message.isStreaming || message.isError) return false
@@ -154,7 +154,7 @@ export function ChatMessageBubble({
           </p>
         )}
         {(offerWeb || canSave) && (
-          <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+          <div className="-ml-1.5 flex flex-wrap items-center gap-x-2">
             {offerWeb && onWebSearch && (
               <button type="button" onClick={() => onWebSearch(message.id)} className={ACTION} style={{ color: "var(--hh-teal)" }}>
                 <GlobeIcon className="size-4" aria-hidden />

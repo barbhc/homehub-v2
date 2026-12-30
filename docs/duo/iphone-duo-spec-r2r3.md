@@ -48,7 +48,7 @@ Barb, on her closed Duo: "the space is not being used effectively". In a convers
 The conversation rules above hold on every phone, not only this one (approved 2026-12-29).
 
 On every device, an answer's sources are one line, said once, and an answer from general knowledge
-says "General advice" and names no manual (`components/chat/answerSources.ts`).
+says "General advice" and names no manual (`components/chat/sourceRows.ts`).
 
 ## 0c. Half open, amended 2026-12-29
 

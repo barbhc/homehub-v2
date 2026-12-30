@@ -3,7 +3,7 @@ import { Link } from "react-router-dom"
 import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon, GlobeIcon, StickyNoteIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { ChatSource } from "@/modules/knowledge/services/chatService"
-import { sourceRow, sourcesSummary, sourcesToShow } from "./answerSources"
+import { sourceRow, sourcesSummary, sourcesToShow } from "./sourceRows"
 
 const ROW = "flex min-h-11 w-full items-center gap-2 py-1.5 text-left text-[0.8125rem] font-medium"
 

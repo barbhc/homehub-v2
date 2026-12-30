@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 
 const { ChatMessageBubble } = await import("./ChatMessageBubble")
-const { isGeneralAnswer } = await import("./answerSources")
+const { isGeneralAnswer } = await import("./sourceRows")
 
 const answer = (sources: { title: string; item_name: string; source_type: "manual" | "web" | "ai" | "note"; url?: string }[]) => ({
   id: "m1", role: "assistant" as const, content: "It's under the kitchen sink — the blue lever.", sources,
