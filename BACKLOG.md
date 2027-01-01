@@ -186,6 +186,39 @@ eval suites against Sonnet 5.5 and Haiku 5.5 first; do not switch.** Both
 change request rules (Sonnet 5.5 rejects `thinking: disabled`; Haiku 5.5 drops
 `budget_tokens`), so `modelParams.ts` would need work before any eval runs.
 
+### Scan 2027-01 (run 2027-01-01)
+
+Proposals only: nothing here is built, deployed or decided. **AI1, AI2 and AI3
+above have no recorded owner answer and no code yet**, so they stay open and
+are not pitched again. Same columns as above.
+
+| ID | Idea | Effort | Works | Cost | Risk | Impact | Scope | Score | Size | Needs | Note |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| AI4 | **Check my things for recalls.** One tap checks every item that has a brand and model against the US government's recall list (CPSC). AI compares each recall's model list with hers and shows the recall's own words; when it can't tell, it says "Compare the model yourself" | 4 | 4 | 5 | 4 | 4 | 2 | 4.0 | 2 days | `checkRecalls` functions deploy (owner approval). No mic, camera or Siri, no TestFlight build | Mostly built and never connected: the function and the item-page and Home notices exist, but no screen calls `checkRecalls`, and Settings says "Homehub doesn't check for recalls yet". Today's function would call the FIRST keyword hit a recall, even one found by brand plus part of the model, so the matching step is the work. An empty result must read "None found on CPSC, checked {date}", never "No recalls". Runs on her tap only; a monthly re-check or alert is a separate yes. CPSC does not cover everything (cars, for one). Check first: the code sends `RecallDateBegin`, while CPSC's guide names `RecallDateStart` (https://www.cpsc.gov/s3fs-public/RecallRetrievalWebServicesProgrammersGuide20171031.pdf). Eval: ≥10 real recalls, half of them same brand, different model. |
+| AI5 | **Read the pro's invoice.** In "About this visit", the receipt photo she already adds fills in who came, their phone, the cost and what was done, for her to check before Save | 3 | 4 | 5 | 1 | 3 | 2 | 2.0 | 2 days | `ocr` functions deploy (owner approval). Camera or photo through the existing picker, so no TestFlight build | Today `VisitDetailsSheet` stores the photo and reads nothing from it. Different from D3, which reads a PURCHASE receipt for store, price and warranty; build them on one reader. Fills blank fields only, each marked "From the receipt". A new pro is saved to Pros only on Save. Never keeps card numbers or addresses. Eval: ≥10 invoices, some handwritten. |
+| AI6 | **Ask can do it, not only answer.** "Remind me to flush the water heater every spring" or "I changed the furnace filter yesterday" comes back as a filled-in card with one button: Add Task, Mark Done or Snooze | 4 | 4 | 4 | 2 | 4 | 4 | 1.5 | 4 days | `chatQuery` functions deploy (owner approval). She can speak it with the iPhone keyboard's dictation, so no mic permission and no TestFlight build | Claude proposes through a tool call; the app writes only after her tap, through the same services the buttons use, with the same Undo. If two items match, the card asks which one. Gas, combustion and electrical work keeps the pro rules. It is also the groundwork for AI3: Siri would call the same three actions. Eval: ≥10 requests, including ones that must NOT produce a card. |
+
+**Considered, not picked:** reading the size off an old filter's frame (useful,
+but it saves typing one short field); photos for the In a pinch shutoffs
+(helpful, but it needs no AI); on-device image reading through Apple's
+Foundation Models, which now takes images
+(https://developer.apple.com/documentation/foundationmodels/analyzing-images-with-multimodal-prompting):
+`ocr` already does this job on Haiku 5.5 for very little, and on-device needs a
+native build.
+
+**Update to AI3 (Siri):** still wait on the new Siri. Apple's developer preview
+is not available to external TestFlight testers or in App Store versions
+(https://developer.apple.com/documentation/appintents/siri-ai-developer-preview).
+
+**Models in the code (checked 2027-01-01, `shared/parse/modelParams.ts`):**
+`claude-opus-5-5` and `claude-sonnet-5-5` are each one behind (Claude Opus 5.6
+and Sonnet 5.6, same prices). `claude-haiku-4-5` was replaced in #319;
+`claude-haiku-5-5` is current. **Recommendation: run this app's eval suites
+against Opus 5.6 and Sonnet 5.6 first; do not switch.** Both reject forced tool
+calls and `thinking: between_tools`, and `rejectsForcedToolChoice` matches only
+the 5.5 names, so `modelParams.ts` needs work before an eval can run. Opus 5.6
+also requires 30-day data retention.
+
 ---
 
 ## Audit 2026-09-29 — the clean-up plan
